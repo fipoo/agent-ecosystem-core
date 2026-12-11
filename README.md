@@ -1,6 +1,6 @@
 # Agent Ecosystem Core (AEC)
 
-> **Development preview.** AEC is being prepared for public testing. Linux has local test evidence; native macOS and Windows results are still pending.
+> **Development preview.** The hosted portability matrix passed on the listed Ubuntu, macOS, Windows, Debian, Fedora, and Arch runners at commit `a368116`. A native run on your own machine and release review are still separate checks.
 
 **AEC means Agent Ecosystem Core** in this README. The existing source directory and several internal documents still use the earlier name, AI Engineering Core; code paths and CLI identifiers have not been renamed as part of this working public-facing name.
 
@@ -43,9 +43,25 @@ For a detailed system map and permission boundaries, see [ARCHITECTURE.md](ARCHI
 
 ## Skills and third-party handling
 
-The current inventory has **34 discovered skills**. The AEC first-party focus set is `aec-career-profile` and `aec-context-efficiency`. The other **32 skills are classified for third-party handling**: 21 have traceable upstream sources and 11 have unresolved provenance. Two third-party skills are discovered outside AEC's managed skill directory.
+The current local profile has **34 discovered skills**. The two confirmed AEC first-party focus skills are `aec-context-efficiency` and `aec-career-profile`; the other 32 are managed as third-party for handling, including 21 with traceable upstream sources and 11 with unresolved provenance. Two are discovered outside AEC's managed directory. These counts describe the local profile, not a default bundle for every installation.
 
-AEC keeps source and revision information for managed skills and checks their local copies. A clean local hash does not prove that a file matches upstream or that the full repository is cleared for redistribution. Preserve upstream license and attribution notices; do not bundle components whose source or license is unresolved. See the [skill provenance and license audit](docs/skill-provenance-audit.md) and the [separate verification record](docs/VERIFICATION_RECORD.md).
+### Recommended profile for a fresh installation
+
+Choose the groups that fit the user's work; AEC does not automatically fetch optional third-party skills. Use `aec skill add` for an individual skill or a reviewed local bundle with `aec skill add-all`. The [installation guide](docs/INSTALLATION.md) documents both workflows.
+
+| Use | Recommended skills | Source / handling |
+|---|---|---|
+| General AEC context | `aec-context-efficiency` | Confirmed AEC first-party focus skill. |
+| Resume, CV, and career profile work | `aec-career-profile` | Confirmed AEC first-party focus skill; add when this workflow is useful. |
+| Software development workflow | `brainstorming`, `diagnosing-superpowers`, `dispatching-parallel-agents`, `executing-plans`, `finishing-a-development-branch`, `receiving-code-review`, `requesting-code-review`, `subagent-driven-development`, `systematic-debugging`, `test-driven-development`, `using-git-worktrees`, `using-superpowers`, `verification-before-completion`, `writing-plans`, `writing-skills` | Third-party `obra/superpowers`, pinned in the local profile; preserve its upstream license and notices. |
+| Debugging and code quality | `mattpocock-diagnosing-bugs`, `antislop`, `ponytail` | Third-party sources are traceable; the current anti-slop source uses a mutable branch, so review and pin the revision before adopting it. |
+| Frontend/UI work | `design-taste-frontend` | Optional third-party source; current registry uses a mutable branch. Review and pin before adopting. |
+| CLI-driven office tools | `cli-hub-meta-skill` | Optional third-party CLI-Anything skill; follow its upstream install and Apache-2.0 notice. It is outside AEC's managed directory. |
+| Knowledge graphs | `graphify` | Optional external skill. The applicable license for the installed skill copy remains unresolved; do not include it in a redistributed bundle until resolved. |
+
+**Publication hold:** the current Git tree also contains 11 AEC-named skills with unresolved source/provenance (`aec-architecture`, `aec-desktop-bridge`, `aec-engineering-governance`, `aec-image-generation`, `aec-implementation`, `aec-product-requirements`, `aec-project-discovery`, `aec-quality-assurance`, `aec-release-readiness`, `aec-security-performance`, and `aec-uiux-browser`). They are not in the recommended profile until their provenance and licenses are resolved. The current `aec setup` links every bundled folder with a `SKILL.md`, so this development tree still exposes them on setup; do not treat that as publication clearance.
+
+For all 34 local entries, source references, revision notes, and unresolved items, see the [skill provenance and license audit](docs/skill-provenance-audit.md). A clean local integrity hash does not prove authorship, upstream equivalence, or redistribution rights. Keep verification evidence separate for AEC and third-party components in the [verification record](docs/VERIFICATION_RECORD.md).
 
 ## Project memory and Graphify
 
@@ -60,6 +76,10 @@ For projects where a knowledge graph helps with impact or relationship questions
 - Directory-symlink support for client skill links. On Windows, setup checks this capability before writing.
 
 AEC uses Python's standard library for its CLI. Optional client integrations still depend on the active client's installation, authentication, and permissions.
+
+## Install and set up
+
+AEC is a source-based Python CLI; it does not currently ship as a `.dmg`, `.msi`, or Linux package. `setup` configures AEC's global Codex instructions and skill links for the current user. It does not install the AI client or grant it permissions. Follow the [installation and troubleshooting guide](docs/INSTALLATION.md) for per-platform commands, verification, and failure recovery.
 
 ## Run the CLI
 
@@ -101,10 +121,10 @@ AEC is still under development and is not presented as a stable cross-platform r
 
 | Area | Current evidence | Status |
 |---|---|---|
-| Linux | Full local suite: 95 tests passed on Linux with Python 3.14.4. `aec doctor` reported no problems; skill format and managed-integrity checks passed. | Verified locally |
-| macOS | An isolated smoke-test guide is ready. Native MacBook results have not yet been recorded. | Awaiting test |
-| Windows | Launcher and CI coverage are prepared; native setup, symlink, and state behavior have not yet been exercised here. | Awaiting test |
-| Hosted CI | Run `48731720040` passed all 5 Linux jobs; 2 macOS and 2 Windows jobs exposed path-normalization and Windows manifest/archive issues. A local correction is prepared; those hosted jobs have not rerun yet. | Cross-platform fixes pending rerun |
+| Linux | Full local suite: 96 tests passed on Linux with Python 3.14.4. | Verified locally |
+| macOS | macOS 15/Python 3.11 and macOS 15 Intel/Python 3.14 CI jobs passed. A run on your own Mac is still a separate machine/profile check. | Verified in CI; local smoke test available |
+| Windows | Windows 2022/Python 3.11 and Windows 2025/Python 3.14 CI jobs passed, including PowerShell launcher checks. Your own profile and symlink permissions remain environment-specific. | Verified in CI; local smoke test available |
+| Hosted CI | Run `48734804532` at `a368116` passed all 9 jobs: Ubuntu 22.04/24.04, macOS 15, macOS 15 Intel, Windows 2022/2025, Debian 13, Fedora 45, and Arch Linux. | Verified in CI matrix |
 | Skill provenance and licensing | 21 third-party skill sources are traceable; 11 remain unresolved. No repository license has been selected. | Release review open |
 
 The automated test suite can be run from the repository root:
@@ -118,13 +138,14 @@ For the MacBook check, use the isolated variables and commands in [MACOS_SMOKE_T
 ## Development notes
 
 - **Current stage:** development preview; expect changes to documentation, skill workflows, and portability behavior as test results come in.
-- **Open work:** record native macOS and Windows results, review hosted CI, resolve third-party provenance and licenses, and finish a release review before calling AEC portable or ready for release.
+- **Open work:** record smoke-test results from users' own client profiles and systems (including the target Pop!_OS/COSMIC and MacBook setups), resolve third-party provenance and licenses, and finish a release review before calling AEC generally release-ready.
 - **License:** no repository license is selected yet. Do not assume that AEC or its third-party contents are MIT-cleared. Public visibility alone does not grant reuse rights; see [GitHub repository preparation](docs/GITHUB_REPOSITORY.md).
 - **Recovery:** keep test state isolated and preserve existing user state. For portability testing, use a copy of AEC and the documented disposable paths.
 
 ## Project notes
 
 - [System architecture](ARCHITECTURE.md)
+- [Installation and troubleshooting guide](docs/INSTALLATION.md)
 - [GitHub repository preparation](docs/GITHUB_REPOSITORY.md)
 - [macOS portability smoke test](docs/portability/MACOS_SMOKE_TEST.md)
 - [Skill provenance and license audit](docs/skill-provenance-audit.md)

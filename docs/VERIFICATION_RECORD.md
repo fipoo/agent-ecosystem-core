@@ -2,6 +2,68 @@
 
 This record keeps AEC-authored development evidence separate from checks on third-party skills. Update both sections when a release changes either group. A passing AEC test suite is not proof of third-party provenance, upstream behavior, or license clearance.
 
+## Verification cycle: 2026-12-11 — README skill recommendations
+
+Environment: Linux, Python 3.14.4. Scope: a README recommendation profile based on the existing local inventory and provenance audit; no skill payload or installer behavior changed.
+
+### AEC development verification
+
+- README now separates confirmed AEC first-party skills, optional traceable third-party groups, external CLI/Graphify skills, and the 11 unresolved AEC-named entries. It clarifies that recommendations do not auto-install, and that `aec setup` currently links all bundled `SKILL.md` folders.
+- Recommendation names and source/pin caveats were checked against `docs/skill-provenance-audit.md` and the local `aec skill list` inventory. No additional upstream provenance or license research was performed in this cycle.
+- Markdown relative-link test — **PASS**, 1 test. `git diff --check` — **PASS**.
+- No skill was installed or updated. Graphify was **NOT RUN** because this was a Markdown-only change and its AEC graph is code-only.
+
+### Third-party verification
+
+- No third-party content was fetched or modified. Upstream revision/license status was **NOT RUN** beyond the already recorded audit; the README points readers to that audit and keeps unresolved items out of its recommended profile.
+
+## Verification cycle: 2026-12-11 — skill lifecycle guide
+
+Environment: Linux, Python 3.14.4. Scope: documented commands and recovery steps for adding, updating, batch updating, and removing skills.
+
+### AEC development verification
+
+- `docs/INSTALLATION.md` now documents local/GitHub source requirements, dry-runs, `add-all`, saved-source `update` and `update-all`, built-in skill release updates, immediate remove behavior, local-edit `--force` boundaries, backups, batch failure statuses, and post-operation checks.
+- Compared each documented command and status against `scripts/aec`, `scripts/skill_manager.py`, and `scripts/skill_sources.py`; CLI help for `skill`, `add`, `update`, `add-all`, `update-all`, and `remove` — **PASS**.
+- Markdown relative-link test — **PASS**, 1 test. `git diff --check` — **PASS**.
+- No skill was installed, updated, or removed from the active user profile while preparing this documentation.
+- Graphify — **NOT RUN**; the existing graph is code-only and excludes Markdown documentation.
+
+### Third-party verification
+
+- No third-party skill content was fetched, changed, removed, or behavior-tested. Provenance and license verification were **NOT RUN**; the new guide explicitly directs readers to the provenance audit rather than treating installation as license clearance.
+
+## Verification cycle: 2026-12-11 — installation and failure guide
+
+Environment: Linux, Python 3.14.4. Scope: source-based install/setup instructions and failure triage in `docs/INSTALLATION.md` and README.
+
+### AEC development verification
+
+- README now distinguishes the passing hosted CI matrix from release readiness and links to a full installation guide.
+- Manually checked platform commands, setup side effects, path defaults, error conditions, and exit behavior against `scripts/aec`, `scripts/paths.py`, the tested launchers, and the current CI workflow.
+- Isolated `aec setup --dry-run` with temporary state/client paths — **PASS**; printed the expected paths and `dry_run: true`. No test-profile directories or normal user profile paths were written.
+- CLI help and setup help — **PASS**.
+- `python3 -m unittest -q tests.test_templates.TemplateTests.test_markdown_relative_links_resolve` — **PASS**, 1 test. `git diff --check` — **PASS**.
+- Graphify was **NOT RUN**: its existing AEC graph is code-only and excludes the Markdown files changed in this documentation-only cycle.
+
+### Third-party verification
+
+- No third-party skill contents or source/license records changed. Third-party behavior and licensing checks were **NOT RUN**; the guide explicitly leaves those claims to the provenance audit and separate verification record.
+
+## Verification cycle: 2026-12-11 — hosted cross-platform rerun
+
+Environment: GitHub Actions run `48734804532`, commit `a368116baa850f22f11c6d1d820e382a8f914905`. Scope: the cross-platform portability correction.
+
+### AEC development verification
+
+- Hosted matrix — **PASS**, 9/9 jobs. Ubuntu 22.04/Python 3.11; Ubuntu 24.04/Python 3.14; macOS 15/Python 3.11; macOS 15 Intel/Python 3.14; Windows 2022/Python 3.11; Windows 2025/Python 3.14; Debian 13; Fedora 45; and Arch Linux.
+- Every job completed the unit/portability suite, Python compilation, and CLI version check. Both Windows jobs also passed the PowerShell launcher check.
+- This verifies the committed test/setup flows in the listed GitHub runner environments. It does not cover every Linux distribution, every machine configuration, or a user's existing client profile and permissions.
+
+### Third-party verification
+
+- No third-party skill contents, upstream sources, or licenses were changed or separately audited in this CI run. Third-party provenance and redistribution status remain governed by the [provenance audit](skill-provenance-audit.md) and earlier verification entries.
+
 ## Verification cycle: 2026-12-11 — cross-platform path and archive fixes
 
 Environment: Linux, Python 3.14.4 for local checks. CI evidence came from GitHub Actions run `48731720040` on commit `780b261`. Scope: failures on macOS 15, macOS Intel, Windows 2022, and Windows 2025.
@@ -19,7 +81,7 @@ Environment: Linux, Python 3.14.4 for local checks. CI evidence came from GitHub
 - `python3 -m unittest discover -s tests -p 'test_*.py' -q` — **PASS**, 96 tests, exit 0 (93.225 seconds, Linux/Python 3.14.4).
 - `python3 -m compileall -q scripts tests`, `python3 scripts/aec version`, and `git diff --check` — **PASS**; CLI reports AEC 1.0.0.
 - External code-only Graphify incremental refresh — **PASS**, 422 nodes and 845 edges. Focused query located manifest creation/update and path-related test sources; claims were checked against the source.
-- Hosted macOS/Windows rerun after this correction — **NOT RUN**. Native cross-platform green status is not claimed yet.
+- At this entry's time, the hosted rerun was **NOT RUN**; the subsequent verification cycle above records the successful rerun on commit `a368116`.
 
 ### Third-party verification
 
