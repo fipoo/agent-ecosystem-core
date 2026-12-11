@@ -2,6 +2,29 @@
 
 This record keeps AEC-authored development evidence separate from checks on third-party skills. Update both sections when a release changes either group. A passing AEC test suite is not proof of third-party provenance, upstream behavior, or license clearance.
 
+## Verification cycle: 2026-12-11 — cross-platform path and archive fixes
+
+Environment: Linux, Python 3.14.4 for local checks. CI evidence came from GitHub Actions run `48731720040` on commit `780b261`. Scope: failures on macOS 15, macOS Intel, Windows 2022, and Windows 2025.
+
+### AEC development verification
+
+**Root causes from hosted logs:** macOS exposed `/var` versus `/private/var` path aliases; Windows exposed long versus 8.3 short path names. Tests compared these spellings as raw strings even though AEC resolves paths. Windows also wrote backslash-separated managed-file keys, while skill inventory parsed only `/`, and rapid uninstall runs could collide because archive names had one-second precision. Quality fixture hashes used un-resolved paths, so they did not match AEC's resolved evidence paths on macOS/Windows.
+
+**Changes:** tests compare canonical resolved paths; managed-file baselines are written with portable `/` separators and readers normalize legacy `\` keys; uninstall archive names include a sub-second suffix.
+
+**Evidence:**
+
+- GitHub Actions run `48731720040` at `780b261` — all 5 Linux jobs **PASS**; both macOS jobs and both Windows jobs **FAIL** before this correction. The complete logs for each failing job were reviewed.
+- Focused local regression checks after the final patch — **PASS**, 4 tests covering legacy manifest reads, update migration, skill integrity, and quality evidence.
+- `python3 -m unittest discover -s tests -p 'test_*.py' -q` — **PASS**, 96 tests, exit 0 (93.225 seconds, Linux/Python 3.14.4).
+- `python3 -m compileall -q scripts tests`, `python3 scripts/aec version`, and `git diff --check` — **PASS**; CLI reports AEC 1.0.0.
+- External code-only Graphify incremental refresh — **PASS**, 422 nodes and 845 edges. Focused query located manifest creation/update and path-related test sources; claims were checked against the source.
+- Hosted macOS/Windows rerun after this correction — **NOT RUN**. Native cross-platform green status is not claimed yet.
+
+### Third-party verification
+
+- No third-party skill files, sources, or license records changed. Third-party checks were **NOT RUN** because this change concerns AEC path handling, test fixtures, and archive naming.
+
 ## Verification cycle: 2026-12-11 — generated architecture renders excluded
 
 Environment: Linux. Scope: repository tracking policy for `images-render/`; the user reported that the generated visuals had already reached `origin/main`.

@@ -287,7 +287,7 @@ def initialize_managed_manifest():
    data.setdefault('files',{})['manifest.json']=file_digest(manifest)
    atomic(path,json.dumps(data,indent=2)+'\n')
   return
- data={'version':(ROOT/'VERSION').read_text().strip(),'files':{str(p.relative_to(ROOT)):file_digest(p) for p in managed_files()}}
+ data={'version':(ROOT/'VERSION').read_text().strip(),'files':{p.relative_to(ROOT).as_posix():file_digest(p) for p in managed_files()}}
  atomic(path,json.dumps(data,indent=2)+'\n')
 def apply_local_update(source,dry=False,force=False):
  src=Path(source).expanduser().resolve()
@@ -307,8 +307,8 @@ def apply_local_update(source,dry=False,force=False):
  source_files=[x for x in source_files if x.is_file()]
  old_manifest=readj(STATE_ROOT/'installation/managed-files.json',None)
  if not old_manifest and not force: return {'status':'BLOCKED','reason':'managed-file baseline missing; run `aec setup` or use --force after review'}
- old_files=(old_manifest or {}).get('files',{})
- destinations={str(x.relative_to(src)):x for x in source_files}
+ old_files={key.replace('\\','/'):value for key,value in (old_manifest or {}).get('files',{}).items()}
+ destinations={x.relative_to(src).as_posix():x for x in source_files}
  conflicts=[]
  for rel,expected in old_files.items():
   current=ROOT/rel
@@ -327,7 +327,7 @@ def apply_local_update(source,dry=False,force=False):
   dest=ROOT/rel; dest.parent.mkdir(parents=True,exist_ok=True)
   atomic(dest,source_path.read_bytes())
   shutil.copystat(source_path,dest,follow_symlinks=False)
- new_manifest={'version':new_version,'files':{str((ROOT/rel).relative_to(ROOT)):file_digest(ROOT/rel) for rel in destinations}}
+ new_manifest={'version':new_version,'files':{(ROOT/rel).relative_to(ROOT).as_posix():file_digest(ROOT/rel) for rel in destinations}}
  atomic(STATE_ROOT/'installation/managed-files.json',json.dumps(new_manifest,indent=2)+'\n')
  return {'status':'UPDATED','version':new_version,'updated_files':len(destinations),'removed_files':len(set(old_files)-set(destinations)),'backed_up':str(sorted((STATE_ROOT/'backups').glob('*'))[-1])}
 def probe_directory_symlink(parent, source):
@@ -687,7 +687,7 @@ def main():
     if p.is_symlink() and p.resolve().parent==skill_root: p.unlink(); removed+=1
   state=STATE_ROOT if STATE_ROOT.resolve()!=ROOT.resolve() else resolve_default_state_home(H)
   state.mkdir(parents=True,exist_ok=True)
-  stamp=time.strftime('%Y%m%d-%H%M%S'); archive=state/'uninstall-archives'/stamp; archive.mkdir(parents=True,exist_ok=False)
+  stamp=time.strftime('%Y%m%d-%H%M%S')+'-'+str(time.time_ns()%1000000000).zfill(9); archive=state/'uninstall-archives'/stamp; archive.mkdir(parents=True,exist_ok=False)
   for name in ('backups','reports','installation','registry'):
    src=STATE_ROOT/name
    if src.exists(): shutil.move(str(src),str(archive/name))

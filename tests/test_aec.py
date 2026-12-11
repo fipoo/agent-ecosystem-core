@@ -67,9 +67,9 @@ class AECTests(unittest.TestCase):
         doctor=json.loads(run(self.home, 'doctor').stdout)
         expected_skills=sum(1 for _ in (self.root/'skills').glob('*/SKILL.md'))
         self.assertEqual(doctor['codex_global_skill_links'], expected_skills)
-        self.assertEqual(doctor['codex_legacy_skill_dir'], str(self.codex/'skills'))
-        self.assertEqual(doctor['codex_global_skill_dir'], str(self.agents_skills))
-        self.assertEqual(doctor['root'], str(self.root))
+        self.assertEqual(doctor['codex_legacy_skill_dir'], str((self.codex/'skills').resolve()))
+        self.assertEqual(doctor['codex_global_skill_dir'], str(self.agents_skills.resolve()))
+        self.assertEqual(doctor['root'], str(self.root.resolve()))
         self.assertEqual(run(self.home, 'status').returncode, 0)
 
     def test_aec_home_override_selects_an_alternate_install_root(self):
@@ -77,7 +77,7 @@ class AECTests(unittest.TestCase):
         shutil.copytree(self.root, custom_root)
         result = run(self.home, 'doctor', aec_home=custom_root)
         doctor = json.loads(result.stdout)
-        self.assertEqual(doctor['root'], str(custom_root))
+        self.assertEqual(doctor['root'], str(custom_root.resolve()))
 
     def test_invalid_aec_home_is_rejected(self):
         invalid_root = self.home / 'not-an-aec-install'
@@ -103,7 +103,7 @@ class AECTests(unittest.TestCase):
         self.assertTrue((custom_codex / 'skills/aec-custom-codex').is_symlink())
         self.assertFalse((self.codex / 'skills/aec-custom-codex').exists())
         doctor = json.loads(run(self.home, 'doctor', codex_home=custom_codex).stdout)
-        self.assertEqual(doctor['codex_legacy_skill_dir'], str(custom_codex / 'skills'))
+        self.assertEqual(doctor['codex_legacy_skill_dir'], str((custom_codex / 'skills').resolve()))
 
     def test_setup_preserves_user_text_and_is_idempotent(self):
         agents = self.codex / 'AGENTS.md'
@@ -164,7 +164,7 @@ class AECTests(unittest.TestCase):
         self.assertEqual((existing / 'README.md').read_text(), 'user content\n')
         self.assertTrue((existing / 'docs/PRD.md').exists())
         projects = json.loads((self.root / 'registry/projects.json').read_text())['projects']
-        self.assertEqual(sum(x['path'] == str(existing) for x in projects), 1)
+        self.assertEqual(sum(x['path'] == str(existing.resolve()) for x in projects), 1)
 
     def test_init_seeds_project_memory_habit(self):
         project = self.home / 'new-standard'; project.mkdir()
@@ -915,12 +915,25 @@ class AECTests(unittest.TestCase):
 
     def test_skill_check_reports_healthy_baseline_after_setup(self):
         self.assertEqual(run(self.home,'setup').returncode,0)
+        managed_path=self.root/'installation/managed-files.json'
+        managed=json.loads(managed_path.read_text())
+        self.assertTrue(all('\\' not in path for path in managed['files']))
         checked=run(self.home,'skill','check')
         self.assertEqual(checked.returncode,0,checked.stderr)
         report=json.loads(checked.stdout)
         self.assertEqual(report['status'],'HEALTHY')
         self.assertEqual(report['summary']['format_passed'],report['count'])
         self.assertEqual(report['summary']['integrity_drift'],0)
+
+    def test_skill_check_accepts_legacy_windows_separators_in_release_baseline(self):
+        self.assertEqual(run(self.home,'setup').returncode,0)
+        managed_path=self.root/'installation/managed-files.json'
+        managed=json.loads(managed_path.read_text())
+        managed['files']={path.replace('/','\\'):digest for path,digest in managed['files'].items()}
+        managed_path.write_text(json.dumps(managed))
+        checked=run(self.home,'skill','check')
+        self.assertEqual(checked.returncode,0,checked.stderr)
+        self.assertEqual(json.loads(checked.stdout)['status'],'HEALTHY')
 
     def test_skill_post_commit_cleanup_failure_is_reported_as_warning(self):
         import importlib
@@ -989,7 +1002,7 @@ class AECTests(unittest.TestCase):
         run(self.home, 'adopt', str(p), '--profile', 'minimal')
         run(self.home, 'adopt', str(p), '--profile', 'minimal')
         projects = json.loads((self.root / 'registry/projects.json').read_text())['projects']
-        self.assertEqual(sum(x['path'] == str(p) for x in projects), 1)
+        self.assertEqual(sum(x['path'] == str(p.resolve()) for x in projects), 1)
 
     def test_frontend_backend_utility_registered_and_legacy_classification(self):
         cases = [('frontend', {'package.json':'{"dependencies":{"react":"x"}}'}, 'EXISTING_UNFAMILIAR'),
@@ -1072,6 +1085,10 @@ class AECTests(unittest.TestCase):
 
     def test_local_update_conflict_force_backup_and_rollback(self):
         self.assertEqual(run(self.home,'setup').returncode,0)
+        managed_path=self.root/'installation/managed-files.json'
+        managed=json.loads(managed_path.read_text())
+        managed['files']={path.replace('/','\\'):digest for path,digest in managed['files'].items()}
+        managed_path.write_text(json.dumps(managed))
         src=self.home/'release'; src.mkdir()
         for name in ('core','skills','templates','adapters','integrations','schemas','scripts','defaults'):
             shutil.copytree(self.root/name,src/name)
@@ -1097,6 +1114,8 @@ class AECTests(unittest.TestCase):
         self.assertEqual(r.returncode,0,r.stderr)
         self.assertIn('Update fixture.',target.read_text())
         self.assertEqual((self.root/'VERSION').read_text().strip(),'1.1.0')
+        updated=json.loads(managed_path.read_text())
+        self.assertTrue(all('\\' not in path for path in updated['files']))
         custom=self.root/'core/user-note.md'; custom.write_text('untracked but not deleted')
         # Rollback restores the previous managed state and leaves untracked files intact.
         r=run(self.home,'rollback')
@@ -1111,7 +1130,7 @@ class AECTests(unittest.TestCase):
         (root/'evidence/result.log').write_text('ALL_ASSERTIONS_PASSED\nexecution_metadata: {"command":"python3 -m unittest","exit_code":0,"expected":"behavior passes","actual":"ALL_ASSERTIONS_PASSED","timestamp":"2026-12-04T00:00:00Z"}\n')
         (root/'source.py').write_text('def behavior(): return True\n')
         evfiles=['evidence/result.log']; impl=['source.py']
-        digest=lambda paths:{str(root/p):hashlib.sha256((root/p).read_bytes()).hexdigest() for p in paths}
+        digest=lambda paths:{str((root/p).resolve()):hashlib.sha256((root/p).read_bytes()).hexdigest() for p in paths}
         criteria=[]
         for dim, rows in module.CRITERIA.items():
             for cid, maximum, method, expected, _, _ in rows:

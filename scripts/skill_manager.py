@@ -147,7 +147,8 @@ def _skill_integrity(root, name, state, managed_files):
         owner = "skill_registry"
     elif managed_files is not None:
         prefix = f"skills/{name}/"
-        expected = {key[len(prefix):]: value for key, value in managed_files.items() if key.startswith(prefix)}
+        expected = {normalized[len(prefix):]: value for key, value in managed_files.items()
+                    if (normalized := key.replace("\\", "/")).startswith(prefix)}
         owner = "aec_release"
         if not expected:
             return {"status": "untracked", "added_files": [], "deleted_files": [], "modified_files": []}
@@ -255,7 +256,8 @@ def inventory(root, home):
                      "qa": qa, "activation": "not_checked", "discovery_conflict": len(source_paths) > 1,
                      "agents_link": "present" if "agents" in entries else "missing",
                      "codex_compat_link": "present" if "codex" in entries else "missing"})
-    built_in_names = {key.split("/")[1] for key in (managed_files or {})
+    normalized_managed_paths = {key.replace("\\", "/") for key in (managed_files or {})}
+    built_in_names = {key.split("/")[1] for key in normalized_managed_paths
                       if key.startswith("skills/") and key.endswith("/SKILL.md")}
     for name in sorted(built_in_names - set(state["managed"]) - seen):
         links = _links(home, name)

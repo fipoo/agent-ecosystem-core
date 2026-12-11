@@ -58,7 +58,7 @@ class PortablePathTests(unittest.TestCase):
             home = Path(tmp)
             custom = home / 'agent profile' / 'skills'
             self.assertEqual(resolve('resolve_agents_skills_home', home, {'AGENTS_SKILLS_HOME': str(custom)}), custom.resolve())
-            self.assertEqual(resolve('resolve_agents_skills_home', home, {}), home / '.agents/skills')
+            self.assertEqual(resolve('resolve_agents_skills_home', home, {}), (home / '.agents/skills').resolve())
 
 
 if __name__ == '__main__':

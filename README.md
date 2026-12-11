@@ -104,7 +104,7 @@ AEC is still under development and is not presented as a stable cross-platform r
 | Linux | Full local suite: 95 tests passed on Linux with Python 3.14.4. `aec doctor` reported no problems; skill format and managed-integrity checks passed. | Verified locally |
 | macOS | An isolated smoke-test guide is ready. Native MacBook results have not yet been recorded. | Awaiting test |
 | Windows | Launcher and CI coverage are prepared; native setup, symlink, and state behavior have not yet been exercised here. | Awaiting test |
-| Hosted CI | A cross-platform workflow is present in `.github/workflows/`; this workspace has no recorded hosted run yet. | Awaiting GitHub run |
+| Hosted CI | Run `48731720040` passed all 5 Linux jobs; 2 macOS and 2 Windows jobs exposed path-normalization and Windows manifest/archive issues. A local correction is prepared; those hosted jobs have not rerun yet. | Cross-platform fixes pending rerun |
 | Skill provenance and licensing | 21 third-party skill sources are traceable; 11 remain unresolved. No repository license has been selected. | Release review open |
 
 The automated test suite can be run from the repository root:
