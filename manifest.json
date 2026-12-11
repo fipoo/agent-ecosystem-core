@@ -1,0 +1,497 @@
+{
+  "name": "AI Engineering Core",
+  "version": "1.0.0",
+  "manifest_version": 1,
+  "installation_root": ".",
+  "runtime": "Python standard library; no background service",
+  "components": [
+    {
+      "name": "aec-context-efficiency",
+      "type": "skill",
+      "version": "1.0.0",
+      "path": "skills/aec-context-efficiency/SKILL.md",
+      "purpose": "Reduce irrelevant context and repeated work while preserving task intent, evidence, and quality",
+      "status": "installed"
+    },
+    {
+      "name": "aec",
+      "type": "cli",
+      "version": "1.0.0",
+      "path": "~/.local/bin/aec",
+      "purpose": "User-level command; symlink to central implementation",
+      "status": "installed"
+    },
+    {
+      "name": "AEC CLI implementation",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/aec",
+      "purpose": "Global installation, skill lifecycle, onboarding, scanning, audit, report, backup/rollback",
+      "status": "installed"
+    },
+    {
+      "name": "AEC path resolver",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/paths.py",
+      "purpose": "Resolve the AEC installation and Codex configuration roots",
+      "status": "installed"
+    },
+    {
+      "name": "Global skill lifecycle manager",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/skill_manager.py",
+      "purpose": "Validate, add, update, batch-update, integrate, inventory and remove AEC-managed global skills from saved local or GitHub sources",
+      "status": "installed"
+    },
+    {
+      "name": "Global skill source resolver",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/skill_sources.py",
+      "purpose": "Resolve local or public GitHub skill sources without executing downloaded content",
+      "status": "installed"
+    },
+    {
+      "name": "Quality evaluator",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/quality.py",
+      "purpose": "Evidence-based scoring and mandatory acceptance gates",
+      "status": "installed"
+    },
+    {
+      "name": "ARCHITECTURE_POLICY",
+      "type": "policy",
+      "version": "1.0.0",
+      "path": "core/ARCHITECTURE_POLICY.md",
+      "purpose": "Global agent engineering policy",
+      "status": "installed"
+    },
+    {
+      "name": "CONTEXT_POLICY",
+      "type": "policy",
+      "version": "1.0.0",
+      "path": "core/CONTEXT_POLICY.md",
+      "purpose": "Global agent engineering policy",
+      "status": "installed"
+    },
+    {
+      "name": "DOCUMENTATION_POLICY",
+      "type": "policy",
+      "version": "1.0.0",
+      "path": "core/DOCUMENTATION_POLICY.md",
+      "purpose": "Global agent engineering policy",
+      "status": "installed"
+    },
+    {
+      "name": "ENGINEERING_RULES",
+      "type": "policy",
+      "version": "1.0.0",
+      "path": "core/ENGINEERING_RULES.md",
+      "purpose": "Global agent engineering policy",
+      "status": "installed"
+    },
+    {
+      "name": "EXECUTION_POLICY",
+      "type": "policy",
+      "version": "1.0.0",
+      "path": "core/EXECUTION_POLICY.md",
+      "purpose": "Global agent engineering policy",
+      "status": "installed"
+    },
+    {
+      "name": "PRODUCT_POLICY",
+      "type": "policy",
+      "version": "1.0.0",
+      "path": "core/PRODUCT_POLICY.md",
+      "purpose": "Global agent engineering policy",
+      "status": "installed"
+    },
+    {
+      "name": "PROJECT_DISCOVERY",
+      "type": "policy",
+      "version": "1.0.0",
+      "path": "core/PROJECT_DISCOVERY.md",
+      "purpose": "Global agent engineering policy",
+      "status": "installed"
+    },
+    {
+      "name": "QUALITY_GATES",
+      "type": "policy",
+      "version": "1.0.0",
+      "path": "core/QUALITY_GATES.md",
+      "purpose": "Global agent engineering policy",
+      "status": "installed"
+    },
+    {
+      "name": "SECURITY_POLICY",
+      "type": "policy",
+      "version": "1.0.0",
+      "path": "core/SECURITY_POLICY.md",
+      "purpose": "Global agent engineering policy",
+      "status": "installed"
+    },
+    {
+      "name": "aec-architecture",
+      "type": "skill",
+      "version": "1.0.0",
+      "path": "skills/aec-architecture/SKILL.md",
+      "purpose": "Reusable engineering workflow",
+      "status": "installed"
+    },
+    {
+      "name": "aec-engineering-governance",
+      "type": "skill",
+      "version": "1.0.0",
+      "path": "skills/aec-engineering-governance/SKILL.md",
+      "purpose": "Reusable engineering workflow",
+      "status": "installed"
+    },
+    {
+      "name": "aec-implementation",
+      "type": "skill",
+      "version": "1.0.0",
+      "path": "skills/aec-implementation/SKILL.md",
+      "purpose": "Reusable engineering workflow",
+      "status": "installed"
+    },
+    {
+      "name": "aec-product-requirements",
+      "type": "skill",
+      "version": "1.0.0",
+      "path": "skills/aec-product-requirements/SKILL.md",
+      "purpose": "Reusable engineering workflow",
+      "status": "installed"
+    },
+    {
+      "name": "aec-project-discovery",
+      "type": "skill",
+      "version": "1.0.0",
+      "path": "skills/aec-project-discovery/SKILL.md",
+      "purpose": "Reusable engineering workflow",
+      "status": "installed"
+    },
+    {
+      "name": "aec-quality-assurance",
+      "type": "skill",
+      "version": "1.0.0",
+      "path": "skills/aec-quality-assurance/SKILL.md",
+      "purpose": "Reusable engineering workflow",
+      "status": "installed"
+    },
+    {
+      "name": "aec-release-readiness",
+      "type": "skill",
+      "version": "1.0.0",
+      "path": "skills/aec-release-readiness/SKILL.md",
+      "purpose": "Reusable engineering workflow",
+      "status": "installed"
+    },
+    {
+      "name": "aec-security-performance",
+      "type": "skill",
+      "version": "1.0.0",
+      "path": "skills/aec-security-performance/SKILL.md",
+      "purpose": "Reusable engineering workflow",
+      "status": "installed"
+    },
+    {
+      "name": "aec-uiux-browser",
+      "type": "skill",
+      "version": "1.0.0",
+      "path": "skills/aec-uiux-browser/SKILL.md",
+      "purpose": "Reusable engineering workflow",
+      "status": "installed"
+    },
+    {
+      "name": "aec-desktop-bridge",
+      "type": "skill",
+      "version": "1.0.0",
+      "path": "skills/aec-desktop-bridge/SKILL.md",
+      "purpose": "Safely inspect supported local desktop applications through available MCP/accessibility tools",
+      "status": "installed"
+    },
+    {
+      "name": "aec-career-profile",
+      "type": "skill",
+      "version": "1.0.0",
+      "path": "skills/aec-career-profile/SKILL.md",
+      "purpose": "Automatically review, score and suggest technical resume/CV/profile improvements; save edits only after user confirmation",
+      "status": "installed"
+    },
+    {
+      "name": "ponytail",
+      "type": "skill",
+      "version": "5.3.3",
+      "path": "skills/ponytail/SKILL.md",
+      "purpose": "Optional concise implementation workflow from an MIT-licensed upstream skill",
+      "source": "https://github.com/DietrichGebert/ponytail/tree/v5.3.3/skills/ponytail",
+      "status": "installed"
+    },
+    {
+      "name": "enterprise",
+      "type": "documentation-profile",
+      "version": "1.0.0",
+      "path": "templates/enterprise",
+      "purpose": "enterprise project documentation profile",
+      "status": "installed"
+    },
+    {
+      "name": "minimal",
+      "type": "documentation-profile",
+      "version": "1.0.0",
+      "path": "templates/minimal",
+      "purpose": "minimal project documentation profile",
+      "status": "installed"
+    },
+    {
+      "name": "standard",
+      "type": "documentation-profile",
+      "version": "1.0.0",
+      "path": "templates/standard",
+      "purpose": "standard project documentation profile",
+      "status": "installed"
+    },
+    {
+      "name": "claude",
+      "type": "agent-adapter",
+      "version": "1.0.0",
+      "path": "adapters/claude/README.md",
+      "purpose": "Native agent adapter documentation/configuration",
+      "status": "installed"
+    },
+    {
+      "name": "codex",
+      "type": "agent-adapter",
+      "version": "1.0.0",
+      "path": "adapters/codex/README.md",
+      "purpose": "Native agent adapter documentation/configuration",
+      "status": "installed"
+    },
+    {
+      "name": "Installation schema",
+      "type": "schema",
+      "version": "1.0.0",
+      "path": "schemas/installation-registry.schema.json",
+      "purpose": "Registry shape validation",
+      "status": "installed"
+    },
+    {
+      "name": "Integration descriptors",
+      "type": "documentation",
+      "version": "1.0.0",
+      "path": "integrations/README.md",
+      "purpose": "Integration evaluation and setup notes; no priority MCP server is installed",
+      "status": "documentation-only"
+    },
+    {
+      "name": "GitHub connected app",
+      "type": "external connector",
+      "version": "1.0.0",
+      "path": "ChatGPT GitHub connector",
+      "purpose": "Authenticated read-only GitHub metadata capability",
+      "status": "host-managed"
+    },
+    {
+      "name": "Context7 MCP",
+      "type": "MCP server",
+      "version": "1.0.0",
+      "path": "~/.codex/config.toml",
+      "purpose": "Library documentation lookup",
+      "status": "not-installed"
+    },
+    {
+      "name": "Playwright MCP",
+      "type": "MCP server",
+      "version": "1.0.0",
+      "path": "~/.codex/config.toml",
+      "purpose": "Browser automation",
+      "status": "not-installed"
+    },
+    {
+      "name": "Chrome DevTools MCP",
+      "type": "MCP server",
+      "version": "1.0.0",
+      "path": "~/.codex/config.toml",
+      "purpose": "Browser DOM/console/network and performance inspection",
+      "status": "not-installed"
+    },
+    {
+      "name": "GitHub MCP",
+      "type": "MCP server",
+      "version": "1.0.0",
+      "path": "~/.codex/config.toml",
+      "purpose": "GitHub repository operations",
+      "status": "not-installed"
+    },
+    {
+      "name": "brainstorming",
+      "type": "skill",
+      "version": "22f0b463e7a5",
+      "path": "skills/brainstorming/SKILL.md",
+      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
+      "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/brainstorming",
+      "status": "installed"
+    },
+    {
+      "name": "diagnosing-superpowers",
+      "type": "skill",
+      "version": "22f0b463e7a5",
+      "path": "skills/diagnosing-superpowers/SKILL.md",
+      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
+      "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/diagnosing-superpowers",
+      "status": "installed"
+    },
+    {
+      "name": "dispatching-parallel-agents",
+      "type": "skill",
+      "version": "22f0b463e7a5",
+      "path": "skills/dispatching-parallel-agents/SKILL.md",
+      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
+      "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/dispatching-parallel-agents",
+      "status": "installed"
+    },
+    {
+      "name": "executing-plans",
+      "type": "skill",
+      "version": "22f0b463e7a5",
+      "path": "skills/executing-plans/SKILL.md",
+      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
+      "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/executing-plans",
+      "status": "installed"
+    },
+    {
+      "name": "finishing-a-development-branch",
+      "type": "skill",
+      "version": "22f0b463e7a5",
+      "path": "skills/finishing-a-development-branch/SKILL.md",
+      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
+      "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/finishing-a-development-branch",
+      "status": "installed"
+    },
+    {
+      "name": "receiving-code-review",
+      "type": "skill",
+      "version": "22f0b463e7a5",
+      "path": "skills/receiving-code-review/SKILL.md",
+      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
+      "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/receiving-code-review",
+      "status": "installed"
+    },
+    {
+      "name": "requesting-code-review",
+      "type": "skill",
+      "version": "22f0b463e7a5",
+      "path": "skills/requesting-code-review/SKILL.md",
+      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
+      "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/requesting-code-review",
+      "status": "installed"
+    },
+    {
+      "name": "subagent-driven-development",
+      "type": "skill",
+      "version": "22f0b463e7a5",
+      "path": "skills/subagent-driven-development/SKILL.md",
+      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
+      "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/subagent-driven-development",
+      "status": "installed"
+    },
+    {
+      "name": "systematic-debugging",
+      "type": "skill",
+      "version": "22f0b463e7a5",
+      "path": "skills/systematic-debugging/SKILL.md",
+      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
+      "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/systematic-debugging",
+      "status": "installed"
+    },
+    {
+      "name": "test-driven-development",
+      "type": "skill",
+      "version": "22f0b463e7a5",
+      "path": "skills/test-driven-development/SKILL.md",
+      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
+      "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/test-driven-development",
+      "status": "installed"
+    },
+    {
+      "name": "using-git-worktrees",
+      "type": "skill",
+      "version": "22f0b463e7a5",
+      "path": "skills/using-git-worktrees/SKILL.md",
+      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
+      "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/using-git-worktrees",
+      "status": "installed"
+    },
+    {
+      "name": "using-superpowers",
+      "type": "skill",
+      "version": "22f0b463e7a5",
+      "path": "skills/using-superpowers/SKILL.md",
+      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
+      "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/using-superpowers",
+      "status": "installed"
+    },
+    {
+      "name": "verification-before-completion",
+      "type": "skill",
+      "version": "22f0b463e7a5",
+      "path": "skills/verification-before-completion/SKILL.md",
+      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
+      "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/verification-before-completion",
+      "status": "installed"
+    },
+    {
+      "name": "writing-plans",
+      "type": "skill",
+      "version": "22f0b463e7a5",
+      "path": "skills/writing-plans/SKILL.md",
+      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
+      "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/writing-plans",
+      "status": "installed"
+    },
+    {
+      "name": "writing-skills",
+      "type": "skill",
+      "version": "22f0b463e7a5",
+      "path": "skills/writing-skills/SKILL.md",
+      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
+      "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/writing-skills",
+      "status": "installed"
+    },
+    {
+      "name": "aec-image-generation",
+      "type": "skill",
+      "version": "1.0.0",
+      "path": "skills/aec-image-generation/SKILL.md",
+      "purpose": "Route project image generation through a tool exposed by the active AI client; document output and privacy boundaries",
+      "status": "installed"
+    },
+    {
+      "name": "image-generation-integration",
+      "type": "integration documentation",
+      "version": "1.0.0",
+      "path": "integrations/image-generation.md",
+      "purpose": "AEC image-generation runtime architecture, supported paths, output handling and trust boundaries",
+      "status": "documented"
+    },
+    {
+      "name": "AEC system architecture",
+      "type": "architecture documentation",
+      "version": "1.0.0",
+      "path": "ARCHITECTURE.md",
+      "purpose": "Installed system structure, runtime/data flow, command lifecycle and trust boundaries",
+      "status": "documented"
+    },
+    {
+      "name": "Default installation state",
+      "type": "defaults",
+      "version": "1.0.0",
+      "path": "defaults/",
+      "purpose": "Clean seed configuration and empty registry for first setup",
+      "status": "installed"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+# Context policy
+Load only relevant instructions and documents. Before substantial implementation, read and revalidate canonical project memory. If a writable project's memory is missing, create a concise baseline first from verified product/domain facts, source links, the user's desired outcome and acceptance evidence, constraints, and explicit unknowns. Preserve the project's existing convention; for read-only work keep context in-session, and for lightweight work avoid new memory files.
+
+Reuse verified project knowledge and prior user answers; do not repeatedly scan unchanged trees or ask the same answered question. Keep the goal, acceptance evidence, important attempted hypotheses and observed outcomes in the active task/handoff when needed to prevent repeated work. Keep PROJECT_INDEX, status and handoff concise and authoritative. Handoffs state objective, approved decisions, completed changes, verification, blockers and next step. Never store credentials, unverified assumptions, or transient debug notes as settled facts.
+
+For a token/context-efficiency request or a long/repetitive session, follow `skills/aec-context-efficiency/SKILL.md`. Keep ordinary task context selective without loading that full workflow. Claim numeric savings only when comparable client counters provide evidence; preserve enough context to complete and verify the task correctly.

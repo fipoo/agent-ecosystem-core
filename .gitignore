@@ -1,0 +1,40 @@
+# User and installation state. These files remain local to each AEC install.
+/backups/
+/config.toml
+/graphify-out/
+/installation/
+/registry/
+/reports/
+/logs/
+/PROJECT.md
+/STATUS.md
+/docs/superpowers/
+
+# Only AEC-maintained skills ship with this repository. Third-party skills are
+# installed and managed locally; review their licenses before adding them.
+/skills/*
+!/skills/aec-*/
+!/skills/aec-*/**
+
+# Local demo evidence and generated artifacts.
+/tests/demo/pantry-tracker/DEMO_LIFECYCLE/
+/tests/demo/pantry-tracker/docs/HANDOFF.md
+/tests/demo/pantry-tracker/artifacts/
+
+# Python/editor/build output.
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
+Thumbs.db
+*.log
+*.sqlite
+*.sqlite3
+
+# Credentials and local environment files.
+.env
+.env.*
+!.env.example
+*.pem
+*.key

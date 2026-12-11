@@ -1,0 +1,2 @@
+# Codex adapter
+AEC writes Codex global instructions to `$CODEX_HOME/AGENTS.md` and discovers skills under `$CODEX_HOME/skills/`. If `CODEX_HOME` is unset, it keeps the standard `~/.codex` location. AEC installs the shared skills there as symlinks to the central source. Codex CLI and IDE share configuration. Verify with `codex --version`, `codex mcp list`, and a fresh session that reports the instruction/skill inventory. No undocumented hook is assumed.

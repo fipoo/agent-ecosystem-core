@@ -1,0 +1,705 @@
+#!/usr/bin/env python3
+"""AI Engineering Core user-level CLI."""
+import argparse, json, os, platform, re, shutil, subprocess, sys, tempfile, time
+from pathlib import Path
+from paths import resolve_aec_home, resolve_codex_home, resolve_state_home, resolve_default_state_home, resolve_agents_skills_home
+H=Path.home(); ROOT=resolve_aec_home(__file__); CODEX_HOME=resolve_codex_home(H); STATE_ROOT=resolve_state_home(ROOT,H); AGENTS_SKILLS_HOME=resolve_agents_skills_home(H); REG=STATE_ROOT/'installation/registry.json'; PROJ=STATE_ROOT/'registry/projects.json'
+EXCLUDES={'.git','node_modules','vendor','dist','build','coverage','.venv','__pycache__','.next','target'}
+STATUSES={'PENDING','IN_PROGRESS','IMPLEMENTED','VERIFIED','FAILED','BLOCKED','NOT_APPLICABLE'}
+def log(msg,verbose=False): print(msg)
+def atomic(path,data):
+ path.parent.mkdir(parents=True,exist_ok=True)
+ mode=path.stat().st_mode & 0o777 if path.exists() else 0o600
+ fd,tmp=tempfile.mkstemp(prefix='.aec-',dir=path.parent)
+ os.chmod(tmp,mode)
+ binary=isinstance(data,(bytes,bytearray))
+ with os.fdopen(fd,'wb' if binary else 'w') as f: f.write(data); f.flush(); os.fsync(f.fileno())
+ os.replace(tmp,path)
+def readj(p,default):
+ try:return json.loads(p.read_text())
+ except Exception:return default
+def registry_errors(data):
+ errors=[]
+ if not isinstance(data,dict): return ['registry root must be an object']
+ if not isinstance(data.get('version'),str): errors.append('registry version must be a string')
+ if not isinstance(data.get('checkpoint'),(dict,str)): errors.append('registry checkpoint must be an object or string')
+ reqs=data.get('requirements')
+ if not isinstance(reqs,list): return errors+['registry requirements must be an array']
+ ids=set(); allowed={'PENDING','IN_PROGRESS','IMPLEMENTED','VERIFIED','FAILED','BLOCKED','NOT_APPLICABLE'}
+ required=('id','original_reference','description','dependencies','implementation_location','expected_result','verification_procedure','status','evidence','blocker')
+ for i,q in enumerate(reqs):
+  where=f'requirement[{i}]'
+  if not isinstance(q,dict): errors.append(where+' must be an object'); continue
+  missing=[k for k in required if k not in q]
+  if missing: errors.append(where+' missing '+', '.join(missing)); continue
+  rid=q.get('id')
+  if not isinstance(rid,str) or not __import__('re').fullmatch(r'AEC-R[0-9]{4}',rid): errors.append(where+' has invalid AEC requirement ID')
+  elif rid in ids: errors.append('duplicate requirement identifier '+rid)
+  else: ids.add(rid)
+  if not isinstance(q.get('dependencies'),list) or any(not isinstance(v,str) for v in q.get('dependencies',[])): errors.append(where+' dependencies must be strings in an array')
+  if q.get('status') not in allowed: errors.append(where+' has invalid status')
+  if q.get('exit_code') not in (None,'') and not isinstance(q.get('exit_code'),int): errors.append(where+' exit_code must be an integer or null')
+  if q.get('status')=='VERIFIED' and not all(q.get(k) for k in ('evidence','verification_command','verification_timestamp','actual_result')): errors.append(where+' VERIFIED status lacks evidence metadata')
+  if q.get('status')=='NOT_APPLICABLE' and not q.get('not_applicable_reason'): errors.append(where+' NOT_APPLICABLE status lacks rationale')
+ return errors
+def portable_ref(path):
+ path=Path(path).resolve()
+ roots=[('state',STATE_ROOT),('aec',ROOT),('codex',CODEX_HOME),('agents',AGENTS_SKILLS_HOME.parent)]
+ for name,base in roots:
+  try:return {'root':name,'path':path.relative_to(Path(base).resolve()).as_posix()}
+  except ValueError:pass
+ return {'root':'absolute','path':str(path)}
+def resolve_ref(ref):
+ roots={'state':STATE_ROOT,'aec':ROOT,'codex':CODEX_HOME,'agents':AGENTS_SKILLS_HOME.parent}
+ if not isinstance(ref,dict) or not isinstance(ref.get('root'),str) or not isinstance(ref.get('path'),str): raise ValueError('invalid portable path reference')
+ if ref['root']=='absolute':return Path(ref['path']).resolve()
+ if ref['root'] not in roots:raise ValueError('unknown portable path root')
+ base=Path(roots[ref['root']]).resolve(); target=(base/ref['path']).resolve()
+ try:target.relative_to(base)
+ except ValueError:raise ValueError('portable path escapes its root')
+ return target
+def backup(paths,label='config'):
+ d=STATE_ROOT/'backups'/(time.strftime('%Y%m%d-%H%M%S')+'-'+str(time.time_ns()%1000000000).zfill(9))
+ d.mkdir(parents=True,exist_ok=True); items=[]
+ for p in paths:
+  p=Path(p)
+  item={'original':str(p),'original_ref':portable_ref(p),'existed':p.exists() or p.is_symlink()}
+  if p.is_symlink():
+   item.update(kind='symlink',target=os.readlink(p))
+  elif p.is_file():
+   dest=d/(str(len(items))+'-'+p.name); shutil.copy2(p,dest); item.update(kind='file',backup=str(dest),backup_name=dest.name,mode=p.stat().st_mode & 0o777)
+  elif item['existed']:
+   raise ValueError(f'backup only supports files and symlinks: {p}')
+  else:item['kind']='absent'
+  items.append(item)
+ atomic(d/'manifest.json',json.dumps({'schema_version':3,'label':label,'created_at':time.strftime('%Y-%m-%dT%H:%M:%S%z'),'items':items},indent=2)+'\n'); return d
+
+def tools():
+ names=['git','node','npm','pnpm','yarn','python3','pip3','uv','docker','code','codex','claude','google-chrome','chromium']
+ return {n:shutil.which(n) for n in names}
+def stack(p):
+ checks={'package.json':'node','pyproject.toml':'python','requirements.txt':'python','Cargo.toml':'rust','go.mod':'go','pom.xml':'java','build.gradle':'java','composer.json':'php','Gemfile':'ruby','index.html':'web','Makefile':'make'}
+ detected={v for f,v in checks.items() if (p/f).exists()}
+ for base,dirs,names in os.walk(p):
+  dirs[:]=[d for d in dirs if d not in EXCLUDES]
+  if any(n.endswith('.py') for n in names):
+   detected.add('python'); break
+ return sorted(detected)
+def classify(p):
+ if not p.exists(): return 'NEW'
+ if not p.is_dir(): return 'INCOMPLETE'
+ files=list(p.iterdir())
+ registered={x.get('path') for x in readj(PROJ,{'projects':[]}).get('projects',[])}
+ if str(p.resolve()) in registered:return 'REGISTERED'
+ if not os.access(p,os.R_OK) or not os.access(p,os.W_OK):return 'EXTERNAL_READ_ONLY'
+ if any(y.name.lower() in {'legacy','archive'} for y in files):return 'LEGACY'
+ if (p/'.git').exists():
+  try:
+   dirty=subprocess.run(['git','-C',str(p),'status','--porcelain'],capture_output=True,text=True,timeout=3).stdout.strip()
+  except Exception: dirty=''
+ else: dirty=''
+ if any((p/x).exists() for x in ['AGENTS.md','CLAUDE.md','README.md','docs']): known=True
+ else: known=False
+ if not files or all(x.name=='.git' for x in files): return 'NEW'
+ recognized=any((p/x).exists() for x in ['package.json','pyproject.toml','requirements.txt','Cargo.toml','go.mod','pom.xml','Makefile','index.html','app.py','main.py','manage.py','server.py'])
+ if not recognized and not any(x.is_dir() and x.name.lower() in {'src','tests','test','docs','api'} for x in files): return 'LIGHTWEIGHT' if len(files)<8 else 'INCOMPLETE'
+ if not known:return 'EXISTING_UNFAMILIAR'
+ return 'EXISTING_UNFAMILIAR'
+def scan(p):
+ p=p.resolve(); files=[]
+ for base,dirs,names in os.walk(p):
+  dirs[:]=[d for d in dirs if d not in EXCLUDES]
+  rel=Path(base).relative_to(p)
+  for n in names:
+   if n.lower() in {'.env','.env.local','id_rsa','id_ed25519'}: continue
+   if len(files)>=4000: break
+   ci=rel.parts[:2]==('.github','workflows') and n.endswith(('.yml','.yaml'))
+   schema='schema' in n.lower() or 'migration' in n.lower()
+   if n in {'package.json','package-lock.json','pnpm-lock.yaml','yarn.lock','pyproject.toml','requirements.txt','Cargo.toml','go.mod','pom.xml','build.gradle','Makefile','README.md','AGENTS.md','CLAUDE.md','Dockerfile','docker-compose.yml','compose.yaml','fly.toml','vercel.json','wrangler.toml','pytest.ini','tox.ini','tsconfig.json','vite.config.ts','next.config.js'} or ci or schema or 'test' in n.lower() and n.endswith(('.py','.js','.ts')): files.append(str(rel/n))
+  if len(files)>=4000:break
+ git_dir=(p/'.git').exists(); dirty=None; head=None
+ if git_dir:
+  try:
+   dirty=bool(subprocess.run(['git','-C',str(p),'status','--porcelain'],capture_output=True,text=True,timeout=3).stdout.strip())
+   head=subprocess.run(['git','-C',str(p),'rev-parse','--short','HEAD'],capture_output=True,text=True,timeout=3).stdout.strip() or None
+  except Exception:pass
+ return {'path':str(p),'classification':classify(p),'git':git_dir,'git_dirty':dirty,'git_head':head,'stack':stack(p),'instructions':[x for x in ['AGENTS.md','CLAUDE.md'] if (p/x).exists()],'evidence_files':files[:300],'observed_evidence_count':len(files),'generated_excluded':sorted(EXCLUDES)}
+
+def _traceability_audit(p,docs):
+ empty={'table_found':False,'row_count':0,'findings':{'missing_or_unreadable_table':[],'unimplemented_requirements':[],'untested_requirements':[],'orphan_tasks':[],'missing_acceptance_criteria':[],'failed_verification':[],'unapproved_scope_changes':[],'missing_evidence':[]}}
+ def cells(line): return [v.strip().strip('`') for v in line.strip().strip('|').split('|')]
+ def blank(value): return not value.strip() or value.strip().upper() in {'-','—','NONE','N/A','NA','UNKNOWN','TBD'}
+ candidates=[p/x for x in docs if 'REQUIREMENTS_TRACEABILITY' in x.upper() and (p/x).is_file()]
+ if not candidates:
+  empty['findings']['missing_or_unreadable_table'].append({'reason':'No requirements traceability table found.'});return empty
+ text=candidates[0].read_text(errors='replace'); lines=text.splitlines(); header=None; start=0
+ for i,line in enumerate(lines):
+  if not line.strip().startswith('|'):continue
+  c=[x.lower() for x in cells(line)]
+  if any('objective' in x for x in c) and any(x=='task' or 'task ' in x for x in c):header=c;start=i+1;break
+ if not header:
+  empty['findings']['missing_or_unreadable_table'].append({'reason':'Traceability file has no table with Objective and Task columns.'});return empty
+ def col(names):
+  for i,h in enumerate(header):
+   if any(n in h for n in names):return i
+  return None
+ cols={'objective':col(('objective','business requirement')),'prd':col(('prd',)),'srs':col(('srs',)),'task':col(('task',)),'source':col(('source','code')),'test':col(('test',)),'acceptance':col(('acceptance',)),'evidence':col(('evidence',)),'status':col(('status','state','verification')),'approval':col(('approval',))}
+ rows=[]
+ for line_no,line in enumerate(lines[start:],start+1):
+  if not line.strip().startswith('|'):break
+  values=cells(line)
+  if not values or all(re.fullmatch(r':?-{3,}:?',v.replace(' ','')) for v in values):continue
+  values=(values+['']*len(header))[:len(header)]
+  if all(blank(v) for v in values):continue
+  rows.append((line_no,{k:(values[i] if i is not None else '') for k,i in cols.items()}))
+ findings={k:[] for k in empty['findings']}
+ plan_text='\n'.join((p/x).read_text(errors='replace') for x in docs if ('TEST_PLAN' in x.upper() or 'TESTING_STRATEGY' in x.upper()) and (p/x).is_file())
+ test_ids=set(re.findall(r'\bTEST-[A-Z0-9]+\b',plan_text,re.I))
+ def refs(value):return [x.strip().strip('`') for x in re.split(r'[,;\n]',value) if not blank(x)]
+ for line_no,row in rows:
+  key=' / '.join(v for v in (row['objective'],row['prd'],row['srs'],row['task']) if not blank(v)) or f'row {line_no}'
+  upstream=[row[k] for k in ('objective','prd','srs')]
+  task=not blank(row['task']); status=row['status'].upper().replace(' ','_')
+  source_refs=refs(row['source']); test_refs=refs(row['test']); evidence_refs=refs(row['evidence'])
+  source_missing=[]
+  for ref in source_refs:
+   if '/' in ref or Path(ref).suffix:
+    q=(p/ref).resolve()
+    try:q.relative_to(p.resolve())
+    except ValueError:source_missing.append(ref);continue
+    if not q.is_file():source_missing.append(ref)
+  if status in {'PENDING','IN_PROGRESS','NOT_IMPLEMENTED','UNIMPLEMENTED','BLOCKED','FAILED'} or not source_refs or source_missing:
+   findings['unimplemented_requirements'].append({'row':line_no,'requirement':key,'status':row['status'],'missing_source':source_missing})
+  untested=not test_refs
+  for ref in test_refs:
+   ids=re.findall(r'\bTEST-[A-Z0-9]+\b',ref,re.I)
+   if ids and any(test_id.upper() not in {x.upper() for x in test_ids} for test_id in ids):untested=True
+   elif not ids and ('/' in ref or Path(ref).suffix) and not (p/ref).is_file():untested=True
+  if untested:findings['untested_requirements'].append({'row':line_no,'requirement':key,'tests':row['test']})
+  if task and all(blank(v) for v in upstream):findings['orphan_tasks'].append({'row':line_no,'task':row['task']})
+  if blank(row['acceptance']):findings['missing_acceptance_criteria'].append({'row':line_no,'requirement':key})
+  if status in {'FAILED','FAIL','VERIFICATION_FAILED','TEST_FAILED'}:findings['failed_verification'].append({'row':line_no,'requirement':key,'status':row['status']})
+  approval=row['approval'].upper().replace(' ','_')
+  if status in {'PROPOSED','UNAPPROVED','REJECTED'} or (cols['approval'] is not None and not blank(approval) and approval not in {'APPROVED','USER_APPROVED','ACCEPTED'}):
+   findings['unapproved_scope_changes'].append({'row':line_no,'scope':key,'state':row['approval'] or row['status']})
+  missing=[]
+  for ref in evidence_refs:
+   if '/' in ref or Path(ref).suffix:
+    q=(p/ref).resolve()
+    try:q.relative_to(p.resolve())
+    except ValueError:missing.append(ref);continue
+    if not q.is_file():missing.append(ref)
+  if missing:findings['missing_evidence'].append({'row':line_no,'requirement':key,'missing':missing})
+ if not rows:findings['missing_or_unreadable_table'].append({'reason':'Traceability table has no data rows.'})
+ return {'table_found':True,'table_file':str(candidates[0].relative_to(p)),'row_count':len(rows),'findings':findings}
+
+def project_audit(p):
+ d=scan(p); p=Path(p).resolve(); docs=[]
+ for root in (p/'docs',p):
+  if root.exists(): docs.extend(str(x.relative_to(p)) for x in root.rglob('*.md') if root==p/'docs' or x.parent==p)
+ alltext='\n'.join((p/f).read_text(errors='replace') for f in docs if (p/f).is_file())
+ requirements={'PRD':['docs/PRD.md','docs/00-product/PRD.md','PRD.md'],'SRS':['docs/SRS.md','docs/01-requirements/SRS.md','SRS.md'],'ARCHITECTURE':['docs/ARCHITECTURE.md','docs/02-architecture/ARCHITECTURE.md'],'TESTING_STRATEGY':['docs/TESTING_STRATEGY.md','docs/04-engineering/TESTING_STRATEGY.md'],'HANDOFF':['docs/HANDOFF.md','docs/09-context/HANDOFF.md'],'TRACEABILITY':['docs/REQUIREMENTS_TRACEABILITY.md','docs/01-requirements/REQUIREMENTS_TRACEABILITY.md']}
+ missing=[name for name,paths in requirements.items() if not any((p/x).exists() for x in paths)]
+ traceability=_traceability_audit(p,sorted(set(docs)))
+ accepted=not missing and not any(traceability['findings'].values())
+ return {'project':d,'documentation_files':sorted(set(docs)),'missing_document_types':missing,'placeholder_count':alltext.count('UNKNOWN'),'traceability_markers_present':(' → ' in alltext or '->' in alltext),'traceability':traceability,'accepted':accepted,'limitations':['Content is structurally checked; business approval, code correctness and test execution are not inferred from Markdown references.']}
+def profile(p,requested):
+ if requested!='auto':return requested
+ count=sum(1 for _ in p.iterdir()) if p.exists() else 0
+ st=stack(p)
+ if len(st)>1 or count>25:return 'enterprise'
+ if st or count>5:return 'standard'
+ return 'minimal'
+def copy_template(src,dst,overwrite=False):
+ if not src.exists():return 0
+ n=0
+ for p in src.rglob('*'):
+  if not p.is_file():continue
+  out=dst/p.relative_to(src); out.parent.mkdir(parents=True,exist_ok=True)
+  if (out.exists() or out.is_symlink()) and not overwrite:continue
+  shutil.copy2(p,out); n+=1
+ return n
+PROJECT_MEMORY_BEGIN='<!-- AEC PROJECT MEMORY BEGIN -->'
+PROJECT_MEMORY_END='<!-- AEC PROJECT MEMORY END -->'
+PROJECT_MEMORY_BLOCK='''<!-- AEC PROJECT MEMORY BEGIN -->
+## AEC project context and memory
+
+This marked section is managed by AEC; explicit `aec adopt PATH` refreshes it while preserving instructions outside the markers. Keep project-specific rules outside this section.
+
+Before substantial implementation, resolve the problem the user is solving, desired outcome, acceptance evidence, scope/constraints, and task-critical unknowns. Reuse prior answers and project memory; do not ask the same answered question again. Read this project's instructions and canonical memory: use `PROJECT.md` and `STATUS.md` when present, otherwise start at `docs/PROJECT_INDEX.md` and follow its routing; use `docs/HANDOFF.md` or `docs/09-context/HANDOFF.md` for current task history when present. Revalidate relevant claims against current authoritative sources.
+
+If a substantial writable project has no usable memory, create a concise baseline before implementation with verified product/domain facts, source links, the current desired outcome and acceptance evidence, constraints, and explicit unknowns. Prefer `PROJECT.md`/`STATUS.md` or `docs/PROJECT_INDEX.md` and the existing handoff route; if neither convention exists, add only the smallest suitable project-local memory files. For read-only work, keep a session context packet and report that persistent memory cannot be written. Do not create memory files for lightweight work unless requested.
+
+For substantial diagnosis, keep one record of attempts, observations, and current hypotheses. Do not repeat the same failed attempt without new evidence; use new evidence to choose the next action and continue toward the requested outcome in the same user task when evidence is sufficient and access permits. Do not promise one-pass success when evidence, permissions, or access are insufficient.
+
+After a verified feature or workflow change, update existing canonical memory with durable verified behavior, affected sources, acceptance/verification evidence, and useful next-session status. If Graphify indexes affected sources, use its native incremental update on only affected indexed sources, then run a focused query based on the user's core problem and verify graph claims against primary sources. If no graph covers the source or Graphify requires a size/scope choice, state the limit; never claim a sync that did not happen. Never store secrets, unverified assumptions, or temporary debugging notes as settled memory. Revalidate remembered facts against current project sources on later sessions.
+<!-- AEC PROJECT MEMORY END -->'''
+def project_memory_instruction_status(project: Path) -> str:
+ path=project/'AGENTS.md'
+ if path.is_symlink():return 'skipped_symlink'
+ if not path.exists():return 'added'
+ if not path.is_file():raise ValueError('AGENTS.md is not a regular file')
+ text=path.read_text(encoding='utf-8')
+ starts=text.count(PROJECT_MEMORY_BEGIN); ends=text.count(PROJECT_MEMORY_END)
+ if starts!=ends or starts>1:raise ValueError('AGENTS.md contains partial or duplicated AEC project memory markers')
+ if starts==1 and text.index(PROJECT_MEMORY_END)<text.index(PROJECT_MEMORY_BEGIN):raise ValueError('AGENTS.md AEC project memory markers are out of order')
+ return 'present' if starts==1 else 'added'
+def ensure_project_memory_instructions(project: Path) -> str:
+ status=project_memory_instruction_status(project)
+ if status=='skipped_symlink':return status
+ path=project/'AGENTS.md'
+ text=path.read_text(encoding='utf-8') if path.is_file() else ''
+ if status=='present':
+  start=text.index(PROJECT_MEMORY_BEGIN); end=text.index(PROJECT_MEMORY_END)+len(PROJECT_MEMORY_END)
+  if text[start:end]==PROJECT_MEMORY_BLOCK:return 'present'
+  atomic(path,text[:start]+PROJECT_MEMORY_BLOCK+text[end:])
+  return 'updated'
+ if text and not text.endswith('\n'):text+='\n'
+ if text and not text.endswith('\n\n'):text+='\n'
+ atomic(path,text+PROJECT_MEMORY_BLOCK+'\n')
+ return 'added'
+def registry_add(p,prof,cls):
+ d=readj(PROJ,{'projects':[]}); entries=d['projects']; key=str(p.resolve())
+ item={'path':key,'profile':prof,'classification':cls,'registered_at':time.strftime('%Y-%m-%dT%H:%M:%S%z')}
+ entries=[x for x in entries if x.get('path')!=key]; entries.append(item); d['projects']=entries; atomic(PROJ,json.dumps(d,indent=2)+'\n')
+
+MANAGED_DIRS=('core','skills','templates','adapters','integrations','schemas','scripts','defaults')
+def managed_files():
+ files=[]
+ for name in MANAGED_DIRS:
+  base=ROOT/name
+  if base.exists(): files.extend(x for x in base.rglob('*') if x.is_file() and not x.is_symlink() and '__pycache__' not in x.parts and x.suffix!='.pyc')
+ for name in ('README.md','VERSION','manifest.json'):
+  p=ROOT/name
+  if p.is_file(): files.append(p)
+ return sorted(set(files))
+def file_digest(path):
+ import hashlib
+ return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+def initialize_managed_manifest():
+ path=STATE_ROOT/'installation/managed-files.json'
+ if path.exists():
+  data=readj(path,None)
+  # Register the newly introduced AEC release manifest without adopting
+  # unrelated files or refreshing hashes for user-modified managed files.
+  manifest=ROOT/'manifest.json'
+  if data and manifest.is_file() and 'manifest.json' not in data.get('files',{}):
+   data.setdefault('files',{})['manifest.json']=file_digest(manifest)
+   atomic(path,json.dumps(data,indent=2)+'\n')
+  return
+ data={'version':(ROOT/'VERSION').read_text().strip(),'files':{str(p.relative_to(ROOT)):file_digest(p) for p in managed_files()}}
+ atomic(path,json.dumps(data,indent=2)+'\n')
+def apply_local_update(source,dry=False,force=False):
+ src=Path(source).expanduser().resolve()
+ if not src.is_dir() or not (src/'VERSION').is_file(): raise ValueError('update source must be an AEC release directory containing VERSION')
+ new_version=(src/'VERSION').read_text().strip()
+ if not (src/'manifest.json').is_file(): raise ValueError('update source must contain manifest.json')
+ try:
+  manifest=json.loads((src/'manifest.json').read_text())
+  if manifest.get('version')!=new_version: raise ValueError('update source manifest version must match VERSION')
+ except json.JSONDecodeError as e: raise ValueError('update source manifest.json is invalid JSON') from e
+ for name in MANAGED_DIRS:
+  if not (src/name).is_dir(): raise ValueError(f'update source is incomplete: missing {name}/')
+ source_files=[]
+ for name in MANAGED_DIRS:
+  source_files.extend(x for x in (src/name).rglob('*') if x.is_file() and not x.is_symlink() and '__pycache__' not in x.parts and x.suffix!='.pyc')
+ source_files.extend((src/'README.md',src/'VERSION',src/'manifest.json'))
+ source_files=[x for x in source_files if x.is_file()]
+ old_manifest=readj(STATE_ROOT/'installation/managed-files.json',None)
+ if not old_manifest and not force: return {'status':'BLOCKED','reason':'managed-file baseline missing; run `aec setup` or use --force after review'}
+ old_files=(old_manifest or {}).get('files',{})
+ destinations={str(x.relative_to(src)):x for x in source_files}
+ conflicts=[]
+ for rel,expected in old_files.items():
+  current=ROOT/rel
+  if not current.is_file() or current.is_symlink() or file_digest(current)!=expected:conflicts.append(rel)
+ for rel in destinations:
+  current=ROOT/rel
+  if current.exists() and rel not in old_files:conflicts.append(rel)
+ if conflicts and not force:return {'status':'BLOCKED','reason':'locally modified managed files: '+', '.join(conflicts)}
+ paths=[ROOT/rel for rel in sorted(set(old_files)|set(destinations))]+[STATE_ROOT/'installation/managed-files.json',STATE_ROOT/'reports/SKILLS_CATALOG.md']
+ if dry:return {'status':'DRY_RUN','version':new_version,'changed_files':len(paths),'conflicts':conflicts}
+ backup(paths,'update-'+new_version)
+ for rel in sorted(set(old_files)-set(destinations)):
+  dest=ROOT/rel
+  if dest.is_file() or dest.is_symlink():dest.unlink()
+ for rel,source_path in destinations.items():
+  dest=ROOT/rel; dest.parent.mkdir(parents=True,exist_ok=True)
+  atomic(dest,source_path.read_bytes())
+  shutil.copystat(source_path,dest,follow_symlinks=False)
+ new_manifest={'version':new_version,'files':{str((ROOT/rel).relative_to(ROOT)):file_digest(ROOT/rel) for rel in destinations}}
+ atomic(STATE_ROOT/'installation/managed-files.json',json.dumps(new_manifest,indent=2)+'\n')
+ return {'status':'UPDATED','version':new_version,'updated_files':len(destinations),'removed_files':len(set(old_files)-set(destinations)),'backed_up':str(sorted((STATE_ROOT/'backups').glob('*'))[-1])}
+def probe_directory_symlink(parent, source):
+ try:
+  with tempfile.TemporaryDirectory(prefix='.aec-link-probe-',dir=parent) as probe:
+   link=Path(probe)/'skill-link'
+   link.symlink_to(source,target_is_directory=True)
+   return link.is_symlink() and link.resolve()==Path(source).resolve()
+ except (OSError,NotImplementedError):
+  return False
+
+def sync(dry=False):
+ codex=CODEX_HOME; g=codex/'AGENTS.md'; skills=codex/'skills'; user_skills=AGENTS_SKILLS_HOME; marker='<!-- AEC BEGIN -->'; end='<!-- AEC END -->'
+ block=f'''{marker}\n# AI Engineering Core (AEC) global instructions\nRead `{ROOT}/core/ENGINEERING_RULES.md` and route to applicable policy/skill only. Use `aec scan` for bounded project discovery and `aec init` / `aec adopt` only for the selected project. Preserve user intent, existing changes and security controls. Distinguish facts, assumptions and proposals. Verify actual behavior; never fabricate evidence.\n{end}'''
+ sources=sorted(p for p in (ROOT/'skills').iterdir() if (p/'SKILL.md').is_file())
+ legacy_links=[skills/s.name for s in sources]
+ user_links=[user_skills/s.name for s in sources]
+ all_links=legacy_links+user_links
+ old=g.read_text() if g.exists() else ''
+ if (marker in old) != (end in old):
+  return {'instruction_file':str(g),'skills_dir':str(skills),'user_skills_dir':str(user_skills),'skill_count':len(sources),'dry_run':dry,'status':'BLOCKED','reason':'incomplete AEC marker pair in global instructions'}
+ conflicts=[str(link) for source,link in zip(sources+sources,all_links) if (link.exists() and not link.is_symlink()) or (link.is_symlink() and link.resolve()!=source.resolve())]
+ if conflicts:
+  return {'instruction_file':str(g),'skills_dir':str(skills),'user_skills_dir':str(user_skills),'skill_count':len(sources),'dry_run':dry,'status':'BLOCKED','reason':'conflicting existing skill paths: '+', '.join(conflicts)}
+ needs_write=marker not in old or any(not x.is_symlink() for x in all_links)
+ if not dry and needs_write:
+  for directory in (skills,user_skills):
+   parent=directory if directory.exists() else directory.parent
+   while not parent.exists() and parent!=parent.parent: parent=parent.parent
+   if not parent.exists() or not os.access(parent,os.W_OK):
+    return {'instruction_file':str(g),'skills_dir':str(skills),'user_skills_dir':str(user_skills),'skill_count':len(sources),'dry_run':dry,'status':'BLOCKED','reason':'skill discovery directory is not writable: '+str(parent)}
+ if not dry and needs_write:
+  probe_dirs=[]
+  for directory in (skills,user_skills):
+   parent=directory if directory.exists() else directory.parent
+   while not parent.exists() and parent!=parent.parent: parent=parent.parent
+   if parent not in probe_dirs:probe_dirs.append(parent)
+  for parent in probe_dirs:
+   if not probe_directory_symlink(parent,sources[0]):
+    return {'instruction_file':str(g),'skills_dir':str(skills),'user_skills_dir':str(user_skills),'skill_count':len(sources),'dry_run':dry,'status':'BLOCKED','reason':'directory symlink creation is unavailable in '+str(parent)+'; on Windows enable Developer Mode or grant symlink privilege; no files were changed'}
+  backup([g,*all_links],'codex-sync')
+  if marker not in old:
+   try: atomic(g,(old.rstrip()+('\n\n' if old.strip() else '')+block+'\n'))
+   except OSError as e: return {'instruction_file':str(g),'skills_dir':str(skills),'user_skills_dir':str(user_skills),'skill_count':len(sources),'dry_run':dry,'status':'BLOCKED','reason':str(e)}
+  try:
+   for directory in (skills,user_skills): directory.mkdir(parents=True,exist_ok=True)
+   for s,link in zip(sources+sources,all_links):
+    if not link.exists() and not link.is_symlink(): link.symlink_to(s.resolve(),target_is_directory=True)
+  except OSError as e:
+   return {'instruction_file':str(g),'skills_dir':str(skills),'user_skills_dir':str(user_skills),'skill_count':len(sources),'dry_run':dry,'status':'BLOCKED','reason':str(e)}
+ if not dry: initialize_managed_manifest()
+ return {'instruction_file':str(g),'skills_dir':str(skills),'user_skills_dir':str(user_skills),'skill_count':len(sources),'legacy_links':len(legacy_links),'user_skill_links':len(user_links),'dry_run':dry}
+def report_files():
+ R=STATE_ROOT/'reports'; R.mkdir(parents=True,exist_ok=True)
+ registry=readj(REG,None)
+ if not isinstance(registry,dict) or not isinstance(registry.get('requirements'),list):
+  raise ValueError(f'invalid installation registry: {REG}')
+ errors=registry_errors(registry)
+ if errors: raise ValueError('invalid installation registry: '+'; '.join(errors[:8]))
+ reqs=registry['requirements']; ids=[x.get('id') for x in reqs]
+ if len(ids)!=len(set(ids)): raise ValueError('duplicate requirement identifiers in registry')
+ allowed={'PENDING','IN_PROGRESS','IMPLEMENTED','VERIFIED','FAILED','BLOCKED','NOT_APPLICABLE'}
+ for q in reqs:
+  if q.get('status') not in allowed: raise ValueError(f"invalid requirement status for {q.get('id')}")
+  if q.get('status')=='VERIFIED' and not all(q.get(k) for k in ('evidence','verification_command','verification_timestamp')):
+   raise ValueError(f"VERIFIED requirement lacks evidence metadata: {q.get('id')}")
+  if q.get('status')=='NOT_APPLICABLE' and not q.get('not_applicable_reason'):
+   raise ValueError(f"NOT_APPLICABLE requirement lacks rationale: {q.get('id')}")
+ applicable=[q for q in reqs if q['status']!='NOT_APPLICABLE']
+ counts={s:sum(q['status']==s for q in reqs) for s in sorted(allowed)}
+ verified=counts['VERIFIED']; total=len(applicable); pct=100*verified/total if total else 100
+ detail='\n'.join(f"| {q['id']} | {q.get('original_reference','')} | {q['description']} | {q.get('implementation_location','')} | {q.get('verification_procedure',q.get('acceptance',''))} | {q.get('expected_result','')} | {q.get('actual_result','')} | {q.get('verification_command','')} | {q.get('exit_code','')} | {q.get('evidence_file',q.get('evidence',''))} | {q.get('verification_timestamp','')} | {q['status']} |" for q in reqs)
+ atomic(R/'ACCEPTANCE_MATRIX.md',f'''# Granular acceptance matrix\n\nRecovered from the original directive in this conversation; no separate verbatim directive file was found under the AEC installation. Each requirement has a stable ID. Report generation does not change registry statuses.\n\n| ID | Original reference | Requirement | Implementation | Verification | Expected | Actual | Command/agent test | Exit | Evidence | Timestamp | Status |\n|---|---|---|---|---|---|---|---|---|---|---|---|\n{detail}\n\nCounts include only granular requirements: total {len(reqs)}, applicable {total}, verified {verified}, implemented {counts['IMPLEMENTED']}, pending {counts['PENDING']}, failed {counts['FAILED']}, blocked {counts['BLOCKED']}, not applicable {counts['NOT_APPLICABLE']}. Verified applicable completion: **{pct:.1f}%**.\n''')
+ score_data=readj(STATE_ROOT/'installation/quality-score.json',{'score':0,'target':90})
+ score=score_data.get('score',0)
+ checkpoint=registry.get('checkpoint','not set')
+ if isinstance(checkpoint,dict):
+  checkpoint_label='Last recorded checkpoint: '+str(checkpoint.get('state','unnamed'))
+  if checkpoint.get('updated_at'):checkpoint_label+=' (updated '+str(checkpoint['updated_at'])+')'
+  checkpoint_label+='; details: installation/registry.json'
+ else:checkpoint_label='Checkpoint: '+str(checkpoint)
+ atomic(R/'INSTALLATION_REPORT.md',f'''# Installation report\n\nStatus: **{'COMPLETE' if pct==100 and not counts['FAILED'] and not counts['BLOCKED'] and not counts['PENDING'] and score>=90 else 'INCOMPLETE'}**. Verified applicable requirement coverage: {verified}/{total} ({pct:.1f}%). Evidence-based framework quality score: {score}/100 (target {score_data.get('target',90)}).\n\nPENDING {counts['PENDING']}; IMPLEMENTED but not VERIFIED {counts['IMPLEMENTED']}; FAILED {counts['FAILED']}; BLOCKED {counts['BLOCKED']}; NOT_APPLICABLE {counts['NOT_APPLICABLE']}. See ACCEPTANCE_MATRIX.md and AUDIT_FINDINGS.md.\n''')
+ atomic(R/'FINAL_STATUS.md',f'''# Final status\n\n- Overall: {'COMPLETE' if pct==100 and not counts['FAILED'] and not counts['BLOCKED'] and not counts['PENDING'] and score>=90 else 'INCOMPLETE'}\n- Verified completion: {verified}/{total} ({pct:.1f}%)\n- Quality score: {score}/100 (target {score_data.get('target',90)})\n- Applicable requirements: {total}; verified {verified}; implemented/unverified {counts['IMPLEMENTED']}; pending {counts['PENDING']}; failed {counts['FAILED']}; blocked {counts['BLOCKED']}\n- NOT_APPLICABLE: {counts['NOT_APPLICABLE']} (reason required per row)\n- {checkpoint_label}\n- Tests and limitations: see AUTOMATED_TEST_REPORT.md, INTEGRATION_REPORT.md, INDEPENDENT_REVIEW.md.\n- Report generation left requirement statuses unchanged.\n''')
+def main():
+ ap=argparse.ArgumentParser(prog='aec',description='AI Engineering Core user-level engineering framework'); ap.add_argument('--verbose',action='store_true'); sp=ap.add_subparsers(dest='cmd')
+ for c in ['setup','doctor','status','update','init','adopt','scan','sync','audit','report','projects','backup','rollback','uninstall','resume','version','quality','skill']:
+  q=sp.add_parser(c)
+  if c=='skill':
+   skill_sp=q.add_subparsers(dest='skill_action',required=True)
+   skill_sp.add_parser('list',help='list AEC-owned skills and global integration state')
+   skill_sp.add_parser('check',help='check installed skill format, integrity, and AEC links without writes')
+   sq=skill_sp.add_parser('add',help='add one skill from a local folder or GitHub link')
+   sq.add_argument('name'); sq.add_argument('source',help='local skill folder or HTTPS GitHub skill-folder link'); sq.add_argument('--dry-run',action='store_true')
+   sq=skill_sp.add_parser('update',help='update one managed skill from its saved source')
+   sq.add_argument('name'); sq.add_argument('source',nargs='?',help=argparse.SUPPRESS); sq.add_argument('--dry-run',action='store_true')
+   sq.add_argument('--force',action='store_true',help='replace locally edited installed files after review')
+   sq=skill_sp.add_parser('add-all',help='add every skill from a local bundle')
+   sq.add_argument('source_root',help='directory containing one subdirectory per skill, each with SKILL.md')
+   sq.add_argument('--dry-run',action='store_true')
+   sq=skill_sp.add_parser('update-all',help='update every managed skill from its saved source')
+   sq.add_argument('source_root',nargs='?',help=argparse.SUPPRESS)
+   sq.add_argument('--dry-run',action='store_true'); sq.add_argument('--force',action='store_true',help='replace locally edited installed files after review')
+   sq=skill_sp.add_parser('remove',help='remove a managed skill after backup')
+   sq.add_argument('name'); sq.add_argument('--dry-run',action='store_true'); sq.add_argument('--confirm',action='store_true',help=argparse.SUPPRESS)
+   sq.add_argument('--force',action='store_true',help='remove locally edited installed files after review')
+   continue
+  q.add_argument('--dry-run',action='store_true'); q.add_argument('--profile',choices=['auto','minimal','standard','enterprise'],default='auto'); q.add_argument('path',nargs='?',default='.')
+  if c=='uninstall': q.add_argument('--confirm',action='store_true',help='confirm removal of AEC-managed files and CLI')
+  if c=='adopt': q.add_argument('--read-only',action='store_true',help='inspect without writing project files or registry state')
+  if c=='update': q.add_argument('--source',help='trusted local AEC release directory'); q.add_argument('--force',action='store_true',help='overwrite reviewed local conflicts')
+  if c=='quality':
+   mode=q.add_mutually_exclusive_group()
+   mode.add_argument('--migrate',action='store_true',help='back up and convert legacy assessment to a v2 criterion skeleton')
+   mode.add_argument('--refresh',action='store_true',help='back up and queue changed criteria for reassessment without awarding points')
+ sp.add_parser('help')
+ a=ap.parse_args(); c=a.cmd
+ if c in (None,'help'): ap.print_help(); return 0
+ if c=='version': print('AEC 1.0.0'); return 0
+ if c=='skill':
+  sys.path.insert(0,str(ROOT/'scripts'))
+  from skill_manager import check as check_skills, manage, manage_all, manage_registered_all, sync_catalog
+  from skill_sources import apply_local_patches, materialize_github_skill, materialize_github_skills
+  def backup_skill(paths,label):
+   return backup([*paths,STATE_ROOT/'reports/SKILLS_CATALOG.md'],label)
+  try:
+   if a.skill_action=='check':
+    result=check_skills(ROOT,H)
+   elif a.skill_action=='add-all':
+    result=manage_all(ROOT,H,'add-all',a.source_root,a.dry_run,backup_fn=backup_skill)
+   elif a.skill_action=='update-all' and a.source_root:
+    result=manage_all(ROOT,H,'update-all',a.source_root,a.dry_run,a.force,backup_fn=backup_skill)
+   elif a.skill_action=='update-all':
+    state=json.loads((STATE_ROOT/'installation/skills.json').read_text())
+    references={name:item.get('source','') for name,item in state.get('managed',{}).items()}
+    sources={}; remotes={}
+    with tempfile.TemporaryDirectory(prefix='aec-skill-sources-') as staging:
+     for name,reference in references.items():
+      local=Path(reference).expanduser()
+      if local.is_dir(): sources[name]=local.resolve()
+      else: remotes[name]=reference
+     resolved=materialize_github_skills(remotes,Path(staging)/'downloads') if remotes else {}
+     for name, source in resolved.items():
+      apply_local_patches(source,state['managed'][name].get('local_patches',[]))
+     sources.update(resolved)
+     result=manage_registered_all(ROOT,H,sources,references,a.dry_run,a.force,backup_fn=backup_skill)
+   elif a.skill_action in ('add','update'):
+    reference=getattr(a,'source',None)
+    entry={}
+    if a.skill_action=='update':
+     registry=json.loads((STATE_ROOT/'installation/skills.json').read_text())
+     entry=registry.get('managed',{}).get(a.name,{})
+    if a.skill_action=='update' and not reference:
+     if not entry:
+      if (ROOT/'skills'/a.name/'SKILL.md').is_file():
+       raise ValueError('this is a built-in AEC skill; update it with a reviewed `aec update --source DIR` release')
+      raise ValueError('skill is not AEC-managed; add it with `aec skill add NAME LINK` first')
+     reference=entry.get('source')
+    if not reference: raise ValueError('provide a local skill folder or HTTPS GitHub skill-folder link')
+    local=Path(reference).expanduser()
+    with tempfile.TemporaryDirectory(prefix='aec-skill-source-') as staging:
+     if local.is_dir():
+      source=local.resolve(); saved_reference=str(source)
+     else:
+      source=materialize_github_skill(reference,Path(staging)/a.name)
+      apply_local_patches(source,entry.get('local_patches',[]) if a.skill_action=='update' else [])
+      saved_reference=reference
+     result=manage(ROOT,H,a.skill_action,a.name,source,a.dry_run,confirm=False,force=getattr(a,'force',False),
+                   backup_fn=backup_skill,source_reference=saved_reference)
+   else:
+    result=manage(ROOT,H,a.skill_action,getattr(a,'name',None),dry_run=getattr(a,'dry_run',False),
+                  confirm=True,force=getattr(a,'force',False),backup_fn=backup_skill)
+   changed_status=result.get('status') in ('ADDED','UPDATED','REMOVED','ADDED_ALL','UPDATED_ALL') or (result.get('status')=='PARTIAL' and result.get('completed'))
+   if not getattr(a,'dry_run',False) and changed_status:
+    try:
+     result['catalog_synced']=str(sync_catalog(ROOT,H))
+    except (OSError,ValueError) as e:
+     result['catalog_sync_warning']=str(e)
+  except (OSError,ValueError) as e:
+   print('Skill operation refused: '+(str(e) if str(e) else 'check the skill name and source link'),file=sys.stderr); return 2
+  print(json.dumps(result,indent=2)); return 1 if result.get('status')=='ATTENTION' else (3 if result.get('status') in ('PARTIAL','ROLLED_BACK') else 0)
+ if c=='doctor':
+  problems=[]
+  try:
+   import tomllib
+   tomllib.loads((STATE_ROOT/'config.toml').read_text())
+  except Exception as e: problems.append('AEC config invalid: '+str(e))
+  try: json.loads((ROOT/'schemas/installation-registry.schema.json').read_text())
+  except Exception as e: problems.append('Registry schema invalid: '+str(e))
+  try:
+   manifest=json.loads((ROOT/'manifest.json').read_text())
+   version=(ROOT/'VERSION').read_text().strip()
+   if manifest.get('version')!=version: problems.append('AEC manifest version does not match VERSION')
+   if not isinstance(manifest.get('components'),list): problems.append('AEC manifest components must be an array')
+  except Exception as e: problems.append('AEC manifest invalid: '+str(e))
+  try: problems.extend('Registry: '+e for e in registry_errors(json.loads(REG.read_text())))
+  except Exception as e: problems.append('Installation registry invalid: '+str(e))
+  g=CODEX_HOME/'AGENTS.md'; skills=CODEX_HOME/'skills'; user_skills=AGENTS_SKILLS_HOME; marker='<!-- AEC BEGIN -->'
+  if not g.exists() or marker not in g.read_text():problems.append('AEC global Codex instruction block missing')
+  sources=sorted(p for p in (ROOT/'skills').iterdir() if (p/'SKILL.md').is_file())
+  def invalid_links(directory):
+   return [str(directory/s.name) for s in sources if not (directory/s.name).is_symlink() or (directory/s.name).resolve()!=s.resolve() or not ((directory/s.name)/'SKILL.md').is_file()]
+  bad_legacy=invalid_links(skills); bad_user=invalid_links(user_skills)
+  if bad_legacy:problems.append('AEC compatibility skill links invalid: '+', '.join(bad_legacy))
+  if bad_user:problems.append('AEC global skill links invalid for Codex clients: '+', '.join(bad_user))
+  print(json.dumps({'os':platform.platform(),'python':sys.version.split()[0],'tools':tools(),'root':str(ROOT),'codex_global_instructions':str(g),'skills':len(sources),'codex_skill_links':sum((skills/s.name).is_symlink() for s in sources),'codex_legacy_skill_dir':str(skills),'codex_global_skill_dir':str(user_skills),'codex_global_skill_links':sum((user_skills/s.name).is_symlink() for s in sources),'problems':problems},indent=2)); return 1 if problems else 0
+ if c in ('setup','sync'):
+  if not a.dry_run:
+   STATE_ROOT.mkdir(parents=True,exist_ok=True)
+   config_seed=ROOT/'defaults/config.toml'
+   if not config_seed.is_file(): config_seed=ROOT/'config.toml'  # legacy installations
+   registry_seed=ROOT/'defaults/registry.json'
+   if not registry_seed.is_file(): registry_seed=ROOT/'installation/registry.json'  # legacy installations
+   if not (STATE_ROOT/'config.toml').exists() and config_seed.is_file(): shutil.copy2(config_seed,STATE_ROOT/'config.toml')
+   if not REG.exists() and registry_seed.is_file():
+    REG.parent.mkdir(parents=True,exist_ok=True); shutil.copy2(registry_seed,REG)
+  r=sync(a.dry_run); print(json.dumps(r,indent=2)); return 3 if r.get('status')=='BLOCKED' else 0
+ if c=='status':
+  d=readj(REG,{'requirements':[]}); print(f"AEC 1.0.0 | requirements {len(d['requirements'])} | checkpoint {d.get('checkpoint')}"); return 0
+ if c=='update':
+  if not a.source: print('No release source configured. Supply a trusted local release with `aec update --source DIR`; no files changed.',file=sys.stderr); return 3
+  try:r=apply_local_update(a.source,a.dry_run,a.force)
+  except (OSError,ValueError) as e:print('Update failed safely: '+str(e),file=sys.stderr);return 2
+  if not a.dry_run and not r.get('status')=='BLOCKED':
+   try:
+    sys.path.insert(0,str(ROOT/'scripts'))
+    from skill_manager import sync_catalog
+    r['catalog_synced']=str(sync_catalog(ROOT,H))
+   except (OSError,ValueError) as e:
+    r['catalog_sync_warning']=str(e)
+  print(json.dumps(r,indent=2));return 3 if r['status']=='BLOCKED' else 0
+ if c=='quality':
+  sys.path.insert(0,str(ROOT/'scripts'))
+  from quality import calculate, migrate_v1, refresh_assessment, render_report
+  data=readj(STATE_ROOT/'installation/quality-assessment.json',None)
+  if not data: print('Missing installation/quality-assessment.json',file=sys.stderr); return 2
+  if a.migrate:
+   if data.get('schema_version',1)>=2: print('Assessment is already schema version 2.',file=sys.stderr); return 2
+   try: migrated=migrate_v1(data)
+   except (ValueError,TypeError) as e: print('Legacy assessment migration rejected: '+str(e),file=sys.stderr); return 2
+   if not a.dry_run:
+    backup([STATE_ROOT/'installation/quality-assessment.json',STATE_ROOT/'installation/quality-score.json'],'quality-v2-migration')
+    atomic(STATE_ROOT/'installation/quality-assessment.json',json.dumps(migrated,indent=2)+'\n')
+    data=migrated
+   else: data=migrated
+  if a.refresh:
+   try: refreshed=refresh_assessment(data,ROOT)
+   except (ValueError,TypeError) as e: print('Quality evidence refresh rejected: '+str(e),file=sys.stderr); return 2
+   if not a.dry_run:
+    backup([STATE_ROOT/'installation/quality-assessment.json',STATE_ROOT/'installation/quality-score.json',STATE_ROOT/'reports/QUALITY_REPORT.md'],'quality-evidence-refresh')
+    atomic(STATE_ROOT/'installation/quality-assessment.json',json.dumps(refreshed,indent=2)+'\n')
+    data=refreshed
+   else: data=refreshed
+  registry=readj(REG,None)
+  previous=readj(STATE_ROOT/'installation/quality-score.json',{})
+  try: result=calculate(data,registry=registry,evidence_root=ROOT)
+  except (ValueError,TypeError) as e: print('Quality assessment invalid: '+str(e),file=sys.stderr); return 2
+  result['previous_score']=previous.get('score')
+  history=data.get('history',[])
+  result['baseline_score']=history[0].get('previous_score') if history and isinstance(history[0],dict) else previous.get('score')
+  result['score_change_reason']=history[0].get('reason') if history and isinstance(history[0],dict) else ('assessment evidence or criterion review changed' if previous.get('score')!=result['score'] else 'no verified criterion score change')
+  if not a.dry_run:
+   atomic(STATE_ROOT/'installation/quality-score.json',json.dumps(result,indent=2)+'\n')
+   atomic(STATE_ROOT/'reports/QUALITY_REPORT.md',render_report(result,result['baseline_score']))
+  print(json.dumps(result,indent=2)); return 0 if result['accepted'] else 1
+ if c in ('scan','adopt','init','audit'):
+  p=Path(a.path).expanduser().resolve()
+  if c in ('scan','adopt','audit') and not p.is_dir():
+   print(f'Project path does not exist or is not a directory in this session: {p}\nOpen or mount the project in this client, check the path, then retry. Use `aec init` only for a new project.',file=sys.stderr)
+   return 2
+  d=scan(p); prof=profile(p,a.profile); print(json.dumps(d,indent=2) if c in ('scan','adopt','audit') else f'target={p} classification={d["classification"]} profile={prof}')
+  if c=='scan': return 0
+  if c=='adopt' and a.read_only: print('read-only adoption: no project or registry writes'); return 0
+  if c=='audit':
+   result=project_audit(p); print(json.dumps(result,indent=2))
+   return 0 if result['accepted'] else 1
+  if a.dry_run: print('dry-run: no project writes'); return 0
+  if c=='init' and p.exists() and any(p.iterdir()): print('Refusing to initialize non-empty target; use aec adopt.',file=sys.stderr); return 2
+  try: project_memory_instruction_status(p)
+  except (OSError,UnicodeError,ValueError) as e:
+   print(f'Cannot prepare project memory instructions: {e}',file=sys.stderr); return 2
+  if c=='init':
+   src=ROOT/'templates'/prof
+   count=copy_template(src,p)
+  else:
+   count=copy_template(ROOT/'templates'/prof,p)
+  try: memory_status=ensure_project_memory_instructions(p)
+  except (OSError,UnicodeError,ValueError) as e:
+   print(f'Cannot install project memory instructions: {e}',file=sys.stderr); return 2
+  if memory_status=='skipped_symlink':print('skipped AEC project memory instructions: AGENTS.md is a symlink')
+  registry_add(p,prof,d['classification']); print(f'generated {count} files; AEC project memory instructions {memory_status}; registered {p}; existing user content preserved'); return 0
+ if c=='projects': print(json.dumps(readj(PROJ,{'projects':[]}),indent=2)); return 0
+ if c=='backup':
+  paths=[CODEX_HOME/'AGENTS.md']+list((CODEX_HOME/'skills').glob('aec-*'))+list((AGENTS_SKILLS_HOME).glob('aec-*')); print(backup(paths,'manual')); return 0
+ if c=='rollback':
+  backup_root=(STATE_ROOT/'backups').resolve()
+  if a.path=='.':
+   manifests=sorted(backup_root.glob('*/manifest.json'))
+  else:
+   selected=Path(a.path).expanduser().resolve()
+   if selected.is_file() and selected.name=='manifest.json':selected=selected.parent
+   try:selected.relative_to(backup_root)
+   except ValueError:
+    print('Rollback refused; select a backup directory inside '+str(backup_root),file=sys.stderr); return 2
+   manifest=selected/'manifest.json'
+   if manifest.is_symlink() or not manifest.is_file():
+    print('Rollback backup manifest is missing or unsafe: '+str(manifest),file=sys.stderr); return 2
+   manifests=[manifest]
+  if not manifests:print('No backup manifest found.',file=sys.stderr); return 2
+  manifest_path=manifests[-1].resolve()
+  try:manifest_path.relative_to(backup_root)
+  except ValueError:
+   print('Rollback refused; manifest resolves outside the managed backup directory.',file=sys.stderr); return 2
+  m=readj(manifest_path,None)
+  if not isinstance(m,dict) or not isinstance(m.get('items'),list) or not m['items']:
+   print('Rollback backup manifest is invalid or empty.',file=sys.stderr); return 2
+  allowed_roots=[CODEX_HOME.resolve(),AGENTS_SKILLS_HOME.resolve(),STATE_ROOT.resolve(),ROOT.resolve()]
+  for item in m['items']:
+   if not isinstance(item,dict) or item.get('kind') not in ('file','symlink','absent') or not isinstance(item.get('existed'),bool):
+    print('Rollback backup manifest contains an invalid item.',file=sys.stderr); return 2
+   try:original=resolve_ref(item['original_ref']) if 'original_ref' in item else Path(item['original']).resolve()
+   except (KeyError,TypeError,OSError,ValueError):
+    print('Rollback backup manifest contains an invalid original path.',file=sys.stderr); return 2
+   if not any(original==allowed or allowed in original.parents for allowed in allowed_roots):
+    print('Rollback refused; backup targets a path outside AEC-managed data and Codex configuration: '+str(original),file=sys.stderr); return 2
+   if item['kind']=='file':
+    try:source=(manifest_path.parent/item['backup_name']).resolve() if 'backup_name' in item else Path(item['backup']).resolve();source.relative_to(manifest_path.parent)
+    except (KeyError,TypeError,OSError,ValueError):
+     print('Rollback backup file is missing or escapes its backup directory.',file=sys.stderr); return 2
+    if not source.is_file():
+     print('Rollback backup file is missing: '+str(source),file=sys.stderr); return 2
+  if a.dry_run: print(json.dumps(m,indent=2)); return 0
+  blocked=[str(resolve_ref(item['original_ref']) if 'original_ref' in item else Path(item['original'])) for item in m['items'] if not os.access((resolve_ref(item['original_ref']) if 'original_ref' in item else Path(item['original'])).parent,os.W_OK)]
+  if blocked: print('Rollback blocked; these managed paths are read-only: '+', '.join(blocked),file=sys.stderr); return 3
+  try:
+   for item in m['items']:
+    dst=resolve_ref(item['original_ref']) if 'original_ref' in item else Path(item['original']); dst.parent.mkdir(parents=True,exist_ok=True)
+    if not item.get('existed',True):
+     if dst.is_symlink() or dst.is_file(): dst.unlink()
+     elif dst.exists(): raise ValueError(f'rollback conflict: expected file path, found directory: {dst}')
+    elif item.get('kind')=='symlink':
+     if dst.exists() or dst.is_symlink(): dst.unlink()
+     dst.symlink_to(item['target'])
+    else:
+     src=(manifest_path.parent/item['backup_name']) if 'backup_name' in item else Path(item['backup']); tmp=dst.with_name('.aec-restore-'+dst.name); shutil.copy2(src,tmp); os.chmod(tmp,item.get('mode',0o600)); os.replace(tmp,dst)
+  except (OSError,ValueError) as e: print('Rollback blocked before completion: '+str(e),file=sys.stderr); return 3
+  print(f'restored {len(m["items"])} files from {manifest_path.parent}'); return 0
+ if c=='uninstall':
+  if a.dry_run: print(f'Would remove AEC block, AEC skill links from {CODEX_HOME}/skills and {AGENTS_SKILLS_HOME}, {H}/.local/bin/aec, and {ROOT}; project directories are not touched. User state is preserved under {STATE_ROOT}.'); return 0
+  if not a.confirm: print('Uninstall removes the AEC framework and CLI. Review `aec uninstall --dry-run`, then rerun with --confirm.',file=sys.stderr); return 2
+  g=CODEX_HOME/'AGENTS.md'
+  if g.exists():
+   txt=g.read_text(); start='<!-- AEC BEGIN -->'; end='<!-- AEC END -->'
+   if start in txt and end in txt: txt=txt[:txt.index(start)]+txt[txt.index(end)+len(end):]; atomic(g,txt.lstrip())
+  removed=0; skill_root=(ROOT/'skills').resolve()
+  for directory in (CODEX_HOME/'skills',AGENTS_SKILLS_HOME):
+   for p in directory.glob('aec-*'):
+    if p.is_symlink() and p.resolve().parent==skill_root: p.unlink(); removed+=1
+  state=STATE_ROOT if STATE_ROOT.resolve()!=ROOT.resolve() else resolve_default_state_home(H)
+  state.mkdir(parents=True,exist_ok=True)
+  stamp=time.strftime('%Y%m%d-%H%M%S'); archive=state/'uninstall-archives'/stamp; archive.mkdir(parents=True,exist_ok=False)
+  for name in ('backups','reports','installation','registry'):
+   src=STATE_ROOT/name
+   if src.exists(): shutil.move(str(src),str(archive/name))
+  link=H/'.local/bin/aec'
+  if link.is_symlink() and link.resolve()==(ROOT/'scripts/aec').resolve(): link.unlink()
+  shutil.rmtree(ROOT)
+  print(f'removed AEC framework and {removed} skill links; archived backups/reports at {archive}; project directories were preserved'); return 0
+ if c=='resume':
+  d=readj(REG,{'requirements':[]}); print('checkpoint:',d.get('checkpoint')); [print(q['id'],q['status'],q['description']) for q in d['requirements'] if q['status'] not in ('VERIFIED','NOT_APPLICABLE')]; return 0
+ if c=='report': report_files(); print('Reports generated under',STATE_ROOT/'reports'); return 0
+ return 1
+if __name__=='__main__':
+ try:sys.exit(main())
+ except KeyboardInterrupt:sys.exit(130)
+ except Exception as e: print('aec:',e,file=sys.stderr); sys.exit(1)

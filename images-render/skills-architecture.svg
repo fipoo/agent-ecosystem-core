@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="3000" height="2200" viewBox="0 0 3000 2200">
+<defs><marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M0 0 L12 6 L0 12 z" fill="#087f80"/></marker></defs>
+<rect width="100%" height="100%" fill="#f4f8fc"/>
+<text x="100" y="100" font-size="40" font-weight="700" fill="#087f80">AEC · SKILL ARCHITECTURE</text>
+<text x="100" y="190" font-size="74" font-weight="700" fill="#142d4e">All installed skill workflows</text>
+<text x="100" y="260" font-size="34" fill="#526d8a">34 skills · grouped by purpose · selected by the active client per request</text>
+<rect x="100" y="315" width="660" height="210" rx="28" fill="#e0eafe" stroke="#142d4e" stroke-width="4"/>
+<text x="128" y="382" font-size="30" font-weight="700" fill="#142d4e">1  USER REQUEST</text>
+<text x="128" y="445" font-size="23" fill="#526d8a">Goal · context · constraints</text>
+<path d="M768 420 H812" stroke="#087f80" stroke-width="8" marker-end="url(#arrow)"/>
+<rect x="820" y="315" width="660" height="210" rx="28" fill="#e0eafe" stroke="#142d4e" stroke-width="4"/>
+<text x="848" y="382" font-size="30" font-weight="700" fill="#142d4e">2  ACTIVE CLIENT</text>
+<text x="848" y="445" font-size="23" fill="#526d8a">Reads project rules and</text>
+<text x="848" y="477" font-size="23" fill="#526d8a">discovers skills</text>
+<path d="M1488 420 H1532" stroke="#087f80" stroke-width="8" marker-end="url(#arrow)"/>
+<rect x="1540" y="315" width="660" height="210" rx="28" fill="#d9f1ed" stroke="#142d4e" stroke-width="4"/>
+<text x="1568" y="382" font-size="30" font-weight="700" fill="#142d4e">3  MATCHED SKILL SET</text>
+<text x="1568" y="445" font-size="23" fill="#526d8a">Task relevance · dependencies</text>
+<text x="1568" y="477" font-size="23" fill="#526d8a">· required order</text>
+<path d="M2208 420 H2252" stroke="#087f80" stroke-width="8" marker-end="url(#arrow)"/>
+<rect x="2260" y="315" width="660" height="210" rx="28" fill="#dcf2e5" stroke="#142d4e" stroke-width="4"/>
+<text x="2288" y="382" font-size="30" font-weight="700" fill="#142d4e">4  VERIFIED RESULT</text>
+<text x="2288" y="445" font-size="23" fill="#526d8a">Uses available tools; checks</text>
+<text x="2288" y="477" font-size="23" fill="#526d8a">evidence</text>
+<rect x="100" y="620" width="1370" height="700" rx="28" fill="#d9f1ed" stroke="#142d4e" stroke-width="4"/>
+<text x="134" y="684" font-size="34" font-weight="700" fill="#142d4e">AEC engineering workflows · 11</text>
+<rect x="140" y="735" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="154" y="778" font-size="21" font-weight="700" fill="#142d4e">aec-product-requirements</text>
+<rect x="780" y="735" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="794" y="778" font-size="21" font-weight="700" fill="#142d4e">aec-project-discovery</text>
+<rect x="140" y="823" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="154" y="866" font-size="21" font-weight="700" fill="#142d4e">aec-architecture</text>
+<rect x="780" y="823" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="794" y="866" font-size="21" font-weight="700" fill="#142d4e">aec-engineering-governance</text>
+<rect x="140" y="911" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="154" y="954" font-size="21" font-weight="700" fill="#142d4e">aec-implementation</text>
+<rect x="780" y="911" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="794" y="954" font-size="21" font-weight="700" fill="#142d4e">aec-quality-assurance</text>
+<rect x="140" y="999" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="154" y="1042" font-size="21" font-weight="700" fill="#142d4e">aec-release-readiness</text>
+<rect x="780" y="999" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="794" y="1042" font-size="21" font-weight="700" fill="#142d4e">aec-security-performance</text>
+<rect x="140" y="1087" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="154" y="1130" font-size="21" font-weight="700" fill="#142d4e">aec-uiux-browser</text>
+<rect x="780" y="1087" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="794" y="1130" font-size="21" font-weight="700" fill="#142d4e">aec-desktop-bridge</text>
+<rect x="140" y="1175" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="154" y="1218" font-size="21" font-weight="700" fill="#142d4e">aec-image-generation</text>
+<rect x="1530" y="620" width="1370" height="700" rx="28" fill="#e0eafe" stroke="#142d4e" stroke-width="4"/>
+<text x="1564" y="684" font-size="34" font-weight="700" fill="#142d4e">Conversation, planning &amp; coordination · 8</text>
+<rect x="1570" y="735" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="1584" y="778" font-size="21" font-weight="700" fill="#142d4e">aec-context-efficiency</text>
+<rect x="2210" y="735" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="2224" y="778" font-size="21" font-weight="700" fill="#142d4e">using-superpowers</text>
+<rect x="1570" y="823" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="1584" y="866" font-size="21" font-weight="700" fill="#142d4e">brainstorming</text>
+<rect x="2210" y="823" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="2224" y="866" font-size="21" font-weight="700" fill="#142d4e">writing-plans</text>
+<rect x="1570" y="911" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="1584" y="954" font-size="21" font-weight="700" fill="#142d4e">executing-plans</text>
+<rect x="2210" y="911" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="2224" y="954" font-size="21" font-weight="700" fill="#142d4e">dispatching-parallel-agents</text>
+<rect x="1570" y="999" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="1584" y="1042" font-size="21" font-weight="700" fill="#142d4e">subagent-driven-development</text>
+<rect x="2210" y="999" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="2224" y="1042" font-size="21" font-weight="700" fill="#142d4e">using-git-worktrees</text>
+<rect x="100" y="1368" width="1370" height="700" rx="28" fill="#fff0d7" stroke="#142d4e" stroke-width="4"/>
+<text x="134" y="1432" font-size="34" font-weight="700" fill="#142d4e">Building, debugging &amp; review · 10</text>
+<rect x="140" y="1483" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="154" y="1526" font-size="21" font-weight="700" fill="#142d4e">ponytail</text>
+<rect x="780" y="1483" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="794" y="1526" font-size="21" font-weight="700" fill="#142d4e">antislop</text>
+<rect x="140" y="1571" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="154" y="1614" font-size="21" font-weight="700" fill="#142d4e">mattpocock-diagnosing-bugs</text>
+<rect x="780" y="1571" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="794" y="1614" font-size="21" font-weight="700" fill="#142d4e">systematic-debugging</text>
+<rect x="140" y="1659" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="154" y="1702" font-size="21" font-weight="700" fill="#142d4e">test-driven-development</text>
+<rect x="780" y="1659" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="794" y="1702" font-size="21" font-weight="700" fill="#142d4e">receiving-code-review</text>
+<rect x="140" y="1747" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="154" y="1790" font-size="21" font-weight="700" fill="#142d4e">requesting-code-review</text>
+<rect x="780" y="1747" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="794" y="1790" font-size="21" font-weight="700" fill="#142d4e">verification-before-completion</text>
+<rect x="140" y="1835" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="154" y="1878" font-size="21" font-weight="700" fill="#142d4e">finishing-a-development-branch</text>
+<rect x="780" y="1835" width="622" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="794" y="1878" font-size="21" font-weight="700" fill="#142d4e">design-taste-frontend</text>
+<rect x="1530" y="1368" width="1370" height="700" rx="28" fill="#eee5fa" stroke="#142d4e" stroke-width="4"/>
+<text x="1564" y="1432" font-size="34" font-weight="700" fill="#142d4e">Skill authoring &amp; developer tools · 5</text>
+<rect x="1570" y="1483" width="1262" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="1584" y="1526" font-size="21" font-weight="700" fill="#142d4e">writing-skills</text>
+<rect x="1570" y="1571" width="1262" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="1584" y="1614" font-size="21" font-weight="700" fill="#142d4e">graphify</text>
+<rect x="1570" y="1659" width="1262" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="1584" y="1702" font-size="21" font-weight="700" fill="#142d4e">cli-hub-meta-skill</text>
+<rect x="1570" y="1747" width="1262" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="1584" y="1790" font-size="21" font-weight="700" fill="#142d4e">diagnosing-superpowers</text>
+<rect x="1570" y="1835" width="1262" height="68" rx="16" fill="#fff" stroke="#b5c5d5" stroke-width="2"/>
+<text x="1584" y="1878" font-size="21" font-weight="700" fill="#142d4e">aec-career-profile</text>
+<text x="100" y="2140" font-size="25" fill="#526d8a">Routing is decided for each task. Installation order is not priority; the active client controls activation and available tools.</text>
+</svg>

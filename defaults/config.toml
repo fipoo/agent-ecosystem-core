@@ -1,0 +1,4 @@
+version = "1.0.0"
+default_profile = "auto"
+quality_target = 90
+project_scan_excludes = [".git", "node_modules", "vendor", "dist", "build", "coverage", ".venv", "__pycache__"]

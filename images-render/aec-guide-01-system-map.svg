@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1600" viewBox="0 0 2400 1600">
+<rect width="100%" height="100%" fill="#f4f8fc"/>
+<rect x="90" y="50" width="100" height="54" rx="20" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="111" y="59" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400" fill="white" dominant-baseline="hanging">01/07</text>
+<text x="220" y="43" font-family="DejaVu Sans, sans-serif" font-size="58" font-weight="700" fill="#142d4e" dominant-baseline="hanging">Peta struktur AEC</text>
+<text x="95" y="132" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="400" fill="#526d8a" dominant-baseline="hanging">Siapa yang menjalankan, memberi panduan, menyimpan memori, dan mengendalikan akses?</text>
+<polyline points="95,195 2305,195" fill="none" stroke="#aac0d6" stroke-width="3"/>
+<rect x="95" y="260" width="500" height="425" rx="28" fill="white" stroke="#aac0d6" stroke-width="3"/>
+<rect x="98" y="263" width="494" height="102" rx="25" fill="#fff0d7" stroke="none" stroke-width="1"/>
+<rect x="98" y="338" width="494" height="27" fill="#fff0d7" stroke="none" stroke-width="1"/>
+<ellipse cx="150.0" cy="312.0" rx="27.0" ry="27.0" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="137" y="291" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400" fill="white" dominant-baseline="hanging">1</text>
+<text x="195" y="284" font-family="DejaVu Sans, sans-serif" font-size="32" font-weight="700" fill="#142d4e" dominant-baseline="hanging">Pengguna</text>
+<ellipse cx="129.5" cy="404.5" rx="5.5" ry="5.5" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="149" y="390" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">Memberi tujuan, masalah, dan</text>
+<text x="149" y="426" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">hasil yang diharapkan.</text>
+<ellipse cx="129.5" cy="494.5" rx="5.5" ry="5.5" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="149" y="480" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">Menentukan persetujuan bila</text>
+<text x="149" y="516" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">tindakan memerlukannya.</text>
+<rect x="685" y="260" width="500" height="425" rx="28" fill="white" stroke="#aac0d6" stroke-width="3"/>
+<rect x="688" y="263" width="494" height="102" rx="25" fill="#e0eafe" stroke="none" stroke-width="1"/>
+<rect x="688" y="338" width="494" height="27" fill="#e0eafe" stroke="none" stroke-width="1"/>
+<ellipse cx="740.0" cy="312.0" rx="27.0" ry="27.0" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="727" y="291" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400" fill="white" dominant-baseline="hanging">2</text>
+<text x="785" y="284" font-family="DejaVu Sans, sans-serif" font-size="32" font-weight="700" fill="#142d4e" dominant-baseline="hanging">Client aktif</text>
+<ellipse cx="719.5" cy="404.5" rx="5.5" ry="5.5" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="739" y="390" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">Contoh: VS Code + Codex atau</text>
+<text x="739" y="426" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">Codex CLI.</text>
+<ellipse cx="719.5" cy="494.5" rx="5.5" ry="5.5" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="739" y="480" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">Memuat instruksi dan skill,</text>
+<text x="739" y="516" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">menjalankan model, alat, izin,</text>
+<text x="739" y="552" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">serta eksekusi.</text>
+<rect x="1275" y="260" width="500" height="425" rx="28" fill="white" stroke="#aac0d6" stroke-width="3"/>
+<rect x="1278" y="263" width="494" height="102" rx="25" fill="#d9f1ed" stroke="none" stroke-width="1"/>
+<rect x="1278" y="338" width="494" height="27" fill="#d9f1ed" stroke="none" stroke-width="1"/>
+<ellipse cx="1330.0" cy="312.0" rx="27.0" ry="27.0" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="1317" y="291" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400" fill="white" dominant-baseline="hanging">3</text>
+<text x="1375" y="284" font-family="DejaVu Sans, sans-serif" font-size="32" font-weight="700" fill="#142d4e" dominant-baseline="hanging">AEC framework</text>
+<ellipse cx="1309.5" cy="404.5" rx="5.5" ry="5.5" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="1329" y="390" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">core/: kebijakan dan batas</text>
+<text x="1329" y="426" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">kerja.</text>
+<ellipse cx="1309.5" cy="494.5" rx="5.5" ry="5.5" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="1329" y="480" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">skills/: alur kerja sesuai</text>
+<text x="1329" y="516" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">kebutuhan.</text>
+<ellipse cx="1309.5" cy="584.5" rx="5.5" ry="5.5" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="1329" y="570" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">scripts/aec + templates/:</text>
+<text x="1329" y="606" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">perintah dan adopsi proyek.</text>
+<rect x="1865" y="260" width="440" height="425" rx="28" fill="white" stroke="#aac0d6" stroke-width="3"/>
+<rect x="1868" y="263" width="434" height="102" rx="25" fill="#dcf2e5" stroke="none" stroke-width="1"/>
+<rect x="1868" y="338" width="434" height="27" fill="#dcf2e5" stroke="none" stroke-width="1"/>
+<ellipse cx="1920.0" cy="312.0" rx="27.0" ry="27.0" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="1907" y="291" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400" fill="white" dominant-baseline="hanging">4</text>
+<text x="1965" y="284" font-family="DejaVu Sans, sans-serif" font-size="32" font-weight="700" fill="#142d4e" dominant-baseline="hanging">Proyek terpilih</text>
+<ellipse cx="1899.5" cy="404.5" rx="5.5" ry="5.5" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="1919" y="390" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">AGENTS.md/CLAUDE.md</text>
+<text x="1919" y="426" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">dan Markdown kanonis.</text>
+<ellipse cx="1899.5" cy="494.5" rx="5.5" ry="5.5" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="1919" y="480" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">Kode, skema, dokumentasi,</text>
+<text x="1919" y="516" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">serta tes.</text>
+<rect x="95" y="850" width="690" height="420" rx="28" fill="white" stroke="#aac0d6" stroke-width="3"/>
+<rect x="98" y="853" width="684" height="102" rx="25" fill="#fce4df" stroke="none" stroke-width="1"/>
+<rect x="98" y="928" width="684" height="27" fill="#fce4df" stroke="none" stroke-width="1"/>
+<ellipse cx="150.0" cy="902.0" rx="27.0" ry="27.0" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="137" y="881" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400" fill="white" dominant-baseline="hanging">5</text>
+<text x="195" y="874" font-family="DejaVu Sans, sans-serif" font-size="32" font-weight="700" fill="#142d4e" dominant-baseline="hanging">Alat opsional milik client</text>
+<ellipse cx="129.5" cy="994.5" rx="5.5" ry="5.5" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="149" y="980" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">MCP, browser, desktop, image tools, atau</text>
+<text x="149" y="1016" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">agent.</text>
+<ellipse cx="129.5" cy="1084.5" rx="5.5" ry="5.5" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="149" y="1070" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">Hanya tersedia jika client dan izin</text>
+<text x="149" y="1106" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">benar-benar menyediakannya.</text>
+<rect x="855" y="850" width="690" height="420" rx="28" fill="white" stroke="#aac0d6" stroke-width="3"/>
+<rect x="858" y="853" width="684" height="102" rx="25" fill="#e5edf5" stroke="none" stroke-width="1"/>
+<rect x="858" y="928" width="684" height="27" fill="#e5edf5" stroke="none" stroke-width="1"/>
+<ellipse cx="910.0" cy="902.0" rx="27.0" ry="27.0" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="897" y="881" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400" fill="white" dominant-baseline="hanging">6</text>
+<text x="955" y="874" font-family="DejaVu Sans, sans-serif" font-size="32" font-weight="700" fill="#142d4e" dominant-baseline="hanging">State AEC lokal</text>
+<ellipse cx="889.5" cy="994.5" rx="5.5" ry="5.5" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="909" y="980" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">Konfigurasi, registry, sumber skill, laporan,</text>
+<text x="909" y="1016" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">dan backup.</text>
+<ellipse cx="889.5" cy="1084.5" rx="5.5" ry="5.5" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="909" y="1070" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">File-based; tidak ada database atau service</text>
+<text x="909" y="1106" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">latar belakang.</text>
+<rect x="1615" y="850" width="690" height="420" rx="28" fill="white" stroke="#aac0d6" stroke-width="3"/>
+<rect x="1618" y="853" width="684" height="102" rx="25" fill="#eee5fa" stroke="none" stroke-width="1"/>
+<rect x="1618" y="928" width="684" height="27" fill="#eee5fa" stroke="none" stroke-width="1"/>
+<ellipse cx="1670.0" cy="902.0" rx="27.0" ry="27.0" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="1657" y="881" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400" fill="white" dominant-baseline="hanging">7</text>
+<text x="1715" y="874" font-family="DejaVu Sans, sans-serif" font-size="32" font-weight="700" fill="#142d4e" dominant-baseline="hanging">Graphify per proyek</text>
+<ellipse cx="1649.5" cy="994.5" rx="5.5" ry="5.5" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="1669" y="980" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">Graph berada di storage eksternal AEC.</text>
+<ellipse cx="1649.5" cy="1048.5" rx="5.5" ry="5.5" fill="#087f80" stroke="none" stroke-width="1"/>
+<text x="1669" y="1034" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">Dibangun dari sumber terpilih; dipakai</text>
+<text x="1669" y="1070" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400" fill="#526d8a" dominant-baseline="hanging">sebagai peta hubungan.</text>
+<polyline points="595,470 685,470" fill="none" stroke="#087f80" stroke-width="9"/>
+<polygon points="685,470 663.938018514631,481.5062129265009 663.938018514631,458.4937870734991" fill="#087f80"/>
+<rect x="542" y="447" width="196" height="43" rx="12" fill="#f4f8fc" stroke="none" stroke-width="1"/>
+<text x="555" y="453" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400" fill="#142d4e" dominant-baseline="hanging">prompt</text>
+<polyline points="1275,470 1185,470" fill="none" stroke="#087f80" stroke-width="9"/>
+<polygon points="1185,470 1206.061981485369,458.4937870734991 1206.061981485369,481.5062129265009" fill="#087f80"/>
+<rect x="1132" y="447" width="196" height="43" rx="12" fill="#f4f8fc" stroke="none" stroke-width="1"/>
+<text x="1145" y="453" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400" fill="#142d4e" dominant-baseline="hanging">aturan/skill</text>
+<polyline points="1775,470 1865,470" fill="none" stroke="#087f80" stroke-width="9"/>
+<polygon points="1865,470 1843.938018514631,481.5062129265009 1843.938018514631,458.4937870734991" fill="#087f80"/>
+<rect x="1722" y="447" width="196" height="43" rx="12" fill="#f4f8fc" stroke="none" stroke-width="1"/>
+<text x="1735" y="453" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400" fill="#142d4e" dominant-baseline="hanging">konteks</text>
+<polyline points="1950,685 1500,850" fill="none" stroke="#087f80" stroke-width="9"/>
+<polygon points="1500,850 1515.8135282881005,831.9464041509331 1523.7356628764098,853.5522257554131" fill="#087f80"/>
+<rect x="1627" y="744" width="196" height="43" rx="12" fill="#f4f8fc" stroke="none" stroke-width="1"/>
+<text x="1640" y="750" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400" fill="#142d4e" dominant-baseline="hanging">baca sumber terpilih</text>
+<polyline points="780,590 450,850" fill="none" stroke="#526d8a" stroke-width="9"/>
+<polygon points="450,850 459.42313544377015,827.9272901888245 473.6648866709656,846.003359054111" fill="#526d8a"/>
+<rect x="517" y="697" width="196" height="43" rx="12" fill="#f4f8fc" stroke="none" stroke-width="1"/>
+<text x="530" y="703" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400" fill="#142d4e" dominant-baseline="hanging">jika tersedia</text>
+<polyline points="1350,685 1200,850" fill="none" stroke="#526d8a" stroke-width="9"/>
+<polygon points="1200,850 1205.6539138955172,826.6754794762662 1222.681729970206,842.1553122714379" fill="#526d8a"/>
+<rect x="1177" y="744" width="196" height="43" rx="12" fill="#f4f8fc" stroke="none" stroke-width="1"/>
+<text x="1190" y="750" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400" fill="#142d4e" dominant-baseline="hanging">catatan AEC</text>
+<polyline points="95,1470 2305,1470" fill="none" stroke="#aac0d6" stroke-width="2"/>
+<text x="100" y="1490" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400" fill="#526d8a" dominant-baseline="hanging">AEC memberi workflow dan perintah. Client/OS yang aktif menentukan kemampuan, izin, tool, dan apakah skill benar-benar dimuat.</text>
+</svg>

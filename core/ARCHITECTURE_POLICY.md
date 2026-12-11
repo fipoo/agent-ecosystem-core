@@ -1,0 +1,2 @@
+# Architecture policy
+Base decisions on observed constraints and compare meaningful alternatives. Assess complexity, cost, maintainability, performance, security, reliability, developer experience and operations. Avoid distributed systems and new infrastructure absent a justified requirement. Record consequential choices as ADRs. Distinguish reverse-engineered behavior from approved product intent.

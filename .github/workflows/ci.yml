@@ -1,0 +1,68 @@
+name: AEC portability
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: ${{ matrix.os }} · Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, python: '3.11' }
+          - { os: ubuntu-24.04, python: '3.14' }
+          - { os: macos-15, python: '3.11' }
+          - { os: macos-15-intel, python: '3.14' }
+          - { os: windows-2022, python: '3.11' }
+          - { os: windows-2025, python: '3.14' }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Run unit and portability suite
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Compile Python sources
+        run: python -m compileall -q scripts tests
+      - name: Check CLI version
+        run: python scripts/aec version
+      - name: Check PowerShell launcher
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/aec.ps1 version
+
+  linux-distributions:
+    name: Linux · ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Debian 13, image: debian:13, install: 'apt-get update && apt-get install -y python3' }
+          - { name: Fedora 45, image: fedora:45, install: 'dnf install -y python3' }
+          - { name: Arch Linux, image: archlinux:latest, install: 'pacman -Sy --noconfirm python' }
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Python
+        run: ${{ matrix.install }}
+      - name: Run unit and portability suite
+        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Compile Python sources
+        run: python3 -m compileall -q scripts tests
+      - name: Check CLI version
+        run: python3 scripts/aec version

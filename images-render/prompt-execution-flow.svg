@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2240" height="1470" viewBox="0 0 2240 1470"><rect width="100%" height="100%" fill="#f4f8fc"/>
+<defs><marker id="prompt-arrow" markerWidth="14" markerHeight="14" refX="12" refY="7" orient="auto"><path d="M0 0 L14 7 L0 14z" fill="#087f80"/></marker></defs>
+<text x="90" y="92" font-size="34" font-weight="700" fill="#087f80">AEC · PROMPT EXECUTION</text>
+<text x="90" y="178" font-size="58" font-weight="700" fill="#142d4e">What happens while your prompt is running</text>
+<text x="90" y="248" font-size="27" fill="#526d8a">Resolve project context before code actions; verify work and preserve durable knowledge for the next session.</text>
+<path d="M562 485 H608" stroke="#087f80" stroke-width="8" marker-end="url(#prompt-arrow)"/>
+<path d="M1092 485 H1138" stroke="#087f80" stroke-width="8" marker-end="url(#prompt-arrow)"/>
+<path d="M1622 485 H1668" stroke="#087f80" stroke-width="8" marker-end="url(#prompt-arrow)"/>
+<path d="M1910 638 V814 H1860 V872" fill="none" stroke="#087f80" stroke-width="8" marker-end="url(#prompt-arrow)"/>
+<path d="M1620 1015 H1326" stroke="#087f80" stroke-width="8" marker-end="url(#prompt-arrow)"/>
+<path d="M860 1015 H772" stroke="#087f80" stroke-width="8" marker-end="url(#prompt-arrow)"/>
+<polygon points="690,945 772,1015 690,1085 608,1015" fill="#fff" stroke="#087f80" stroke-width="5"/>
+<text x="659" y="1023" font-size="20" font-weight="700" fill="#142d4e">PASS?</text>
+<path d="M608 1015 H542" stroke="#087f80" stroke-width="8" marker-end="url(#prompt-arrow)"/>
+<text x="546" y="1011" font-size="18" font-weight="700" fill="#087f80">YES</text>
+<text x="710" y="1109" font-size="18" font-weight="700" fill="#b2542d">NO</text>
+<path d="M690 1085 V1280 H2190 V485 H2152" fill="none" stroke="#b2542d" stroke-width="7" marker-end="url(#prompt-arrow)"/>
+<text x="2035" y="1308" font-size="18" font-weight="700" fill="#b2542d">REWORK → STEP 4</text>
+<rect x="80" y="340" width="480" height="290" rx="26" fill="#e0eafe" stroke="#142d4e" stroke-width="3"/>
+<text x="108" y="412" font-size="30" font-weight="700" fill="#142d4e">01  Prompt received</text>
+<text x="108" y="485" font-size="24" fill="#526d8a">Identify the user's problem,</text>
+<text x="108" y="527" font-size="24" fill="#526d8a">desired outcome, and proof of</text>
+<text x="108" y="569" font-size="24" fill="#526d8a">success</text>
+<rect x="610" y="340" width="480" height="290" rx="26" fill="#e0eafe" stroke="#142d4e" stroke-width="3"/>
+<text x="638" y="412" font-size="30" font-weight="700" fill="#142d4e">02  Project context loaded</text>
+<text x="638" y="485" font-size="24" fill="#526d8a">Read canonical memory; if absent,</text>
+<text x="638" y="527" font-size="24" fill="#526d8a">write a concise verified baseline</text>
+<text x="638" y="569" font-size="24" fill="#526d8a">before implementation</text>
+<rect x="1140" y="340" width="480" height="290" rx="26" fill="#d9f1ed" stroke="#142d4e" stroke-width="3"/>
+<text x="1168" y="412" font-size="30" font-weight="700" fill="#142d4e">03  Skills matched</text>
+<text x="1168" y="485" font-size="24" fill="#526d8a">Load relevant skills; keep</text>
+<text x="1168" y="527" font-size="24" fill="#526d8a">Graphify global and per-project</text>
+<text x="1168" y="569" font-size="24" fill="#526d8a">graphs in AEC storage outside</text>
+<text x="1168" y="611" font-size="24" fill="#526d8a">product repos</text>
+<rect x="1670" y="340" width="480" height="290" rx="26" fill="#fff0d7" stroke="#142d4e" stroke-width="3"/>
+<text x="1698" y="412" font-size="30" font-weight="700" fill="#142d4e">04  Context preflight</text>
+<text x="1698" y="485" font-size="24" fill="#526d8a">Confirm goal, acceptance evidence,</text>
+<text x="1698" y="527" font-size="24" fill="#526d8a">scope, and unknowns; reuse answers</text>
+<text x="1698" y="569" font-size="24" fill="#526d8a">and ask only critical questions</text>
+<rect x="1620" y="870" width="480" height="290" rx="26" fill="#eee5fa" stroke="#142d4e" stroke-width="3"/>
+<text x="1648" y="942" font-size="30" font-weight="700" fill="#142d4e">05  Work executed</text>
+<text x="1648" y="1015" font-size="24" fill="#526d8a">Diagnose, fix, and verify in this</text>
+<text x="1648" y="1057" font-size="24" fill="#526d8a">request; use new evidence instead</text>
+<text x="1648" y="1099" font-size="24" fill="#526d8a">of repeating failed steps</text>
+<rect x="860" y="870" width="480" height="290" rx="26" fill="#dcf2e5" stroke="#142d4e" stroke-width="3"/>
+<text x="888" y="942" font-size="30" font-weight="700" fill="#142d4e">06  Verify &amp; remember</text>
+<text x="888" y="1015" font-size="24" fill="#526d8a">Check acceptance; update canonical</text>
+<text x="888" y="1057" font-size="24" fill="#526d8a">memory and affected Graphify</text>
+<text x="888" y="1099" font-size="24" fill="#526d8a">sources, then query the core issue</text>
+<rect x="60" y="870" width="480" height="290" rx="26" fill="#d9f1ed" stroke="#142d4e" stroke-width="3"/>
+<text x="88" y="942" font-size="30" font-weight="700" fill="#142d4e">07  Response returned</text>
+<text x="88" y="1015" font-size="24" fill="#526d8a">Report verified evidence,</text>
+<text x="88" y="1057" font-size="24" fill="#526d8a">remaining limits, and blockers</text>
+<text x="88" y="1099" font-size="24" fill="#526d8a">without promising one-pass success</text>
+<text x="90" y="1410" font-size="25" fill="#526d8a">Project memory stays reviewable in the repo; the active client still owns skill activation, tools, permissions, and execution.</text>
+</svg>
