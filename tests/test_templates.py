@@ -48,16 +48,21 @@ class TemplateTests(unittest.TestCase):
         srs=(T/'standard/docs/SRS.md').read_text().lower()
         sections2=['purpose','system scope','definitions','system context','actors','operating environment','functional requirements','non-functional requirements','external interfaces','api requirements','data requirements','business rules','state transitions','error handling','security','privacy','performance','reliability','compatibility','constraints','acceptance criteria','verification','traceability']
         self.assertEqual([x for x in sections2 if x not in srs],[])
-    def test_skill_manifests_have_required_format_and_scope_fields(self):
+    def test_bundled_skill_manifests_have_required_format_and_scope_fields(self):
         manifest=json.loads((ROOT/'manifest.json').read_text())
-        managed_addons=set(json.loads((ROOT/'installation/skills.json').read_text()).get('managed',{}))
-        skills=list((ROOT/'skills').glob('*/SKILL.md'))
-        declared={item['path'] for item in manifest['components'] if item.get('type')=='skill'}
-        actual={p.relative_to(ROOT).as_posix() for p in skills}
-        self.assertTrue(declared.issubset(actual))
-        unbundled={Path(path).parent.name for path in actual-declared}
-        self.assertTrue(unbundled.issubset(managed_addons),unbundled-managed_addons)
-        for p in skills:
+        declared_aec={
+            item['path'] for item in manifest['components']
+            if item.get('type')=='skill' and Path(item['path']).parent.name.startswith('aec-')
+        }
+        bundled_aec={
+            p.relative_to(ROOT).as_posix() for p in (ROOT/'skills').glob('aec-*/SKILL.md')
+        }
+        # AEC-named skills are the bundled skill set. Third-party additions and
+        # installation/skills.json are per-user state and are absent from clean
+        # source checkouts, even though the install manifest may describe them.
+        self.assertEqual(declared_aec,bundled_aec)
+        for path in sorted(bundled_aec):
+            p=ROOT/path
             text=p.read_text()
             self.assertTrue(text.startswith('---\nname: '),str(p))
             fields=['description:']

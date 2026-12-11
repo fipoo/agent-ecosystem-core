@@ -17,6 +17,7 @@
 !/skills/aec-*/**
 
 # Local demo evidence and generated artifacts.
+/images-render/
 /tests/demo/pantry-tracker/DEMO_LIFECYCLE/
 /tests/demo/pantry-tracker/docs/HANDOFF.md
 /tests/demo/pantry-tracker/artifacts/

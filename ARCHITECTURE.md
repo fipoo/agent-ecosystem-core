@@ -374,7 +374,7 @@ For image work, the AEC image-generation skill routes through the image tool act
 | `registry/projects.json` | Explicitly registered project paths and selected profile/classification | `aec init` and `aec adopt` |
 | `backups/<timestamp>/` | Copies or symlink targets plus a manifest for supported AEC-managed changes | Backup, skill, quality migration/refresh, and update flows |
 | `reports/` | Generated user, quality, integration, installation, acceptance, and final-status documents | `aec report`, `aec quality`, and specific assessment workflows |
-| `images-render/` | Supporting PNG/GIF and SVG architecture visuals; regenerated from scripts and described here | Architecture documentation workflow |
+| `images-render/` | Locally generated PNG/GIF/SVG review outputs; ignored by Git | Architecture render scripts |
 | `skills/` | Shared skill sources, including managed additions | AEC skill installation and update workflows |
 
 AEC state is file-backed. JSON writes that update managed state use temporary files and atomic replacement where implemented. Skill changes use a staging directory and snapshots. There is no database, background service, or automatic project watcher.
@@ -397,97 +397,12 @@ Failure in a client integration is reported at that boundary. AEC does not silen
 
 ## Architecture visuals
 
-The Mermaid diagrams above are the editable source of truth. The existing and detailed raster visuals are supporting views; labels or visual emphasis in an image do not replace source-level contracts.
+The Mermaid diagrams above and the written contracts in this document are the source of truth. PNG, GIF, and SVG render outputs are generated locally for review and are intentionally excluded from GitHub commits.
 
-### Detailed visual guide (Bahasa Indonesia)
+- `python3 scripts/render_aec_visual_guide.py` generates the seven detailed architecture guide diagrams.
+- `python3 scripts/render_skill_visuals.py` generates skill catalog, prompt-routing, and master-poster visuals from the current skill inventory (requires Pillow).
 
-These seven diagrams explain the documented AEC structure from the user's prompt to project work, memory, verification, and client boundaries. PNGs are easy to view; matching SVG files are editable vectors. Regenerate the set with `python3 scripts/render_aec_visual_guide.py`. The written contracts in this document remain authoritative if a visual is simplified.
-
-#### 1. Peta struktur AEC
-
-Shows how the user, active client, AEC policies and workflows, selected project, optional client tools, local AEC state, and external Graphify storage relate.
-
-![Peta struktur AEC](images-render/aec-guide-01-system-map.png) [SVG yang bisa diedit](images-render/aec-guide-01-system-map.svg)
-
-#### 2. Satu prompt sampai selesai
-
-Follows a request from intent and project context through skill selection, action, verification, memory update, and reporting. It includes the repair loop when evidence shows the result is not ready.
-
-![Siklus satu prompt](images-render/aec-guide-02-prompt-lifecycle.png) [SVG yang bisa diedit](images-render/aec-guide-02-prompt-lifecycle.svg)
-
-#### 3. Bagaimana skill dipilih
-
-Explains dynamic skill matching, process and domain workflows, coordination, and final QA without treating installation order as a priority ranking.
-
-![Routing skill AEC](images-render/aec-guide-03-skill-routing.png) [SVG yang bisa diedit](images-render/aec-guide-03-skill-routing.svg)
-
-#### 4. Memori proyek dan lokasi graph
-
-Separates project-owned canonical memory, global AEC policy/state, and each project's external Graphify graph.
-
-![Memori dan penyimpanan graph](images-render/aec-guide-04-memory-and-graph-storage.png) [SVG yang bisa diedit](images-render/aec-guide-04-memory-and-graph-storage.svg)
-
-#### 5. Saat fitur atau skema berubah
-
-Shows the verified-change loop: update canonical memory, create an external graph if absent, refresh affected sources, query the original issue, and check results against project sources.
-
-![Sinkronisasi fitur dan skema](images-render/aec-guide-05-feature-schema-sync.png) [SVG yang bisa diedit](images-render/aec-guide-05-feature-schema-sync.svg)
-
-#### 6. Batas keamanan dan kemampuan
-
-Clarifies which rules AEC provides, what project instructions govern, and what permissions and tools remain controlled by the active client and operating system.
-
-![Batas keamanan AEC](images-render/aec-guide-06-security-boundaries.png) [SVG yang bisa diedit](images-render/aec-guide-06-security-boundaries.svg)
-
-#### 7. Peta perintah AEC
-
-Summarizes the CLI command families and their read/write boundaries, including project discovery, adoption, skill management, quality reporting, and rollback.
-
-![Peta perintah AEC](images-render/aec-guide-07-cli-state-map.png) [SVG yang bisa diedit](images-render/aec-guide-07-cli-state-map.svg)
-
-### Consolidated architecture poster
-
-This single poster combines the system boundaries, component map, project-local canonical memory, external AEC Graphify storage, client and skill lifecycle, selected-project commands, per-prompt flow, verified feature/schema memory-and-graph refresh, quality/reporting path, and installed skill groups. The client still owns skill activation, permissions, and optional tools; the poster describes documented AEC guidance rather than claiming live capability.
-
-![AEC master architecture poster](images-render/aec-master-architecture.png)
-
-Editable vector source: [`aec-master-architecture.svg`](images-render/aec-master-architecture.svg). Regenerate the poster and skill visuals from the current skill inventory with `python3 scripts/render_skill_visuals.py` (requires Pillow).
-
-### Existing overview
-
-![AEC system structure overview](images-render/aec-system-overview.png)
-
-![AEC runtime flow and permission boundaries](images-render/aec-runtime-flow.png)
-
-![Animated AEC runtime flow](images-render/aec-runtime-flow.gif)
-
-### Detailed architecture and flow
-
-![Detailed AEC architecture](images-render/aec-detailed-architecture.png)
-
-![Detailed AEC runtime flow](images-render/aec-detailed-runtime-flow.png)
-
-![Animated detailed AEC runtime flow](images-render/aec-detailed-runtime-flow.gif)
-
-### Prompt execution while a request runs
-
-The editable diagram below is the source for the prompt lifecycle illustration and animation.
-
-![Prompt execution lifecycle source diagram](images-render/prompt-execution-flow.svg)
-
-![Prompt execution lifecycle](images-render/prompt-execution-flow.png)
-
-![Animated prompt execution lifecycle](images-render/prompt-execution-flow.gif)
-
-### Skill catalog and routing
-
-These skill visuals and the master poster are generated from the current `aec skill list` inventory. The catalog groups every installed skill by purpose; the routing view shows how the active client selects relevant skills for each request. They document workflow guidance and do not imply that AEC controls client activation or tool access. Regenerate the editable SVG, PNG, and routing GIF files after skill inventory changes with `python3 scripts/render_skill_visuals.py` (requires Pillow).
-
-![All installed AEC skill workflows grouped by purpose](images-render/skills-architecture.png)
-
-![Per-request skill routing and client capability boundary](images-render/skill-request-flow.png)
-
-![Animated per-request skill routing](images-render/skill-request-flow.gif)
+Both scripts write to the ignored `images-render/` directory. A fresh clone can regenerate these local review assets when needed; their absence does not change AEC behavior or architecture documentation.
 
 ## Change points
 

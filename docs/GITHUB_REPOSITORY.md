@@ -8,8 +8,8 @@ any state that already exists.
 ## Current local Git state
 
 - The local remote `origin` is configured as `https://github.com/fipoo/agent-ecosystem-core.git`.
-- The local branch is `main` and has no commits yet; project files are currently untracked.
-- The remote URL was configured locally. Repository access/existence has not been checked against GitHub, and no commit or push has been made.
+- The local branch is `main` at `cb49c45`; the user reported that this commit was pushed to `origin/main`.
+- This working tree has local uncommitted changes. AEC has not committed or pushed the current cleanup.
 
 ## Local checks
 
@@ -32,7 +32,8 @@ session; run the AEC smoke test on the target Pop!_OS/COSMIC machine too.
 ## Before publishing
 
 1. Review the GitHub preview and confirm that only source, first-party AEC
-   skills, documentation, tests, and intentional architecture images appear.
+   skills, documentation, and tests appear. Generated architecture renders in
+   `images-render/` are local-only and ignored by Git.
 2. Choose and add a repository license. No license is selected by the source
    tree; public visibility alone does not grant reuse rights.
 3. Confirm the GitHub repository exists and is accessible, set its visibility
@@ -40,4 +41,6 @@ session; run the AEC smoke test on the target Pop!_OS/COSMIC machine too.
 4. Check the Actions page for native macOS and Windows results. Do not describe
    those platforms as verified until their jobs have passed.
 
-No commit or push has been made. Configure and review a first commit before publishing.
+Review and commit the prepared changes locally, then push the follow-up commit
+to remove the renders from the current branch tree. The earlier commit remains
+in Git history unless history is deliberately rewritten.
