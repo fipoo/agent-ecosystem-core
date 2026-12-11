@@ -54,14 +54,29 @@ Choose the groups that fit the user's work; AEC does not automatically fetch opt
 | General AEC context | `aec-context-efficiency` | Confirmed AEC first-party focus skill. |
 | Resume, CV, and career profile work | `aec-career-profile` | Confirmed AEC first-party focus skill; add when this workflow is useful. |
 | Software development workflow | `brainstorming`, `diagnosing-superpowers`, `dispatching-parallel-agents`, `executing-plans`, `finishing-a-development-branch`, `receiving-code-review`, `requesting-code-review`, `subagent-driven-development`, `systematic-debugging`, `test-driven-development`, `using-git-worktrees`, `using-superpowers`, `verification-before-completion`, `writing-plans`, `writing-skills` | Third-party `obra/superpowers`, pinned in the local profile; preserve its upstream license and notices. |
-| Debugging and code quality | `mattpocock-diagnosing-bugs`, `antislop`, `ponytail` | Third-party sources are traceable; the current anti-slop source uses a mutable branch, so review and pin the revision before adopting it. |
-| Frontend/UI work | `design-taste-frontend` | Optional third-party source; current registry uses a mutable branch. Review and pin before adopting. |
+| Debugging and code quality | `mattpocock-diagnosing-bugs`, `antislop`, `ponytail` | Third-party sources are traceable. The batch builder records the resolved commit for mutable refs. |
+| Frontend/UI work | `design-taste-frontend` | Optional third-party source. The batch builder records the resolved commit for its mutable `main` ref. |
 | CLI-driven office tools | `cli-hub-meta-skill` | Optional third-party CLI-Anything skill; follow its upstream install and Apache-2.0 notice. It is outside AEC's managed directory. |
 | Knowledge graphs | `graphify` | Optional external skill. The applicable license for the installed skill copy remains unresolved; do not include it in a redistributed bundle until resolved. |
 
 **Publication hold:** the current Git tree also contains 11 AEC-named skills with unresolved source/provenance (`aec-architecture`, `aec-desktop-bridge`, `aec-engineering-governance`, `aec-image-generation`, `aec-implementation`, `aec-product-requirements`, `aec-project-discovery`, `aec-quality-assurance`, `aec-release-readiness`, `aec-security-performance`, and `aec-uiux-browser`). They are not in the recommended profile until their provenance and licenses are resolved. The current `aec setup` links every bundled folder with a `SKILL.md`, so this development tree still exposes them on setup; do not treat that as publication clearance.
 
 For all 34 local entries, source references, revision notes, and unresolved items, see the [skill provenance and license audit](docs/skill-provenance-audit.md). A clean local integrity hash does not prove authorship, upstream equivalence, or redistribution rights. Keep verification evidence separate for AEC and third-party components in the [verification record](docs/VERIFICATION_RECORD.md).
+
+### Add the recommended third-party skills in one batch on macOS
+
+From the AEC checkout on your Mac, run the following. It builds a persistent 19-skill source bundle under macOS Application Support, shows an install preview, then installs the batch after you review it:
+
+```sh
+BUNDLE="$HOME/Library/Application Support/AI Engineering/skill-sources/recommended-profile"
+python3 scripts/build_recommended_skill_bundle.py --output "$BUNDLE"
+python3 scripts/aec skill add-all "$BUNDLE" --dry-run
+# If the preview lists the expected 19 skills and no conflicts:
+python3 scripts/aec skill add-all "$BUNDLE"
+python3 scripts/aec skill check
+```
+
+The builder fetches upstream skills at the audited refs, records each resolved commit and notice handling in `$BUNDLE/SOURCES.md`, and preserves the previous generated bundle when refreshed. Keep this directory in place: AEC uses its skill folders as the saved sources for later updates. The batch excludes the external CLI-Anything and Graphify skills, plus 11 bundled AEC-named skills whose provenance remains unresolved. The [installation guide](docs/INSTALLATION.md) covers updates, conflicts, and failures.
 
 ## Project memory and Graphify
 

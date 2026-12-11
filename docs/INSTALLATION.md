@@ -127,6 +127,30 @@ python3 scripts/aec skill add-all /path/to/skill-bundle
 
 The batch preflights all selected skills before the first install. Read the preview, count, and any ignored folders before running without `--dry-run`. A filesystem error during the writes can still produce `PARTIAL`; inspect the completed and remaining skill lists before retrying.
 
+### Recommended third-party batch for macOS
+
+From the AEC repository root on macOS, build the optional recommended bundle and inspect the complete preview before applying it:
+
+```sh
+BUNDLE="$HOME/Library/Application Support/AI Engineering/skill-sources/recommended-profile"
+python3 scripts/build_recommended_skill_bundle.py --output "$BUNDLE"
+python3 scripts/aec skill add-all "$BUNDLE" --dry-run
+```
+
+The builder requires Python 3.11+ and Git/network access. It fetches 19 skills from five audited upstream repositories: 15 Superpowers skills, `mattpocock-diagnosing-bugs`, `antislop`, `design-taste-frontend`, and `ponytail`. It pins the audited Superpowers and Matt Pocock commits and Ponytail tag; `anti-slop` and `taste-skill` currently use `main`, so the builder records the actual resolved commit for each run. It keeps upstream skill notices and copies the repository-root license notice into a skill folder when that folder has no license file. Review `$BUNDLE/SOURCES.md` and upstream notices before installing. This is provenance evidence, not legal clearance.
+
+If the preview says `DRY_RUN`, lists `count: 19`, and shows the intended paths without a preflight error, apply it and verify:
+
+```sh
+python3 scripts/aec skill add-all "$BUNDLE"
+python3 scripts/aec skill list
+python3 scripts/aec skill check
+```
+
+Keep `$BUNDLE` at the same path for later updates. To refresh its upstream snapshots, rerun the builder; it preserves the previous generated bundle in a neighboring `.previous-*` folder. Review the new `$BUNDLE/SOURCES.md` against the saved previous copy, then run `python3 scripts/aec skill update-all --dry-run` and, if the preview is correct, `python3 scripts/aec skill update-all`. The saved local source paths point into the stable bundle directory. `update-all` covers every AEC-managed added skill, so separately added skills must also have valid saved sources. The builder does not include the external CLI-Anything or Graphify skills, nor the 11 bundled AEC-named skills whose provenance remains unresolved.
+
+If a skill name conflicts with an existing user or managed skill, the batch preflight stops without changing files. Inspect `skill list` and the exact path in the error; preserve user-owned skill folders and decide separately whether to keep or remove a conflict. Do not force installation to bypass the preflight.
+
 ### Update a managed skill
 
 `skill update` applies to a skill previously added with `skill add`. With no source argument, it uses the saved local folder or GitHub URL:

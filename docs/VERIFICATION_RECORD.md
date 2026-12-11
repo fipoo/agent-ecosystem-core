@@ -17,6 +17,21 @@ Environment: Linux, Python 3.14.4. Scope: a README recommendation profile based 
 
 - No third-party content was fetched or modified. Upstream revision/license status was **NOT RUN** beyond the already recorded audit; the README points readers to that audit and keeps unresolved items out of its recommended profile.
 
+## Verification cycle: 2026-12-11 — recommended Mac skill batch
+
+Environment: Linux, Python 3.14.4. Scope: add a reproducible builder and Mac instructions for an optional 19-skill third-party bundle. The bundle is generated outside the AEC repository when the user runs it on macOS.
+
+### AEC development verification
+
+- Added `scripts/build_recommended_skill_bundle.py` to fetch the 5 audited upstream repositories into temporary checkouts, assemble the 19 selected skill folders into a stable user-selected bundle, retain/copy upstream license notices, record requested refs and resolved commits, and preserve the previous generated bundle on refresh.
+- Added the exact macOS builder, `skill add-all --dry-run`, apply, check, and refresh/update commands to README and `docs/INSTALLATION.md`.
+- Python compilation, helper `--help`, AEC `skill add-all --help`, and `git diff --check` — **PASS**. No installation or source-fetch run was performed in this environment.
+- External Graphify code-only incremental extraction and recluster — **PASS**, 428 nodes, 849 edges, 14 communities. It skipped 23 Markdown files by configuration. A focused query found `build()` in the new helper and `manage_all()` in AEC; both claims were checked against source. Graph output remains in external AEC storage.
+
+### Third-party verification
+
+- The bundle source list and audited pins were checked against `docs/skill-provenance-audit.md`. Upstream repos were **NOT FETCHED** and the assembled Mac bundle was **NOT RUN** here; successful network access, current upstream refs, notices, and Mac installation remain unverified until the documented Mac commands are run. The two mutable `main` refs resolve dynamically and are recorded by the builder at build time.
+
 ## Verification cycle: 2026-12-11 — skill lifecycle guide
 
 Environment: Linux, Python 3.14.4. Scope: documented commands and recovery steps for adding, updating, batch updating, and removing skills.
