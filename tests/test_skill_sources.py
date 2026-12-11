@@ -11,9 +11,74 @@ from skill_manager import _skill_files
 import skill_manager
 import skill_sources
 from skill_sources import apply_local_patches, extract_skill_archive, parse_github_tree_url
+from build_recommended_skill_bundle import adapt_skill_markdown, copy_upstream_notices
 
 
 class SkillSourceTests(unittest.TestCase):
+    def test_builder_retains_skill_notices_and_copies_missing_repository_notices(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / 'upstream'
+            skill = root / 'skills' / 'demo'
+            skill.mkdir(parents=True)
+            (root / 'LICENSE').write_text('repository license')
+            (root / 'NOTICE').write_text('repository notice')
+            (skill / 'LICENSE').write_text('skill license')
+            handling = copy_upstream_notices(root, skill)
+            self.assertEqual((skill / 'LICENSE').read_text(), 'skill license')
+            self.assertEqual((skill / 'NOTICE').read_text(), 'repository notice')
+            self.assertIn('LICENSE retained from skill folder', handling)
+            self.assertIn('NOTICE copied from repository root', handling)
+
+    def test_builder_normalizes_explicit_mattpocock_upstream_name(self):
+        source = (
+            "---\nname: diagnosing-bugs\ndescription: A useful skill description.\n---\n"
+            "\n# Diagnosing Bugs\n\nWorkflow stays as written.\n"
+        )
+        adapted, metadata = adapt_skill_markdown(source, "mattpocock-diagnosing-bugs")
+        self.assertIn("name: mattpocock-diagnosing-bugs", adapted)
+        self.assertIn("Workflow stays as written.", adapted)
+        self.assertEqual(metadata["name"], {
+            "normalized": True,
+            "upstream_name": "diagnosing-bugs",
+            "bundle_name": "mattpocock-diagnosing-bugs",
+        })
+
+    def test_builder_rejects_unexpected_upstream_name(self):
+        source = (
+            "---\nname: unrelated-skill\ndescription: A useful skill description.\n---\n\nBody\n"
+        )
+        with self.assertRaisesRegex(ValueError, "does not match bundle name"):
+            adapt_skill_markdown(source, "mattpocock-diagnosing-bugs")
+
+    def test_builder_requires_exactly_one_frontmatter_name(self):
+        source = (
+            "---\nname: antislop\nname: antislop\ndescription: A useful skill description.\n---\n\nBody\n"
+        )
+        with self.assertRaisesRegex(ValueError, "exactly one name field"):
+            adapt_skill_markdown(source, "antislop")
+
+    def test_builder_adds_one_h1_without_changing_workflow_and_is_idempotent(self):
+        source = (
+            "---\nname: antislop\ndescription: A useful skill description.\n---\n\n"
+            "## Workflow\n\nDo the work exactly as upstream specifies.\n"
+        )
+        once, metadata = adapt_skill_markdown(source, "antislop")
+        twice, second_metadata = adapt_skill_markdown(once, "antislop")
+        self.assertEqual(once, twice)
+        self.assertEqual(once.count("# Antislop"), 1)
+        self.assertIn("## Workflow\n\nDo the work exactly as upstream specifies.", once)
+        self.assertEqual(metadata["h1"], {"added": True, "title": "Antislop"})
+        self.assertEqual(second_metadata["h1"], {"added": False, "title": None})
+
+    def test_builder_does_not_change_existing_h1(self):
+        source = (
+            "---\nname: ponytail\ndescription: A useful skill description.\n---\n\n"
+            "# Existing Heading\n\nWorkflow\n"
+        )
+        adapted, metadata = adapt_skill_markdown(source, "ponytail")
+        self.assertEqual(adapted, source)
+        self.assertEqual(metadata["h1"], {"added": False, "title": None})
+
     def test_extracts_large_skill_folder_above_previous_limits(self):
         with tempfile.TemporaryDirectory() as temp:
             archive = Path(temp) / 'large-skill.zip'

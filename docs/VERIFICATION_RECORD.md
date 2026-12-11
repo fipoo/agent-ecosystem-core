@@ -32,6 +32,26 @@ Environment: Linux, Python 3.14.4. Scope: add a reproducible builder and Mac ins
 
 - The bundle source list and audited pins were checked against `docs/skill-provenance-audit.md`. Upstream repos were **NOT FETCHED** and the assembled Mac bundle was **NOT RUN** here; successful network access, current upstream refs, notices, and Mac installation remain unverified until the documented Mac commands are run. The two mutable `main` refs resolve dynamically and are recorded by the builder at build time.
 
+## Verification cycle: 2026-12-11 — Linux recommended bundle handoff
+
+Environment: active Linux master at `/home/iqbal/.config/ai-engineering`, branch `main`, starting commit `ff950b3c1dec30881f633c1b34190cf3ab2ca43f`, Linux `7.2.15-76070215-generic-x86_64`, Python 3.14.4. The Mac checkout/diff was not available in this Linux session; the source-comparison changes in this cycle were implemented from the user's detailed requirements, not from a line-by-line Mac checkout diff. No commit was made.
+
+### AEC development verification
+
+- Before edits, `git status --short` and the six-file `git diff` were clean; only local `main`/`origin/main` at `ff950b3` was present. The Mac source revision remains unavailable for direct comparison.
+- Added explicit Matt Pocock alias handling (`diagnosing-bugs` → `mattpocock-diagnosing-bugs`), strict one-name frontmatter validation, missing-H1 insertion after frontmatter, and structured `name`/`h1` adaptation records in the bundle JSON and `SOURCES.md`. The builder retains skill-level license/NOTICE files or copies missing repository-root notices. Added regression coverage for alias acceptance, unexpected/duplicate names, H1 insertion/workflow preservation/idempotence, existing H1 preservation, and license/NOTICE handling.
+- Linux tests: focused builder regressions — **PASS**, 6 tests, exit 0. Final `python3 -m unittest discover -s tests -p 'test_*.py' -q` — **PASS**, 102 tests, exit 0, 109.115 seconds.
+- Profile was already set up. `python3 scripts/aec doctor` — **PASS**, exit 0, `problems: []`, 32 AEC skill links. Setup was not rerun.
+- `python3 scripts/aec skill list` — **PASS**, exit 0, 34 entries; all 19 recommended names were already present in the Linux profile. `python3 scripts/aec skill check` — **PASS**, exit 0, `HEALTHY`, 34/34 format checks, 32/32 managed integrity checks clean, zero issues; activation remains unchecked by that command.
+- `git diff --check` — **PASS**, exit 0. No skill payload was installed or overwritten; all six recommended name/path collisions were already managed, so a new `add-all` apply was not appropriate.
+- Fresh-session activation — **NOT RUN**: `codex exec --ephemeral --sandbox read-only ...` and the workspace-write retry both exited 1 during app-server initialization with `Read-only file system`. This environment did not provide a usable new Codex session.
+- External AEC Graphify code-only incremental refresh/recluster — **PASS**, graph stored outside the repo at `~/.local/share/ai-engineering/graphs/6931ddd7c90872592882a1adec27a559f7505cfba7b5f96e6cf975e16da2553e/graphify-out`, 440 nodes, 876 edges, 26 communities. It skipped 23 Markdown documents per its code-only scope. A focused query surfaced `adapt_skill_markdown()`, `copy_upstream_notices()`, `_frontmatter_name_line()`, and their regression tests; claims were checked against source.
+
+### Third-party verification
+
+- The Linux builder fetch command exited 2 before creating the bundle: Git could not resolve `github.com` while cloning `obra/superpowers` (`Could not resolve host`). The user-provided anti-slop and taste-skill SHAs are now pinned in the builder, but no Linux fetch resolved/verified their payloads; no `SOURCES.md` was generated.
+- `python3 scripts/aec skill add-all "$HOME/.local/share/ai-engineering/skill-sources/recommended-profile" --dry-run` exited 2 because that bundle directory does not exist. No add or update was applied. The currently installed Linux copies pass local integrity/format checks; this does not verify upstream equivalence, semantic behavior, resolved commits for old mutable refs, or license clearance.
+
 ## Verification cycle: 2026-12-11 — skill lifecycle guide
 
 Environment: Linux, Python 3.14.4. Scope: documented commands and recovery steps for adding, updating, batch updating, and removing skills.

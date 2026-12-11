@@ -2,6 +2,10 @@
 
 Audit date: 2026-12-11. Inventory source: `aec skill list`, `manifest.json`, and `installation/skills.json`. AEC origin labels describe packaging/management; they do not prove authorship.
 
+## Mac post-batch profile note
+
+Mac-specific snapshot reported for the post-batch setup: **32 AEC-managed skills**, made up of 13 bundled skills plus the 19-skill recommended addition. `cli-hub-meta-skill` and `graphify` remain outside that managed profile as optional/external skills. This is a Mac profile report, not evidence from the active Linux profile; verify each machine separately with `aec skill list`.
+
 ## Summary
 
 | Classification | Count | Publication handling |
@@ -40,8 +44,8 @@ These ten skills are packaged as AEC built-ins in `manifest.json`, but have no p
 | Source/license group | Skills | License evidence and pin status |
 |---|---|---|
 | [obra/superpowers](https://github.com/obra/superpowers) | `brainstorming`, `diagnosing-superpowers`, `dispatching-parallel-agents`, `executing-plans`, `finishing-a-development-branch`, `receiving-code-review`, `requesting-code-review`, `subagent-driven-development`, `systematic-debugging`, `test-driven-development`, `using-git-worktrees`, `using-superpowers`, `verification-before-completion`, `writing-plans`, `writing-skills` | Repository declares MIT. AEC registry pins these to commit `22f0b463e7a5e579904dd6211a520321035526f7`. |
-| [miqdadbadjuber/anti-slop](https://github.com/miqdadbadjuber/anti-slop) | `antislop` | Repository declares MIT. Registry points to mutable `main`. |
-| [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) | `design-taste-frontend` | Repository declares MIT. Registry points to mutable `main`. |
+| [miqdadbadjuber/anti-slop](https://github.com/miqdadbadjuber/anti-slop) | `antislop` | Repository declares MIT. The audited registry pointed to mutable `main`; the recommended-bundle builder now pins `aff9f88931fd0b168d4d350e6a94c17cd9682c7e`. |
+| [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) | `design-taste-frontend` | Repository declares MIT. The audited registry pointed to mutable `main`; the recommended-bundle builder now pins `952435f63acece7d2fcb4b4d3c1786c1c43603e0`. |
 | [mattpocock/skills](https://github.com/mattpocock/skills) | `mattpocock-diagnosing-bugs` | Repository declares MIT. AEC registry pins commit `3744ea927a04433bce380acf70dcb4e7aa18c217`. |
 | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) | `ponytail` | Repository declares MIT. AEC registry pins tag `v5.3.3`. |
 | [HKUDS/CLI-Anything](https://github.com/HKUDS/CLI-Anything) | `cli-hub-meta-skill` | Upstream README identifies this exact skill name; repository license is Apache-2.0. Local discovery path is `~/.agents/skills/cli-hub-meta-skill`; it is not AEC-managed. |

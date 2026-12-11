@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -15,6 +16,14 @@ from pathlib import Path
 
 
 PROFILE_ID = "aec-recommended-third-party-skills-v1"
+SKILL_NAME_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
+NOTICE_CANDIDATES = {
+    "license": ("LICENSE", "LICENSE.txt", "LICENSE.md", "COPYING"),
+    "notice": ("NOTICE", "NOTICE.txt", "NOTICE.md"),
+}
+UPSTREAM_NAME_ALIASES = {
+    "mattpocock-diagnosing-bugs": frozenset({"diagnosing-bugs"}),
+}
 REPOSITORIES = (
     {
         "url": "https://github.com/obra/superpowers.git",
@@ -31,12 +40,12 @@ REPOSITORIES = (
     },
     {
         "url": "https://github.com/miqdadbadjuber/anti-slop.git",
-        "ref": "main",
+        "ref": "aff9f88931fd0b168d4d350e6a94c17cd9682c7e",
         "skills": [("antislop", "skills/antislop")],
     },
     {
         "url": "https://github.com/Leonxlnx/taste-skill.git",
-        "ref": "main",
+        "ref": "952435f63acece7d2fcb4b4d3c1786c1c43603e0",
         "skills": [("design-taste-frontend", "skills/taste-skill")],
     },
     {
@@ -50,6 +59,101 @@ REPOSITORIES = (
         "skills": [("ponytail", "skills/ponytail")],
     },
 )
+
+
+def _frontmatter_name_line(content: str, bundle_name: str) -> tuple[list[str], int, int, str]:
+    """Return lines, closing-frontmatter index, name-field index, and parsed name."""
+    if not SKILL_NAME_RE.fullmatch(bundle_name):
+        raise ValueError(f"invalid bundle skill name: {bundle_name!r}")
+    lines = content.splitlines(keepends=True)
+    if not lines or lines[0].rstrip("\r\n") != "---":
+        raise ValueError("SKILL.md must begin with YAML frontmatter")
+    closing_index = next(
+        (index for index in range(1, len(lines)) if lines[index].rstrip("\r\n") == "---"),
+        None,
+    )
+    if closing_index is None:
+        raise ValueError("SKILL.md frontmatter is missing its closing delimiter")
+    name_fields = [
+        index for index, line in enumerate(lines[1:closing_index], start=1)
+        if re.match(r"^name\s*:", line.rstrip("\r\n"))
+    ]
+    if len(name_fields) != 1:
+        raise ValueError(f"SKILL.md frontmatter must contain exactly one name field (found {len(name_fields)})")
+    name_index = name_fields[0]
+    line = lines[name_index]
+    line_body = line.rstrip("\r\n")
+    newline = line[len(line_body):]
+    match = re.fullmatch(
+        r"(?P<prefix>name\s*:\s*)(?P<quote>['\"]?)(?P<name>[a-z0-9]+(?:-[a-z0-9]+)*)(?P=quote)(?P<suffix>\s*(?:#.*)?)",
+        line_body,
+    )
+    if not match:
+        raise ValueError("SKILL.md frontmatter name must be a simple lowercase skill identifier")
+    return lines, closing_index, name_index, match.group("name")
+
+
+def adapt_skill_markdown(content: str, bundle_name: str) -> tuple[str, dict[str, object]]:
+    """Apply only the explicit frontmatter alias and a missing top-level H1."""
+    lines, closing_index, name_index, upstream_name = _frontmatter_name_line(content, bundle_name)
+    allowed_aliases = UPSTREAM_NAME_ALIASES.get(bundle_name, frozenset())
+    if upstream_name != bundle_name and upstream_name not in allowed_aliases:
+        raise ValueError(
+            f"SKILL.md name {upstream_name!r} does not match bundle name {bundle_name!r}"
+        )
+
+    normalized = upstream_name != bundle_name
+    if normalized:
+        line = lines[name_index]
+        line_body = line.rstrip("\r\n")
+        newline = line[len(line_body):]
+        match = re.fullmatch(
+            r"(?P<prefix>name\s*:\s*)(?P<quote>['\"]?)(?P<name>[a-z0-9]+(?:-[a-z0-9]+)*)(?P=quote)(?P<suffix>\s*(?:#.*)?)",
+            line_body,
+        )
+        assert match is not None
+        lines[name_index] = (
+            match.group("prefix") + match.group("quote") + bundle_name
+            + match.group("quote") + match.group("suffix") + newline
+        )
+    adapted = "".join(lines)
+
+    # Inspect only the body following the closing frontmatter delimiter.
+    closing_line_end = sum(len(line) for line in lines[:closing_index + 1])
+    body = adapted[closing_line_end:]
+    has_h1 = re.search(r"(?m)^#[ \t]+", body) is not None
+    heading = None
+    if not has_h1:
+        heading = bundle_name.replace("-", " ").title()
+        line_ending = "\r\n" if "\r\n" in adapted else "\n"
+        adapted = adapted[:closing_line_end] + line_ending + f"# {heading}" + line_ending + body
+
+    return adapted, {
+        "name": {
+            "normalized": normalized,
+            "upstream_name": upstream_name,
+            "bundle_name": bundle_name,
+        },
+        "h1": {"added": not has_h1, "title": heading},
+    }
+
+
+def copy_upstream_notices(repository_root: Path, skill_folder: Path) -> list[str]:
+    """Keep skill-level notices or copy missing repository-level notices."""
+    handling = []
+    for kind, candidates in NOTICE_CANDIDATES.items():
+        existing = next((skill_folder / name for name in candidates if (skill_folder / name).is_file()), None)
+        repository_notice = next(
+            (repository_root / name for name in candidates if (repository_root / name).is_file()), None
+        )
+        if existing:
+            handling.append(f"{existing.name} retained from skill folder")
+        elif repository_notice:
+            shutil.copy2(repository_notice, skill_folder / repository_notice.name)
+            handling.append(f"{repository_notice.name} copied from repository root")
+        else:
+            handling.append(f"no upstream {kind} file found")
+    return handling
 
 
 def run_git(*args: str, cwd: Path | None = None) -> str:
@@ -102,11 +206,6 @@ def build(output: Path) -> int:
                     detail = exc.stderr.strip() or str(exc)
                     raise RuntimeError(f"could not fetch {repository['url']} at {repository['ref']}: {detail}") from exc
                 revision = run_git("rev-parse", "HEAD", cwd=checkout)
-                license_source = next(
-                    (checkout / name for name in ("LICENSE", "LICENSE.txt", "LICENSE.md", "COPYING")
-                     if (checkout / name).is_file()),
-                    None,
-                )
                 for skill_name, relative_source in repository["skills"]:
                     source = checkout / relative_source
                     skill_file = source / "SKILL.md"
@@ -117,19 +216,21 @@ def build(output: Path) -> int:
                     if target.exists():
                         raise RuntimeError(f"duplicate skill name in profile: {skill_name}")
                     shutil.copytree(source, target)
-                    copied_license = None
-                    if license_source and not any(
-                        (target / name).is_file() for name in ("LICENSE", "LICENSE.txt", "LICENSE.md", "COPYING")
-                    ):
-                        shutil.copy2(license_source, target / "LICENSE")
-                        copied_license = "LICENSE (copied from upstream repository root)"
+                    try:
+                        original_markdown = (target / "SKILL.md").read_bytes().decode("utf-8")
+                        adapted_markdown, adaptations = adapt_skill_markdown(original_markdown, skill_name)
+                    except (UnicodeDecodeError, ValueError) as exc:
+                        raise RuntimeError(f"invalid skill metadata for {skill_name}: {exc}") from exc
+                    (target / "SKILL.md").write_bytes(adapted_markdown.encode("utf-8"))
+                    notice_handling = copy_upstream_notices(checkout, target)
                     records.append({
                         "skill": skill_name,
                         "repository": repository["url"].removesuffix(".git"),
                         "requested_ref": repository["ref"],
                         "resolved_commit": revision,
                         "upstream_skill_path": relative_source,
-                        "license_notice": copied_license or "upstream skill/repository notice retained",
+                        "license_notice": notice_handling,
+                        "adaptations": adaptations,
                     })
 
         manifest = {"profile_id": PROFILE_ID, "skill_count": len(records), "skills": records}
@@ -141,13 +242,22 @@ def build(output: Path) -> int:
             "",
             "Generated by `scripts/build_recommended_skill_bundle.py`. Review upstream notices and the resolved commits before installing or updating.",
             "",
-            "| Skill | Repository | Requested ref | Resolved commit | Notice handling |",
-            "|---|---|---|---|---|",
+            "| Skill | Repository | Requested ref | Resolved commit | Name adaptation | H1 adaptation | Notice handling |",
+            "|---|---|---|---|---|---|---|",
         ]
-        rows.extend(
-            f"| `{r['skill']}` | [{r['repository']}]({r['repository']}) | `{r['requested_ref']}` | `{r['resolved_commit']}` | {r['license_notice']} |"
-            for r in records
-        )
+        for record in records:
+            name_info = record["adaptations"]["name"]
+            h1_info = record["adaptations"]["h1"]
+            name_note = (
+                f"yes (`{name_info['upstream_name']}` → `{name_info['bundle_name']}`)"
+                if name_info["normalized"] else "no"
+            )
+            h1_note = f"added `# {h1_info['title']}`" if h1_info["added"] else "no"
+            rows.append(
+                f"| `{record['skill']}` | [{record['repository']}]({record['repository']}) | "
+                f"`{record['requested_ref']}` | `{record['resolved_commit']}` | "
+                f"{name_note} | {h1_note} | {'; '.join(record['license_notice'])} |"
+            )
         (staging / "SOURCES.md").write_text("\n".join(rows) + "\n", encoding="utf-8")
 
         if output.exists():

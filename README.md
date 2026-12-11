@@ -43,7 +43,7 @@ For a detailed system map and permission boundaries, see [ARCHITECTURE.md](ARCHI
 
 ## Skills and third-party handling
 
-The current local profile has **34 discovered skills**. The two confirmed AEC first-party focus skills are `aec-context-efficiency` and `aec-career-profile`; the other 32 are managed as third-party for handling, including 21 with traceable upstream sources and 11 with unresolved provenance. Two are discovered outside AEC's managed directory. These counts describe the local profile, not a default bundle for every installation.
+The **34-entry inventory is the scope of the provenance audit**, not the default bundle or a promise about every active machine profile. It classifies two confirmed AEC first-party focus skills (`aec-context-efficiency` and `aec-career-profile`) and 32 skills handled as third-party (21 with traceable upstream sources and 11 with unresolved provenance). The optional recommended bundle contains 19 traceable third-party skills. Two other traceable entries, `cli-hub-meta-skill` and `graphify`, remain optional/external and outside that bundle; the applicable license for the installed Graphify skill copy is unresolved. Use `aec skill list` to check a specific machine's active profile.
 
 ### Recommended profile for a fresh installation
 
@@ -54,8 +54,8 @@ Choose the groups that fit the user's work; AEC does not automatically fetch opt
 | General AEC context | `aec-context-efficiency` | Confirmed AEC first-party focus skill. |
 | Resume, CV, and career profile work | `aec-career-profile` | Confirmed AEC first-party focus skill; add when this workflow is useful. |
 | Software development workflow | `brainstorming`, `diagnosing-superpowers`, `dispatching-parallel-agents`, `executing-plans`, `finishing-a-development-branch`, `receiving-code-review`, `requesting-code-review`, `subagent-driven-development`, `systematic-debugging`, `test-driven-development`, `using-git-worktrees`, `using-superpowers`, `verification-before-completion`, `writing-plans`, `writing-skills` | Third-party `obra/superpowers`, pinned in the local profile; preserve its upstream license and notices. |
-| Debugging and code quality | `mattpocock-diagnosing-bugs`, `antislop`, `ponytail` | Third-party sources are traceable. The batch builder records the resolved commit for mutable refs. |
-| Frontend/UI work | `design-taste-frontend` | Optional third-party source. The batch builder records the resolved commit for its mutable `main` ref. |
+| Debugging and code quality | `mattpocock-diagnosing-bugs`, `antislop`, `ponytail` | Third-party sources are traceable; the batch builder pins upstream revisions and records resolved commits. |
+| Frontend/UI work | `design-taste-frontend` | Optional third-party source pinned by the batch builder; resolved commit is recorded. |
 | CLI-driven office tools | `cli-hub-meta-skill` | Optional third-party CLI-Anything skill; follow its upstream install and Apache-2.0 notice. It is outside AEC's managed directory. |
 | Knowledge graphs | `graphify` | Optional external skill. The applicable license for the installed skill copy remains unresolved; do not include it in a redistributed bundle until resolved. |
 
@@ -76,7 +76,7 @@ python3 scripts/aec skill add-all "$BUNDLE"
 python3 scripts/aec skill check
 ```
 
-The builder fetches upstream skills at the audited refs, records each resolved commit and notice handling in `$BUNDLE/SOURCES.md`, and preserves the previous generated bundle when refreshed. Keep this directory in place: AEC uses its skill folders as the saved sources for later updates. The batch excludes the external CLI-Anything and Graphify skills, plus 11 bundled AEC-named skills whose provenance remains unresolved. The [installation guide](docs/INSTALLATION.md) covers updates, conflicts, and failures.
+The builder fetches upstream skills at the audited refs, records each resolved commit, any frontmatter-name or H1 adaptation, and notice handling in `$BUNDLE/SOURCES.md`, and preserves the previous generated bundle when refreshed. Keep this directory in place: AEC uses its skill folders as the saved sources for later updates. The batch excludes the external CLI-Anything and Graphify skills, plus 11 bundled AEC-named skills whose provenance remains unresolved. The [installation guide](docs/INSTALLATION.md) covers updates, conflicts, and failures.
 
 ## Project memory and Graphify
 
