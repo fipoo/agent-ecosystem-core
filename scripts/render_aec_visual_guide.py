@@ -188,10 +188,10 @@ def render_system():
     boxes = [
         (95, 260, 500, 425, "Pengguna", ["Memberi tujuan, masalah, dan hasil yang diharapkan.", "Menentukan persetujuan bila tindakan memerlukannya."], PALETTE[2]),
         (685, 260, 500, 425, "Client aktif", ["Contoh: VS Code + Codex atau Codex CLI.", "Memuat instruksi dan skill, menjalankan model, alat, izin, serta eksekusi."], PALETTE[0]),
-        (1275, 260, 500, 425, "AEC framework", ["core/: kebijakan dan batas kerja.", "skills/: alur kerja sesuai kebutuhan.", "scripts/aec + templates/: perintah dan adopsi proyek."], PALETTE[1]),
+        (1275, 260, 500, 425, "AEC framework", ["core/: kebijakan dan batas kerja.", "skills/: alur kerja sesuai kebutuhan.", "scripts/aec + runner: cleanup tes terisolasi."], PALETTE[1]),
         (1865, 260, 440, 425, "Proyek terpilih", ["AGENTS.md/CLAUDE.md dan Markdown kanonis.", "Kode, skema, dokumentasi, serta tes."], PALETTE[4]),
         (95, 850, 690, 420, "Alat opsional milik client", ["MCP, browser, desktop, image tools, atau agent.", "Hanya tersedia jika client dan izin benar-benar menyediakannya."], PALETTE[5]),
-        (855, 850, 690, 420, "State AEC lokal", ["Konfigurasi, registry, sumber skill, laporan, dan backup.", "File-based; tidak ada database atau service latar belakang."], PALETTE[6]),
+        (855, 850, 690, 420, "State AEC lokal", ["Konfigurasi, registry, laporan, backup, dan ledger test-run.", "File-based; test-run cleanup hanya hidup selama proses tes."], PALETTE[6]),
         (1615, 850, 690, 420, "Graphify per proyek", ["Graph berada di storage eksternal AEC.", "Dibangun dari sumber terpilih; dipakai sebagai peta hubungan."], PALETTE[3]),
     ]
     for i, (x, y, w, h, head, body, fill) in enumerate(boxes):
@@ -336,6 +336,7 @@ def render_cli():
         ("Kelola skill", ["skill add/update/remove: sumber, link, registry, backup.", "Skill eksternal divalidasi dan dibatasi pada folder terpilih."], PALETTE[3]),
         ("Kualitas & laporan", ["quality: bukti, skor, dan gate.", "audit/report: cek dan ringkas status."], PALETTE[4]),
         ("Pulihkan", ["backup/rollback: simpan dan pulihkan perubahan AEC yang didukung.", "Target luar batas atau manifest tidak aman ditolak."], PALETTE[5]),
+        ("Test & cleanup", ["test run --cwd PATH -- CMD: proses tes terisolasi.", "Sisa proses milik tes ditutup sebelum hasil kembali."], PALETTE[6]),
     ]
     return grid_cards("Peta perintah AEC", "Setiap keluarga perintah punya target dan efek tulis yang berbeda.", 7, cards, "Periksa output perintah sebelum menganggap perubahan diterima. `scan` read-only; `init` dan `adopt` menulis hanya pada target yang dipilih.", cols=3, h=500)
 

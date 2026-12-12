@@ -43,7 +43,7 @@ For a detailed system map and permission boundaries, see [ARCHITECTURE.md](ARCHI
 
 ## Skills and third-party handling
 
-The **34-entry inventory is the scope of the provenance audit**, not the default bundle or a promise about every active machine profile. It classifies two confirmed AEC first-party focus skills (`aec-context-efficiency` and `aec-career-profile`) and 32 skills handled as third-party (21 with traceable upstream sources and 11 with unresolved provenance). The optional recommended bundle contains 19 traceable third-party skills. Two other traceable entries, `cli-hub-meta-skill` and `graphify`, remain optional/external and outside that bundle; the applicable license for the installed Graphify skill copy is unresolved. Use `aec skill list` to check a specific machine's active profile.
+The **34-entry inventory is the scope of the provenance audit**, not the default bundle or a promise about every active machine profile. It classifies two confirmed AEC first-party focus skills (`aec-context-efficiency` and `aec-career-profile`) and 32 skills handled as third-party (21 with traceable upstream sources and 11 with unresolved provenance). The optional recommended bundle now contains 21 traceable third-party skills; its two added sources are recommendations and are not counted as installed in that inventory snapshot. `cli-hub-meta-skill` and `graphify` remain optional/external and outside that bundle; the applicable license for the installed Graphify skill copy is unresolved. Use `aec skill list` to check a specific machine's active profile.
 
 ### Recommended profile for a fresh installation
 
@@ -56,22 +56,24 @@ Choose the groups that fit the user's work; AEC does not automatically fetch opt
 | Software development workflow | `brainstorming`, `diagnosing-superpowers`, `dispatching-parallel-agents`, `executing-plans`, `finishing-a-development-branch`, `receiving-code-review`, `requesting-code-review`, `subagent-driven-development`, `systematic-debugging`, `test-driven-development`, `using-git-worktrees`, `using-superpowers`, `verification-before-completion`, `writing-plans`, `writing-skills` | Third-party `obra/superpowers`, pinned in the local profile; preserve its upstream license and notices. |
 | Debugging and code quality | `mattpocock-diagnosing-bugs`, `antislop`, `ponytail` | Third-party sources are traceable; the batch builder pins upstream revisions and records resolved commits. |
 | Frontend/UI work | `design-taste-frontend` | Optional third-party source pinned by the batch builder; resolved commit is recorded. |
+| UI/UX design intelligence | `ui-ux-pro-max` | Pinned in the recommended bundle with its design database and upstream MIT license; upstream font/icon provenance records are retained. |
+| Reverse engineering shipped applications and web behavior | `reverse-engineer-anything` | Pinned in the recommended bundle with upstream MIT license. The REA MCP server and analysis engines require separate setup. |
 | CLI-driven office tools | `cli-hub-meta-skill` | Optional third-party CLI-Anything skill; follow its upstream install and Apache-2.0 notice. It is outside AEC's managed directory. |
 | Knowledge graphs | `graphify` | Optional external skill. The applicable license for the installed skill copy remains unresolved; do not include it in a redistributed bundle until resolved. |
 
 **Publication hold:** the current Git tree also contains 11 AEC-named skills with unresolved source/provenance (`aec-architecture`, `aec-desktop-bridge`, `aec-engineering-governance`, `aec-image-generation`, `aec-implementation`, `aec-product-requirements`, `aec-project-discovery`, `aec-quality-assurance`, `aec-release-readiness`, `aec-security-performance`, and `aec-uiux-browser`). They are not in the recommended profile until their provenance and licenses are resolved. The current `aec setup` links every bundled folder with a `SKILL.md`, so this development tree still exposes them on setup; do not treat that as publication clearance.
 
-For all 34 local entries, source references, revision notes, and unresolved items, see the [skill provenance and license audit](docs/skill-provenance-audit.md). A clean local integrity hash does not prove authorship, upstream equivalence, or redistribution rights. Keep verification evidence separate for AEC and third-party components in the [verification record](docs/VERIFICATION_RECORD.md).
+For all 34 entries in the audited installed/discovered inventory, source references, revision notes, and unresolved items, see the [skill provenance and license audit](docs/skill-provenance-audit.md). The audit also lists the two new bundle recommendations separately. A clean local integrity hash does not prove authorship, upstream equivalence, or redistribution rights. Keep verification evidence separate for AEC and third-party components in the [verification record](docs/VERIFICATION_RECORD.md).
 
 ### Add the recommended third-party skills in one batch on macOS
 
-From the AEC checkout on your Mac, run the following. It builds a persistent 19-skill source bundle under macOS Application Support, shows an install preview, then installs the batch after you review it:
+From the AEC checkout on your Mac, run the following. It builds a persistent 21-skill source bundle under macOS Application Support, shows an install preview, then installs the batch after you review it:
 
 ```sh
 BUNDLE="$HOME/Library/Application Support/AI Engineering/skill-sources/recommended-profile"
 python3 scripts/build_recommended_skill_bundle.py --output "$BUNDLE"
 python3 scripts/aec skill add-all "$BUNDLE" --dry-run
-# If the preview lists the expected 19 skills and no conflicts:
+# If the preview lists the expected 21 skills and no conflicts:
 python3 scripts/aec skill add-all "$BUNDLE"
 python3 scripts/aec skill check
 ```
@@ -108,6 +110,16 @@ python3 scripts/aec doctor
 # Read-only discovery of a selected project
 python3 scripts/aec scan /path/to/project
 ```
+
+Run a project test under AEC's process cleanup:
+
+~~~sh
+python3 scripts/aec test run --cwd /path/to/project -- npm run test:e2e
+python3 scripts/aec test run --cwd /path/to/project --timeout 120 -- python3 -m unittest discover -s tests -p 'test_*.py' -q
+~~~
+
+The command runs in the foreground and returns only after its AEC-owned process group (POSIX) or Windows Job Object is cleaned up. AEC stores a per-run resource record under its active state root (AEC_STATE_HOME when configured), in runtime/test-runs/; command arguments are not stored. Direct Chrome launches receive a temporary per-run profile, and AEC refuses a direct launch that points at a user profile. This wrapper does not control browser sessions owned by MCP or another client; close those through the provider's session API.
+
 
 Windows launchers are also provided:
 

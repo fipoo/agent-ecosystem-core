@@ -14,6 +14,23 @@ from skill_sources import apply_local_patches, extract_skill_archive, parse_gith
 from build_recommended_skill_bundle import adapt_skill_markdown, copy_upstream_notices
 
 
+class SkillLifecyclePolicyTests(unittest.TestCase):
+    def test_browser_skill_requires_owned_session_teardown(self):
+        skill = (Path(__file__).resolve().parents[1] / 'skills' / 'aec-uiux-browser' / 'SKILL.md')
+        text = skill.read_text().casefold()
+        for required in ('task-owned', 'try/finally', 'close', 'verify', 'pkill', 'unrelated', 'aec test run', 'per-run'):
+            with self.subTest(required=required):
+                self.assertIn(required, text)
+
+    def test_qa_skill_requires_test_process_teardown(self):
+        skill = (Path(__file__).resolve().parents[1] / 'skills' / 'aec-quality-assurance' / 'SKILL.md')
+        text = skill.read_text().casefold()
+        for required in ('resource lifecycle', 'process handle', 'process group', 'try/finally',
+                         'timeout', 'verify', 'pkill', 'sigkill', 'aec test run', 'aec_test_browser_profile'):
+            with self.subTest(required=required):
+                self.assertIn(required, text)
+
+
 class SkillSourceTests(unittest.TestCase):
     def test_builder_retains_skill_notices_and_copies_missing_repository_notices(self):
         with tempfile.TemporaryDirectory() as temp:

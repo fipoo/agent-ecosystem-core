@@ -41,6 +41,8 @@ These ten skills are packaged as AEC built-ins in `manifest.json`, but have no p
 
 ## Third-party handling: upstream traceable
 
+The two final rows below are pinned sources newly added to the optional recommended bundle. They are not part of the 2026-12-11 installed/discovered inventory counts above until installed and inventoried on a machine.
+
 | Source/license group | Skills | License evidence and pin status |
 |---|---|---|
 | [obra/superpowers](https://github.com/obra/superpowers) | `brainstorming`, `diagnosing-superpowers`, `dispatching-parallel-agents`, `executing-plans`, `finishing-a-development-branch`, `receiving-code-review`, `requesting-code-review`, `subagent-driven-development`, `systematic-debugging`, `test-driven-development`, `using-git-worktrees`, `using-superpowers`, `verification-before-completion`, `writing-plans`, `writing-skills` | Repository declares MIT. AEC registry pins these to commit `22f0b463e7a5e579904dd6211a520321035526f7`. |
@@ -50,10 +52,12 @@ These ten skills are packaged as AEC built-ins in `manifest.json`, but have no p
 | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) | `ponytail` | Repository declares MIT. AEC registry pins tag `v5.3.3`. |
 | [HKUDS/CLI-Anything](https://github.com/HKUDS/CLI-Anything) | `cli-hub-meta-skill` | Upstream README identifies this exact skill name; repository license is Apache-2.0. Local discovery path is `~/.agents/skills/cli-hub-meta-skill`; it is not AEC-managed. |
 | [Graphify-Labs/graphify](https://github.com/Graphify-Labs/graphify) | `graphify` | Discovered under `~/.codex/skills/graphify`. The repository contains MIT and Apache-2.0 licensed material; the applicable license for this exact skill copy was not independently resolved in this audit. |
+| [morluto/rea](https://github.com/morluto/rea) | `reverse-engineer-anything` | Upstream skill pinned to commit `a0c65f23dec85c1091c374f54ffb051d892b02a2`; repository declares MIT, and the builder preserves the skill-level license or copies the root notice. The REA MCP server and analysis engines are separate from the skill bundle. |
+| [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | `ui-ux-pro-max` | Upstream skill pinned to commit `a3cceff753ff78e86908584bf1c36e4fbfb4365b`; repository declares MIT, and the builder copies its root license. The bundle also retains provenance data and per-family license metadata for 1,934 Google Fonts (1,894 OFL, 35 Apache-2.0, 5 UFL; 8 excluded) and metadata for the 1,512-icon Phosphor catalog (upstream package 2.1.1). This is source/provenance evidence, not a legal review of every data record or downstream usage. |
 
 ## License boundary
 
-The first-party focus set for AEC-authored skill work is `aec-career-profile` and `aec-context-efficiency`. Manage the other 32 as third-party components: keep source and revision metadata, retain each applicable license/NOTICE with the component, review updates before accepting them, and exclude a component from a release when its license or provenance is unresolved. A third-party component may be bundled only after its terms and required notices are checked; a repository-level MIT license must not replace or erase upstream terms. This audit does not certify the complete AEC repository, all embedded assets, or every copied skill file as publishable. Review non-skill code, docs, images, and dependencies separately.
+The first-party focus set for AEC-authored skill work is `aec-career-profile` and `aec-context-efficiency`. Manage the other 32 entries in the installed/discovered inventory as third-party components. The optional recommended bundle has two additional pinned upstream sources; they are candidates for a future installation and inventory refresh. Keep source and revision metadata, retain each applicable license/NOTICE with the component, review updates before accepting them, and exclude a component from a release when its license or provenance is unresolved. A third-party component may be bundled only after its terms and required notices are checked; a repository-level MIT license must not replace or erase upstream terms. This audit does not certify the complete AEC repository, all embedded assets, or every copied skill file as publishable. Review non-skill code, docs, images, and dependencies separately.
 
 ## Inventory integrity
 

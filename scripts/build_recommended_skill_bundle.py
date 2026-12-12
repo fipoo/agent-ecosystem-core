@@ -58,6 +58,16 @@ REPOSITORIES = (
         "ref": "v5.3.3",
         "skills": [("ponytail", "skills/ponytail")],
     },
+    {
+        "url": "https://github.com/morluto/rea.git",
+        "ref": "a0c65f23dec85c1091c374f54ffb051d892b02a2",
+        "skills": [("reverse-engineer-anything", ".agents/skills/reverse-engineer-anything")],
+    },
+    {
+        "url": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill.git",
+        "ref": "a3cceff753ff78e86908584bf1c36e4fbfb4365b",
+        "skills": [("ui-ux-pro-max", ".claude/skills/ui-ux-pro-max")],
+    },
 )
 
 

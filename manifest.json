@@ -30,6 +30,14 @@
       "status": "installed"
     },
     {
+      "name": "AEC test runner",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/test_runner.py",
+      "purpose": "Run tests in an isolated process scope and clean up AEC-owned child processes",
+      "status": "installed"
+    },
+    {
       "name": "AEC path resolver",
       "type": "script",
       "version": "1.0.0",

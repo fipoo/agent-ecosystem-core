@@ -200,3 +200,35 @@ Environment: Linux, Python 3.14.4. Scope: `rights_handling` classification in th
 ## Recording rule for future cycles
 
 For every AEC change, record AEC development tests and outcomes under the first section. Separately record third-party source/revision checks, notices/licenses, local integrity, behavioral checks, and unresolved items under the second section. Mark each check `PASS`, `FAIL`, `BLOCKED`, or `NOT RUN`; state the exact scope. Do not combine these into one green status when one class is incomplete.
+
+## Verification cycle: 2026-12-12 — recommended third-party source additions
+
+Environment: Linux, Python 3.14.4. Scope: optional bundle source definitions and their recommendation, installation, and provenance documentation. The 34-entry installed/discovered inventory snapshot was not changed.
+
+### AEC development verification
+
+- Static builder-definition check — **PASS**: the source list resolves to 21 unique skill names across seven unique repositories; each newly added skill path and pinned revision is present.
+- Python syntax compilation and `git diff --check` — **PASS**.
+- Bundle build, download, and installation — **NOT RUN**. The GitHub source fetch required by the builder was not attempted in this cycle; the environment's GitHub DNS/network restriction was observed in the previous bundle-build attempt. No client profile was changed.
+
+### Third-party verification
+
+- Added pinned source references for `morluto/rea` (`a0c65f23dec85c1091c374f54ffb051d892b02a2`) and `nextlevelbuilder/ui-ux-pro-max-skill` (`a3cceff753ff78e86908584bf1c36e4fbfb4365b`) to the optional bundle. Source and license metadata were taken from the previously reviewed upstream records documented in the provenance audit; this cycle did not refetch upstream files.
+- UI/UX Pro Max's upstream license and included font/icon metadata are preserved/documented as provenance; this is **not** a legal review of every record or use. REA instructions do not install its MCP server or analysis engines.
+- Fresh upstream equivalence, skill behavior, installation, and license clearance — **NOT RUN** in this cycle. No third-party skill payload was fetched or copied into the source tree.
+
+## Verification cycle: 2026-12-12 — `aec test run` cross-platform coverage
+
+Environment: Linux, Python 3.14.4. Scope: runner cleanup behavior and platform-specific regression coverage.
+
+### AEC development verification
+
+- `python3 -m unittest tests.test_test_runner tests.test_skill_sources -v`, launched through `aec test run` with isolated AEC state — **PASS**, 26 tests. This includes runner cleanup tests (9/9), the Windows Job Object descendant-cleanup path in the shared regression, and the QA/browser lifecycle policy checks.
+- `python3 -m unittest discover -s tests -p 'test_*.py' -q`, launched through `aec test run` with the suite's own state isolation preserved — **PASS**, 113 tests.
+- Cleanup evidence from the outer test runs — **PASS**; both run records reported `cleanup=complete`.
+- Updated descendant checks to avoid Linux-only `/proc` assumptions: POSIX checks use `ps`, and Windows checks use `OpenProcess`/`WaitForSingleObject`. **Native macOS and Windows runs for this uncommitted feature remain NOT RUN.** The existing GitHub Actions matrix covers macOS and Windows, but it has not run against this local source state. Do not claim cross-platform release readiness until those native matrix jobs pass.
+- `git diff --check` and `python3 -m compileall -q scripts tests` — **PASS** after the cross-platform test edit.
+
+### Third-party verification
+
+- No third-party skill payload or upstream source was changed in this verification cycle. Third-party behavior and license checks — **NOT RUN**; see the [provenance audit](skill-provenance-audit.md).

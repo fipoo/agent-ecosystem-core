@@ -14,6 +14,18 @@ Changed behavior, requirements/acceptance IDs, repository test/build tools, supp
 ## Scope
 Test the actual implementation. Do not delete or weaken tests to get a pass, fabricate outcomes, or test unauthorized targets.
 
+## Resource lifecycle
+Every test or run that starts a long-lived resource (an app server, watcher, child process, browser, page, or browser context) must define its owner and teardown before launch.
+
+- Prefer isolated, task-owned processes and browser contexts. Keep the process handle and, where supported, its process group or job object so cleanup targets only resources created by this run.
+- Register cleanup before the test starts. Use the test runner's fixture/teardown or try/finally to close pages, contexts and browsers, stop servers and child processes, and reap them after success, assertion failure, exceptions, timeouts, and catchable interrupts.
+- After teardown, verify that the owned process handles and browser sessions have exited. If cleanup fails, report the remaining owned handle and blocker; do not report the run as clean or start another browser session.
+- Never use broad pkill, killall, or process-name matching to clean up Chrome. Do not terminate a browser or process the current task did not start.
+- Forced termination such as SIGKILL cannot run cleanup handlers. State that limitation instead of claiming cleanup is guaranteed in that case.
+- When the AEC CLI is available, run local tests that may start processes in the foreground with `aec test run --cwd PROJECT -- COMMAND [ARGS...]`. Do not background or detach the command. AEC returns the test result only after cleaning its owned process scope and writing the run record.
+- AEC exposes `AEC_TEST_RUN_ID`, `AEC_TEST_RUN_DIR`, and `AEC_TEST_BROWSER_PROFILE` to the test. Direct Chrome launches are given a fresh profile; never pass the user's normal Chrome profile.
+- Browser sessions opened through an MCP or other client-managed tool are outside the local process scope. Close the exact task-owned context, tab, or session through that provider before finishing; never try to clean it by process name.
+
 ## Procedure
 1. Link requirements and risks to test cases; define observable expected results before running checks.
 2. Choose proportionate unit, integration, contract, E2E, architecture, accessibility, security and performance checks.

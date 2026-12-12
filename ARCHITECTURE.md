@@ -1,12 +1,12 @@
 # AI Engineering Core architecture
 
-**Status:** Reverse-engineered from the installed AEC 1.0.0 source and state observed on 2026-12-10. This describes the current implementation. Client integration examples do not guarantee that every client exposes every capability.
+**Status:** Reverse-engineered from the installed AEC 1.0.0 source and state observed on 2026-12-12. This describes the current implementation. Client integration examples do not guarantee that every client exposes every capability.
 
 ## What AEC is
 
 AEC is a user-level engineering framework with two entry paths: an active coding client loads AEC instructions and skills, while a user can run the `aec` CLI directly. These paths share local AEC files, but the CLI is not the agent runtime and does not add permissions to the client.
 
-AEC runs commands when requested. It has no database, always-on agent, watcher, or desktop-control service. The selected project path is passed to project operations; AEC does not automatically operate on every registered project.
+AEC runs commands when requested. It has no database, always-on agent, watcher, or desktop-control service. The selected project path is passed to project operations; AEC does not automatically operate on every registered project. The opt-in `aec test run` command owns one foreground test process scope and cleans it before returning; it does not take ownership of client-managed MCP sessions.
 
 ## System context and trust boundaries
 
@@ -75,6 +75,7 @@ The dotted client-tool path is optional and controlled by the active client, ope
 | AEC workflows | `skills/` | Reusable workflows. Families include product/discovery, architecture/implementation, governance/quality/release, security/performance, UI/browser, desktop bridge, and image generation. Supporting skill references and templates live beside their `SKILL.md`. |
 | Client guidance | `adapters/` | Codex and Claude setup and activation notes. These document client behavior; they do not add a client runtime or tool. |
 | CLI entry | `~/.local/bin/aec` → `scripts/aec` | Python standard-library command entry. AEC resolves its installation root from the real CLI path; `AEC_HOME` can override it. The existing user-level location remains the default installed path. |
+| Test-run lifecycle | `scripts/test_runner.py` | Runs one foreground test command in an isolated process group or Windows Job Object, records the run, and terminates remaining owned descendants before returning. Direct Chrome launches use a temporary profile. |
 | Skill lifecycle | `scripts/skill_manager.py` | Validates locally sourced skills, stages updates, backs up managed files, tracks hashes, updates the skill registry, and maintains Codex discovery links. |
 | Skill source resolver | `scripts/skill_sources.py` | Resolves local folders or HTTPS GitHub skill-folder links, downloads public repository archives, and safely extracts only the selected skill path plus a repository-root license when the skill folder has none. |
 | Quality engine | `scripts/quality.py` | Validates criterion evidence and fingerprints, calculates dimension scores, and evaluates quality gates. It does not change requirement statuses. |
@@ -332,6 +333,31 @@ sequenceDiagram
 
 The quality score is based on rubric criteria and evidence freshness. A missing, invalid, or stale evidence item can fail a criterion. Mandatory requirements and quality gates separately affect acceptance. `aec report` renders status from the registry and score; report generation does not promote or otherwise change requirement states.
 
+### AEC-owned test and process lifecycle
+
+~~~mermaid
+sequenceDiagram
+    actor Agent as Active AI agent
+    participant CLI as aec test run
+    participant Runner as AEC test runner
+    participant Child as Test process scope
+    participant State as AEC runtime/test-runs
+
+    Agent->>CLI: aec test run --cwd PROJECT -- COMMAND
+    CLI->>Runner: validate command and target
+    Runner->>State: create run ID and ownership record
+    Runner->>Child: launch without a shell in a private process scope
+    Note over Runner,Child: Direct Chrome receives a unique temporary user-data-dir
+    Child-->>Runner: test exit, failure, timeout, or interrupt
+    Runner->>Child: stop remaining processes in this run only
+    Runner->>State: record exit and cleanup result; remove temporary profile
+    Runner-->>Agent: return only after cleanup verification
+~~~
+
+The wrapper is synchronous: the agent receives the test result only after AEC has attempted and verified teardown. POSIX runs use a new process group/session; Windows runs use a kill-on-close Job Object. Session records contain the run ID, working directory, executable name, process scope, exit result, and cleanup state, but not raw command arguments. A direct Chrome command gets a fresh temporary profile; an explicit profile outside that run is refused. The wrapper does not attach to or terminate an existing user Chrome process.
+
+Browser contexts created by a client-managed MCP or browser tool remain owned by that provider. The agent must close only the context, tab, or session created for the current task through the provider's close operation. AEC never searches for Chrome by process name and never uses a global process kill.
+
 ### Optional desktop, browser, MCP, and image tools
 
 ```mermaid
@@ -374,6 +400,7 @@ For image work, the AEC image-generation skill routes through the image tool act
 | `registry/projects.json` | Explicitly registered project paths and selected profile/classification | `aec init` and `aec adopt` |
 | `backups/<timestamp>/` | Copies or symlink targets plus a manifest for supported AEC-managed changes | Backup, skill, quality migration/refresh, and update flows |
 | `reports/` | Generated user, quality, integration, installation, acceptance, and final-status documents | `aec report`, `aec quality`, and specific assessment workflows |
+| `runtime/test-runs/<run-id>/session.json` | Per-run process ownership, test exit result, and cleanup outcome; raw command arguments are omitted | `aec test run` |
 | `images-render/` | Locally generated PNG/GIF/SVG review outputs; ignored by Git | Architecture render scripts |
 | `skills/` | Shared skill sources, including managed additions | AEC skill installation and update workflows |
 

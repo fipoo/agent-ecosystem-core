@@ -413,6 +413,12 @@ def report_files():
  atomic(R/'FINAL_STATUS.md',f'''# Final status\n\n- Overall: {'COMPLETE' if pct==100 and not counts['FAILED'] and not counts['BLOCKED'] and not counts['PENDING'] and score>=90 else 'INCOMPLETE'}\n- Verified completion: {verified}/{total} ({pct:.1f}%)\n- Quality score: {score}/100 (target {score_data.get('target',90)})\n- Applicable requirements: {total}; verified {verified}; implemented/unverified {counts['IMPLEMENTED']}; pending {counts['PENDING']}; failed {counts['FAILED']}; blocked {counts['BLOCKED']}\n- NOT_APPLICABLE: {counts['NOT_APPLICABLE']} (reason required per row)\n- {checkpoint_label}\n- Tests and limitations: see AUTOMATED_TEST_REPORT.md, INTEGRATION_REPORT.md, INDEPENDENT_REVIEW.md.\n- Report generation left requirement statuses unchanged.\n''')
 def main():
  ap=argparse.ArgumentParser(prog='aec',description='AI Engineering Core user-level engineering framework'); ap.add_argument('--verbose',action='store_true'); sp=ap.add_subparsers(dest='cmd')
+ test_parser=sp.add_parser('test',help='run tests with cleanup of AEC-owned processes')
+ test_sp=test_parser.add_subparsers(dest='test_action',required=True)
+ test_run=test_sp.add_parser('run',help='run a foreground test command in an isolated process scope')
+ test_run.add_argument('--cwd',default='.',help='project working directory (default: current directory)')
+ test_run.add_argument('--timeout',type=float,help='stop the test and its child processes after this many seconds')
+ test_run.add_argument('command',nargs=argparse.REMAINDER,help='command and arguments after --')
  for c in ['setup','doctor','status','update','init','adopt','scan','sync','audit','report','projects','backup','rollback','uninstall','resume','version','quality','skill']:
   q=sp.add_parser(c)
   if c=='skill':
@@ -445,6 +451,14 @@ def main():
  sp.add_parser('help')
  a=ap.parse_args(); c=a.cmd
  if c in (None,'help'): ap.print_help(); return 0
+ if c=='test':
+  command=list(a.command)
+  if command and command[0]=='--': command=command[1:]
+  sys.path.insert(0,str(ROOT/'scripts'))
+  from test_runner import run_test, TestRunError
+  try: return run_test(command,a.cwd,STATE_ROOT,a.timeout)
+  except TestRunError as e:
+   print('AEC test run refused: '+str(e),file=sys.stderr); return 2
  if c=='version': print('AEC 1.0.0'); return 0
  if c=='skill':
   sys.path.insert(0,str(ROOT/'scripts'))
