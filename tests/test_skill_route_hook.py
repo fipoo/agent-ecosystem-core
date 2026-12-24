@@ -29,6 +29,10 @@ class SkillRouteHookTests(unittest.TestCase):
         env = os.environ.copy()
         env.update({
             "HOME": str(home),
+            "USERPROFILE": str(home),
+            "LOCALAPPDATA": str(home / "local"),
+            "XDG_DATA_HOME": str(home / "data"),
+            "AEC_GRAPH_HOME": str(home / "external Graphify store"),
             "CODEX_HOME": str(home / ".codex"),
             "CLAUDE_CONFIG_DIR": str(home / ".claude"),
         })
@@ -67,12 +71,16 @@ class SkillRouteHookTests(unittest.TestCase):
         )
         fake_bin = home / "bin"
         fake_bin.mkdir(parents=True, exist_ok=True)
-        fake_graphify = fake_bin / "graphify"
+        fake_graphify = fake_bin / ("graphify.py" if os.name == "nt" else "graphify")
         fake_graphify.write_text(
             f"#!{sys.executable}\nprint('NODE entry [src=README.md loc=L1 community=Fixture]')\n",
             encoding="utf-8",
         )
         fake_graphify.chmod(0o700)
+        if os.name == "nt":
+            fake_graphify.with_suffix(".cmd").write_text(
+                '@echo off\n"' + sys.executable + '" "%~dp0graphify.py" %*\n', encoding="utf-8"
+            )
         env["AEC_GRAPH_HOME"] = str(graph_root)
         env["PATH"] = str(fake_bin) + os.pathsep + env.get("PATH", "")
 

@@ -23,14 +23,15 @@ def codex_raw(session_id, messages, extra=()):
 
 class MemoryStoreTests(unittest.TestCase):
     def test_memory_root_resolves_platform_defaults_and_override(self):
-        home = Path('/users/test')
+        home = Path.cwd() / 'users' / 'test'
         self.assertEqual(memory_root({}, home, 'Darwin'), home / 'Library/Application Support/AEC/chat-memory')
         mac_override = home / 'Library/Application Support/AEC Memory Test'
         self.assertEqual(memory_root({'AEC_MEMORY_HOME': str(mac_override)}, home, 'Darwin'), mac_override)
         self.assertEqual(memory_root({'LOCALAPPDATA': 'C:/Users/test/AppData/Local'}, home, 'Windows'), Path('C:/Users/test/AppData/Local/AEC/chat-memory'))
         self.assertEqual(memory_root({'XDG_DATA_HOME': '/data'}, home, 'Linux'), Path('/data/aec/chat-memory'))
         self.assertEqual(memory_root({}, home, 'Linux'), home / '.local/share/aec/chat-memory')
-        self.assertEqual(memory_root({'AEC_MEMORY_HOME': '/custom'}, home, 'Linux'), Path('/custom'))
+        custom = home / 'custom'
+        self.assertEqual(memory_root({'AEC_MEMORY_HOME': str(custom)}, home, 'Linux'), custom)
         with self.assertRaises(ValueError):
             memory_root({'AEC_MEMORY_HOME': 'relative/path'}, home, 'Linux')
 

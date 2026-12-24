@@ -4,6 +4,7 @@ import hashlib
 import importlib
 import json
 import os
+import platform
 from pathlib import Path
 import shutil
 import stat
@@ -17,6 +18,11 @@ from unittest.mock import patch
 AEC = Path(__file__).resolve().parents[1] / "scripts" / "aec"
 
 
+def _xdg_graph_store(data_home):
+    product = "AI Engineering" if platform.system() in {"Windows", "Darwin"} else "ai-engineering"
+    return (Path(data_home) / product / "graphs").resolve()
+
+
 class GraphifyRootPathTests(unittest.TestCase):
     def setUp(self):
         sys.path.insert(0, str(AEC.parent))
@@ -24,38 +30,38 @@ class GraphifyRootPathTests(unittest.TestCase):
 
     def test_resolves_linux_xdg_and_default_data_roots(self):
         with tempfile.TemporaryDirectory(prefix="aec-graph-root-linux-") as temp:
-            home = Path(temp) / "home"
-            xdg = Path(temp) / "xdg data"
+            home = Path(temp).resolve() / "home"
+            xdg = Path(temp).resolve() / "xdg data"
             self.assertEqual(
                 self.registry.resolve_graph_root({"XDG_DATA_HOME": str(xdg)}, home, "Linux"),
-                xdg / "ai-engineering" / "graphs",
+                (xdg / "ai-engineering" / "graphs").resolve(),
             )
             self.assertEqual(
                 self.registry.resolve_graph_root({}, home, "Linux"),
-                home / ".local" / "share" / "ai-engineering" / "graphs",
+                (home / ".local" / "share" / "ai-engineering" / "graphs").resolve(),
             )
 
     def test_resolves_macos_and_windows_user_data_roots(self):
         with tempfile.TemporaryDirectory(prefix="aec-graph-root-portable-") as temp:
-            home = Path(temp) / "home"
+            home = Path(temp).resolve() / "home"
             mac = self.registry.resolve_graph_root({}, home, "Darwin")
-            self.assertEqual(mac, home / "Library" / "Application Support" / "AI Engineering" / "graphs")
+            self.assertEqual(mac, (home / "Library" / "Application Support" / "AI Engineering" / "graphs").resolve())
 
-            local = Path(temp) / "Local AppData"
+            local = Path(temp).resolve() / "Local AppData"
             windows = self.registry.resolve_graph_root({"LOCALAPPDATA": str(local)}, home, "Windows")
-            self.assertEqual(windows, local / "AI Engineering" / "graphs")
+            self.assertEqual(windows, (local / "AI Engineering" / "graphs").resolve())
             fallback = self.registry.resolve_graph_root({}, home, "Windows")
-            self.assertEqual(fallback, home / "AppData" / "Local" / "AI Engineering" / "graphs")
+            self.assertEqual(fallback, (home / "AppData" / "Local" / "AI Engineering" / "graphs").resolve())
 
     def test_explicit_graph_home_must_be_absolute_and_overrides_platform_default(self):
         with tempfile.TemporaryDirectory(prefix="aec-graph-root-override-") as temp:
-            custom = Path(temp) / "external graph store"
+            custom = Path(temp).resolve() / "external graph store"
             self.assertEqual(
                 self.registry.resolve_graph_root({
                     "AEC_GRAPH_HOME": str(custom),
-                    "XDG_DATA_HOME": str(Path(temp) / "lower-priority-xdg"),
-                }, Path(temp), "Windows"),
-                custom,
+                    "XDG_DATA_HOME": str(Path(temp).resolve() / "lower-priority-xdg"),
+                }, Path(temp).resolve(), "Windows"),
+                custom.resolve(),
             )
         with self.assertRaisesRegex(self.registry.GraphifyRegistryError, "AEC_GRAPH_HOME must be an absolute path"):
             self.registry.resolve_graph_root({"AEC_GRAPH_HOME": "relative/graphs"}, Path.cwd(), "Linux")
@@ -70,11 +76,12 @@ class GraphifyRootPathTests(unittest.TestCase):
 class GraphifyRegistryCliTests(unittest.TestCase):
     def test_register_command_persists_one_explicit_canonical_root(self):
         with tempfile.TemporaryDirectory(prefix="aec-graph-registry-") as temp:
-            workspace = Path(temp)
+            workspace = Path(temp).resolve()
             data_home = workspace / "user data"
             selected_root = workspace / "selected project"
             selected_root.mkdir()
             env = os.environ.copy()
+            env.pop("AEC_GRAPH_HOME", None)
             env.update({
                 "HOME": str(workspace / "home"),
                 "USERPROFILE": str(workspace / "home"),
@@ -99,17 +106,18 @@ class GraphifyRegistryCliTests(unittest.TestCase):
             self.assertEqual(response["root"]["project_id"], expected_key)
             self.assertEqual(response["root"]["root_path"], expected_root)
             self.assertEqual(response["root"]["status"], "MISSING_SHARD")
-            registry_path = data_home / "ai-engineering" / "graphs" / "parent" / "registry.json"
+            registry_path = _xdg_graph_store(data_home) / "parent" / "registry.json"
             registry = json.loads(registry_path.read_text(encoding="utf-8"))
             self.assertEqual([row["project_id"] for row in registry["roots"]], [expected_key])
 
     def test_status_reports_live_project_quota_after_storage_changes(self):
         with tempfile.TemporaryDirectory(prefix="aec-graph-status-quota-") as temp:
-            workspace = Path(temp)
+            workspace = Path(temp).resolve()
             data_home = workspace / "user data"
             selected_root = workspace / "selected project"
             selected_root.mkdir()
             env = os.environ.copy()
+            env.pop("AEC_GRAPH_HOME", None)
             env.update({
                 "HOME": str(workspace / "home"),
                 "USERPROFILE": str(workspace / "home"),
@@ -123,7 +131,7 @@ class GraphifyRegistryCliTests(unittest.TestCase):
             )
             self.assertEqual(register.returncode, 0, register.stderr)
             project_id = json.loads(register.stdout)["root"]["project_id"]
-            project_store = data_home / "ai-engineering" / "graphs" / project_id
+            project_store = _xdg_graph_store(data_home) / project_id
             project_store.mkdir(parents=True, exist_ok=True)
             (project_store / "later-allocation.bin").write_bytes(b"graph storage changed after registration" * 2048)
 
@@ -146,7 +154,7 @@ class GraphifyParentIndexTests(unittest.TestCase):
 
     def test_registration_builds_one_membership_edge_per_explicit_root(self):
         with tempfile.TemporaryDirectory(prefix="aec-parent-graph-") as temp:
-            workspace = Path(temp)
+            workspace = Path(temp).resolve()
             graph_root = workspace / "external graph store"
             first = workspace / "first project"
             second = workspace / "second project"
@@ -178,7 +186,7 @@ class GraphifyParentIndexTests(unittest.TestCase):
 
     def test_parent_graph_status_surfaces_registry_membership_drift(self):
         with tempfile.TemporaryDirectory(prefix="aec-parent-stale-") as temp:
-            workspace = Path(temp); graph_root = workspace / "external"; project = workspace / "project"
+            workspace = Path(temp).resolve(); graph_root = workspace / "external"; project = workspace / "project"
             project.mkdir()
             self.registry_module.register_root(project, graph_root=graph_root)
             graph_path = graph_root / "parent" / "graphify-out" / "graph.json"
@@ -194,7 +202,7 @@ class GraphifyParentIndexTests(unittest.TestCase):
 
     def test_setup_bootstrap_is_dry_run_safe_and_registers_only_selected_root(self):
         with tempfile.TemporaryDirectory(prefix="aec-parent-bootstrap-") as temp:
-            workspace = Path(temp)
+            workspace = Path(temp).resolve()
             graph_root = workspace / "external graphs"
             project = workspace / "aec source"
             arbitrary = workspace / "unselected project"
@@ -216,7 +224,7 @@ class GraphifyParentIndexTests(unittest.TestCase):
 
     def test_sync_registered_graphs_refreshes_only_registry_members_sequentially(self):
         with tempfile.TemporaryDirectory(prefix="aec-parent-sync-roots-") as temp:
-            workspace = Path(temp)
+            workspace = Path(temp).resolve()
             graph_root = workspace / "external graphs"
             roots = [workspace / name for name in ("one", "two", "unregistered")]
             for root in roots:
@@ -241,7 +249,7 @@ class GraphifyParentIndexTests(unittest.TestCase):
 
     def test_sync_reports_missing_and_unrecoverable_stale_shards(self):
         with tempfile.TemporaryDirectory(prefix="aec-parent-sync-stale-") as temp:
-            workspace = Path(temp); graph_root = workspace / "external"; missing = workspace / "missing shard"; stale = workspace / "stale shard"
+            workspace = Path(temp).resolve(); graph_root = workspace / "external"; missing = workspace / "missing shard"; stale = workspace / "stale shard"
             missing.mkdir(); stale.mkdir()
             self.registry_module.register_root(missing, graph_root=graph_root)
             shard = self.graphify_shard(stale, graph_root)
@@ -272,7 +280,7 @@ class GraphifyParentIndexTests(unittest.TestCase):
 
     def test_sync_routes_registered_stale_shard_to_safe_refresh(self):
         with tempfile.TemporaryDirectory(prefix="aec-parent-sync-stale-recovery-") as temp:
-            workspace = Path(temp)
+            workspace = Path(temp).resolve()
             graph_root = workspace / "external"
             project = workspace / "registered project"
             project.mkdir()
@@ -294,7 +302,7 @@ class GraphifyParentIndexTests(unittest.TestCase):
 
     def test_sync_surfaces_cross_shard_links_without_source_freshness_evidence(self):
         with tempfile.TemporaryDirectory(prefix="aec-parent-sync-unverified-link-") as temp:
-            workspace=Path(temp); graph_root=workspace / "external"; first=workspace / "first"; second=workspace / "second"
+            workspace=Path(temp).resolve(); graph_root=workspace / "external"; first=workspace / "first"; second=workspace / "second"
             for root in (first, second):
                 root.mkdir()
                 (root / "src").mkdir()
@@ -319,9 +327,10 @@ class GraphifyParentIndexTests(unittest.TestCase):
 
     def test_graph_sync_cli_reconciles_empty_parent_without_discovering_roots(self):
         with tempfile.TemporaryDirectory(prefix="aec-parent-sync-cli-") as temp:
-            workspace = Path(temp)
+            workspace = Path(temp).resolve()
             graph_root = workspace / "external graph store"
             env = os.environ.copy()
+            env.pop("AEC_GRAPH_HOME", None)
             env.update({"HOME": str(workspace / "home"), "AEC_GRAPH_HOME": str(graph_root), "AEC_HOME": str(AEC.parents[1])})
             result = subprocess.run(
                 [sys.executable, str(AEC), "graph", "sync", "--json"], cwd=workspace,
@@ -348,7 +357,7 @@ class GraphifyParentIndexTests(unittest.TestCase):
 
     def test_registration_rejects_graph_store_inside_project_source(self):
         with tempfile.TemporaryDirectory(prefix="aec-parent-boundary-") as temp:
-            project = Path(temp) / "project"
+            project = Path(temp).resolve() / "project"
             project.mkdir()
             with self.assertRaisesRegex(self.registry_module.GraphifyRegistryError, "outside every registered project source root"):
                 self.registry_module.register_root(project, graph_root=project / "graph data")
@@ -357,7 +366,7 @@ class GraphifyParentIndexTests(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "directory symlink behavior differs on Windows")
     def test_parent_index_status_rejects_symlinked_external_output_directory(self):
         with tempfile.TemporaryDirectory(prefix="aec-parent-index-symlink-") as temp:
-            workspace=Path(temp); graph_root=workspace / "graphs"; outside=workspace / "outside"
+            workspace=Path(temp).resolve(); graph_root=workspace / "graphs"; outside=workspace / "outside"
             outside.mkdir()
             (graph_root / "parent").mkdir(parents=True)
             (graph_root / "parent" / "graphify-out").symlink_to(outside, target_is_directory=True)
@@ -367,7 +376,7 @@ class GraphifyParentIndexTests(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "POSIX directory mode bits are required for this read-only fixture")
     def test_registration_writes_external_parent_for_read_only_source(self):
         with tempfile.TemporaryDirectory(prefix="aec-parent-read-only-") as temp:
-            workspace = Path(temp); project = workspace / "read only project"; graph_root = workspace / "external data"
+            workspace = Path(temp).resolve(); project = workspace / "read only project"; graph_root = workspace / "external data"
             project.mkdir()
             original_mode = stat.S_IMODE(project.stat().st_mode)
             try:
@@ -384,17 +393,18 @@ class GraphifyParentIndexTests(unittest.TestCase):
 
     def test_status_command_surfaces_stale_shards_and_missing_roots(self):
         with tempfile.TemporaryDirectory(prefix="aec-graph-status-") as temp:
-            workspace = Path(temp)
+            workspace = Path(temp).resolve()
             data_home = workspace / "user data"
             selected_root = workspace / "selected project"
             selected_root.mkdir()
             expected_root = str(selected_root.resolve())
             sys.path.insert(0, str(AEC.parent))
             expected_key = importlib.import_module("graphify_registry").project_id_for_root(selected_root)
-            shard = data_home / "ai-engineering" / "graphs" / expected_key / "graphify-out" / "graph.json"
+            shard = _xdg_graph_store(data_home) / expected_key / "graphify-out" / "graph.json"
             shard.parent.mkdir(parents=True)
             shard.write_text(json.dumps({"nodes": [{"id": "n1"}], "links": [], "graph": {}}), encoding="utf-8")
             env = os.environ.copy()
+            env.pop("AEC_GRAPH_HOME", None)
             env.update({
                 "HOME": str(workspace / "home"),
                 "USERPROFILE": str(workspace / "home"),
@@ -443,10 +453,11 @@ class GraphifyParentIndexTests(unittest.TestCase):
 
     def test_storage_command_reports_project_and_filesystem_quotas(self):
         with tempfile.TemporaryDirectory(prefix="aec-graph-storage-cli-") as temp:
-            workspace = Path(temp)
+            workspace = Path(temp).resolve()
             root = workspace / "selected project"
             root.mkdir()
             env = os.environ.copy()
+            env.pop("AEC_GRAPH_HOME", None)
             env.update({
                 "HOME": str(workspace / "home"),
                 "USERPROFILE": str(workspace / "home"),
@@ -466,9 +477,9 @@ class GraphifyParentIndexTests(unittest.TestCase):
 
     def test_query_command_uses_parent_shard_and_returns_machine_readable_status(self):
         with tempfile.TemporaryDirectory(prefix="aec-graph-query-cli-") as temp:
-            workspace = Path(temp)
+            workspace = Path(temp).resolve()
             data_home = workspace / "user data"
-            graph_store = data_home / "ai-engineering" / "graphs"
+            graph_store = _xdg_graph_store(data_home)
             selected_root = workspace / "selected project"
             (selected_root / "src").mkdir(parents=True)
             (selected_root / "src" / "entry.py").write_text("def entry(): return 1\n", encoding="utf-8")
@@ -486,7 +497,7 @@ class GraphifyParentIndexTests(unittest.TestCase):
 
             fake_bin = workspace / "bin"
             fake_bin.mkdir()
-            fake_graphify = fake_bin / "graphify"
+            fake_graphify = fake_bin / ("graphify.py" if os.name == "nt" else "graphify")
             fake_graphify.write_text(
                 f"#!{sys.executable}\n"
                 "import sys\n"
@@ -497,7 +508,12 @@ class GraphifyParentIndexTests(unittest.TestCase):
                 encoding="utf-8",
             )
             fake_graphify.chmod(0o700)
+            if os.name == "nt":
+                fake_graphify.with_suffix(".cmd").write_text(
+                    '@echo off\n"' + sys.executable + '" "%~dp0graphify.py" %*\n', encoding="utf-8"
+                )
             env = os.environ.copy()
+            env.pop("AEC_GRAPH_HOME", None)
             env.update({
                 "HOME": str(workspace / "home"),
                 "USERPROFILE": str(workspace / "home"),
@@ -553,7 +569,7 @@ class GraphifyParentIndexTests(unittest.TestCase):
 class GraphifyRegistryApiTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="aec-graph-registry-api-")
-        self.base = Path(self.temp.name)
+        self.base = Path(self.temp.name).resolve()
         self.graph_store = self.base / "external graphs"
         self.registry_path = self.graph_store / "parent" / "registry.json"
         self.project = self.base / "project one"
@@ -626,7 +642,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         except OSError as exc:
             self.skipTest(f"directory symlinks unavailable: {exc}")
 
-        expected = hashlib.sha256(os.fsencode(str(self.project.resolve()))).hexdigest()
+        expected = hashlib.sha256(os.path.normcase(str(self.project.resolve())).replace("\\", "/").encode("utf-8")).hexdigest()
         self.assertEqual(api.project_id_for_root(self.project), expected)
         self.assertEqual(api.project_id_for_root(alias), expected)
         api.register_root(self.project, registry_path=self.registry_path, graph_root=self.graph_store)
@@ -904,7 +920,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
                 registry_path=self.registry_path, graph_root=self.graph_store,
             )
         secret = self.source_file(self.project, "secrets/token.txt", "not-for-indexing\n")
-        graph_data = json.loads((self.graph_store / api.project_id_for_root(self.project) / "graphify-out" / "graph.json").read_text())
+        graph_data = json.loads((self.graph_store / api.project_id_for_root(self.project) / "graphify-out" / "graph.json").read_text(encoding="utf-8"))
         graph_data["nodes"].append({"id": "secret-node", "label": "token", "source_file": "secrets/token.txt"})
         (self.graph_store / api.project_id_for_root(self.project) / "graphify-out" / "graph.json").write_text(json.dumps(graph_data), encoding="utf-8")
         self.register(self.project)
@@ -1621,7 +1637,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         active_graph = self.graph_store / record["project_id"] / "graphify-out" / "graph.json"
         active_graph.write_text(active_graph.read_text(encoding="utf-8").replace('"label": "public_entry"', '"label": "changed"'), encoding="utf-8")
         stale_sha = api._sha256_file(active_graph)
-        with patch.object(api.subprocess, "run") as run:
+        with patch.object(api.subprocess, "run") as run, patch.object(api.shutil, "which", return_value=None):
             with self.assertRaisesRegex(api.GraphifyRegistryError, "no checksum-verified rollback snapshot matches"):
                 api.refresh_registered_root(
                     self.project, registry_path=self.registry_path, graph_root=self.graph_store,
@@ -2083,7 +2099,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         self.assertEqual(result["status"], "COMPLETE")
         self.assertEqual(result["snapshots_verified"], 1)
         self.assertGreaterEqual(result["files_linked"], 1)
-        self.assertGreaterEqual(result["bytes_reclaimed"], len(payload))
+        self.assertEqual(result["bytes_reclaimed"], before_bytes - api._allocated_bytes(project_store))
         self.assertEqual((first.stat().st_dev, first.stat().st_ino), (second.stat().st_dev, second.stat().st_ino))
         self.assertNotEqual((first.stat().st_dev, first.stat().st_ino), (active.stat().st_dev, active.stat().st_ino))
         self.assertEqual(unique_path.stat().st_nlink, 1)
@@ -2129,6 +2145,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
             json.dumps({"total_files": 2, "total_words": 35}), encoding="utf-8",
         )
         before_graph = active_graph.read_bytes()
+        api.register_root(self.project, registry_path=self.registry_path, graph_root=self.graph_store)
         before_bytes = api._allocated_bytes(project_store)
         fake_run = subprocess.CompletedProcess(["graphify", "update"], 0, "unchanged fixture", "")
 

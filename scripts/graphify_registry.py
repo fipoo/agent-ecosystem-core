@@ -2969,9 +2969,6 @@ def _refresh_registered_root_locked(
     resolution = current.get("resolution_status")
     if resolution not in {"READY", "STALE"}:
         raise GraphifyRegistryError("refresh requires a registered root with an existing Graphify shard")
-    executable = graphify_executable or shutil.which("graphify")
-    if not executable:
-        raise GraphifyRegistryError("Graphify CLI is unavailable")
     graph_path = _shard_graph_path(base, current)
     active_output = graph_path.parent
     project_id = current["project_id"]
@@ -2992,6 +2989,9 @@ def _refresh_registered_root_locked(
                 "preserve this shard and review an explicit rebuild"
             )
         seed_output = recovery_snapshot["graphify_out"]
+    executable = graphify_executable or shutil.which("graphify")
+    if not executable:
+        raise GraphifyRegistryError("Graphify CLI is unavailable")
     seed_output_bytes = _allocated_bytes(seed_output)
     stage_projection = seed_output_bytes + max(seed_output_bytes // 4, 1024 * 1024) + 128 * 1024
     preflight_storage(base, project_id=project_id, projected_bytes=stage_projection)

@@ -399,33 +399,32 @@ def _discover_skill_catalog(skill_roots, max_entries=_MAX_DISCOVERED_SKILLS, exc
     excluded = {Path(path).expanduser().resolve() for path in excluded_skill_paths}
     for root in skill_roots:
         try:
-            candidates = iter(Path(root).expanduser().iterdir())
+            for folder in Path(root).expanduser().iterdir():
+                try:
+                    if not folder.is_dir() or folder.resolve() in excluded:
+                        continue
+                except OSError:
+                    continue
+                if inspected >= max_entries:
+                    truncated = True
+                    break
+                inspected += 1
+                try:
+                    skill_file = folder / "SKILL.md"
+                    if not skill_file.is_file():
+                        continue
+                    name, description, error = _read_skill_metadata(skill_file, folder.name)
+                except OSError:
+                    continue
+                if error:
+                    invalid.append({"name": folder.name, "path": str(skill_file.resolve()), "error": error})
+                    continue
+                key = name.casefold()
+                item = {"name": name, "path": str(skill_file.resolve()), "description": description}
+                variants = discovered.setdefault(key, {})
+                variants[item["path"]] = item
         except (OSError, TypeError):
             continue
-        for folder in candidates:
-            try:
-                if not folder.is_dir() or folder.resolve() in excluded:
-                    continue
-            except OSError:
-                continue
-            if inspected >= max_entries:
-                truncated = True
-                break
-            inspected += 1
-            try:
-                skill_file = folder / "SKILL.md"
-                if not skill_file.is_file():
-                    continue
-                name, description, error = _read_skill_metadata(skill_file, folder.name)
-            except OSError:
-                continue
-            if error:
-                invalid.append({"name": folder.name, "path": str(skill_file.resolve()), "error": error})
-                continue
-            key = name.casefold()
-            item = {"name": name, "path": str(skill_file.resolve()), "description": description}
-            variants = discovered.setdefault(key, {})
-            variants[item["path"]] = item
         if truncated:
             break
     conflicts = []

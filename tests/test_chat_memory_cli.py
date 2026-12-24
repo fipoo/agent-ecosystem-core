@@ -2,6 +2,7 @@ import errno
 import gzip
 import json
 import os
+import platform
 import subprocess
 import sys
 import tempfile
@@ -19,7 +20,7 @@ from chat_memory import MemoryStore, _write_json
 class MemoryCLITests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name).resolve()
         self.memory = self.root / 'memory'
         self.codex = self.root / 'codex'
         self.claude = self.root / 'claude'
@@ -51,7 +52,8 @@ class MemoryCLITests(unittest.TestCase):
         created = self.run_aec('memory', 'backup', str(backup))
         self.assertEqual(created.returncode, 0, created.stderr)
         self.assertTrue(backup.is_file())
-        self.assertEqual(backup.stat().st_mode & 0o077, 0)
+        if os.name != 'nt':
+            self.assertEqual(backup.stat().st_mode & 0o077, 0)
 
         restored_root = self.root / 'restored memory 東京'
         relocated_project = self.root / 'relocated project'
@@ -62,7 +64,8 @@ class MemoryCLITests(unittest.TestCase):
         report = json.loads(restored.stdout)
         self.assertEqual(report['status'], 'RESTORED')
         self.assertEqual(Path(report['memory_root']), restored_root)
-        self.assertEqual((restored_root / 'format.json').stat().st_mode & 0o777, 0o600)
+        if os.name != 'nt':
+            self.assertEqual((restored_root / 'format.json').stat().st_mode & 0o777, 0o600)
         restored_store = MemoryStore(restored_root)
         hits = restored_store.search_relevant('memory restoration graph bounded', str(relocated_project), max_results=5)
         self.assertEqual([hit.text for hit in hits], ['Memory restoration keeps graph retrieval bounded.'])
@@ -207,11 +210,13 @@ class MemoryCLITests(unittest.TestCase):
     def test_setup_starts_one_shot_worker_for_existing_local_histories(self):
         (self.codex / 'sessions').mkdir(parents=True)
         (self.claude / 'projects').mkdir(parents=True)
-        with patch.dict('os.environ', self.env), patch('chat_memory_cli.subprocess.Popen') as popen:
+        with patch.dict('os.environ', self.env), patch('chat_memory_cli.platform.system', return_value=platform.system()), \
+                patch('chat_memory_cli.subprocess.Popen') as popen:
             popen.return_value.pid = 4242
             self.assertTrue(_start_background_import(Path('/isolated/aec')))
         command = popen.call_args.args[0]
-        self.assertEqual(command, [sys.executable, '/isolated/aec/scripts/aec', 'memory', 'import', '--resume', '--worker-loop'])
+        expected_script = str(Path('/isolated/aec') / 'scripts' / 'aec')
+        self.assertEqual(command, [sys.executable, expected_script, 'memory', 'import', '--resume', '--worker-loop'])
         self.assertEqual(popen.call_args.kwargs['stdin'], subprocess.DEVNULL)
         self.assertEqual(popen.call_args.kwargs['stdout'], subprocess.DEVNULL)
         self.assertFalse((self.memory / 'import-worker.pid').exists())
@@ -232,7 +237,9 @@ with import_worker_lock(Path(sys.argv[2])):
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         try:
             self.assertEqual(holder.stdout.readline().strip(), 'locked')
-            with patch.dict('os.environ', self.env), patch('chat_memory_cli.subprocess.Popen') as popen:
+            # Python 3.11 on Windows can invoke "ver" during platform detection.
+            with patch.dict('os.environ', self.env), patch('chat_memory_cli.platform.system', return_value=platform.system()), \
+                    patch('chat_memory_cli.subprocess.Popen') as popen:
                 self.assertFalse(_start_background_import(Path('/isolated/aec')))
             popen.assert_not_called()
         finally:

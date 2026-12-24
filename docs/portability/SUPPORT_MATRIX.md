@@ -1,6 +1,6 @@
 # AEC portability support matrix
 
-**Last reviewed 2026-12-21.** AEC remains a development preview. Support labels below apply to the exact operating system, Python version, client surface, and source revision stated in each row.
+**Last reviewed 2026-12-24.** AEC remains a development preview. Support labels below apply to the exact operating system, Python version, client surface, and source revision stated in each row.
 
 ## Status meanings
 
@@ -14,18 +14,18 @@
 
 | Surface | Evidence | Current status |
 | --- | --- | --- |
-| Pop!_OS 26.04 LTS, x86_64, Python 3.14.4 | Current working tree. Final AEC run `2a4e8952eb9e44178b32c77f44f36870` passed the complete **417-test** suite in 144.581 seconds with `cleanup=complete`. This includes path, lifecycle, process cleanup, Graphify, capability, and the Windows CMD launcher source-contract test. The earlier isolated source-copy setup/uninstall smoke is recorded in run `2c83fc287db44732a535ecc53b1a3d08`. | **PASS**, scoped to these Linux checks |
-| Ubuntu 22.04, Python 3.11 | Hosted CI run `48957205448` at base commit `3cb4ca9` passed. The current uncommitted tree was not run on this runner. | **PARTIAL** |
-| Ubuntu 24.04, Python 3.14 | Hosted CI run `48957205448` at base commit `3cb4ca9` passed. The current uncommitted tree was not run on this runner. | **PARTIAL** |
-| macOS 15, Python 3.11 | Hosted CI run `48957205448` at base commit `3cb4ca9` passed. Native setup smoke and the current uncommitted tree were not run on macOS. | **PARTIAL** |
-| macOS 15 Intel, Python 3.14 | Hosted CI run `48957205448` at base commit `3cb4ca9` passed. Native setup smoke and the current uncommitted tree were not run on macOS. | **PARTIAL** |
-| Windows Server 2022, Python 3.11 | Hosted CI run `48957205448` at base commit `3cb4ca9` passed, including the then-current PowerShell launcher check. The current uncommitted tree, native setup smoke, and Windows skill-link behavior were not run on Windows. The current workflow adds success and failure-exit checks for both PowerShell and CMD launchers; that workflow has not run yet. | **PARTIAL** |
-| Windows Server 2025, Python 3.14 | Hosted CI run `48957205448` at base commit `3cb4ca9` passed, including the then-current PowerShell launcher check. The current uncommitted tree, native setup smoke, and Windows skill-link behavior were not run on Windows. The current workflow adds success and failure-exit checks for both PowerShell and CMD launchers; that workflow has not run yet. | **PARTIAL** |
-| Debian 13 container | Hosted CI run `48957205448` at base commit `3cb4ca9` failed three process-cleanup tests. The current Linux tree includes zombie-aware process-group inspection and the regression passes locally, but this container was not rerun with that change. | **FAIL on cited revision; rerun pending** |
-| Fedora 45 container | Hosted CI run `48957205448` at base commit `3cb4ca9` failed the same three process-cleanup tests. The current Linux tree includes zombie-aware process-group inspection and the regression passes locally, but this container was not rerun with that change. | **FAIL on cited revision; rerun pending** |
-| Arch Linux container | Hosted CI run `48957205448` at base commit `3cb4ca9` failed the same three process-cleanup tests. The current Linux tree includes zombie-aware process-group inspection and the regression passes locally, but this container was not rerun with that change. | **FAIL on cited revision; rerun pending** |
+| Pop!_OS 26.04 LTS, x86_64, Python 3.14.4 | AEC run `535197eda6da4c8282e65997b82f2e8c` passed **438/438** tests in 88.883 seconds with `cleanup=complete` from a clean Git archive with the current local patch applied. This avoids ignored local skill files. It is Linux evidence for the unpublished patch, not hosted matrix evidence. | **PASS**, scoped to this clean-source Linux run |
+| Ubuntu 22.04, Python 3.11 | Hosted CI run [#9](https://github.com/fipoo/agent-ecosystem-core/actions/runs/51509566342), commit `df41aeaf41c8d8ed463cb4eaf93902fc204af3b1`, ran 436 tests and failed with 34 failures and 47 errors. The current patch fixes the observed missing skill-root iteration path locally; this Python 3.11 job has not rerun. | **FAIL on cited revision; current patch not rerun** |
+| Ubuntu 24.04, Python 3.14 | Hosted CI run [#9](https://github.com/fipoo/agent-ecosystem-core/actions/runs/51509566342), same commit, ran 436 tests and failed with two failures and three errors. The clean-source local patch passed 438 tests on Pop!_OS / Python 3.14.4. | **FAIL on cited revision; current patch not rerun** |
+| macOS 15, Python 3.11 | Hosted CI run [#9](https://github.com/fipoo/agent-ecosystem-core/actions/runs/51509566342), same commit, was cancelled before test steps. | **PARTIAL** |
+| macOS 15 Intel, Python 3.14 | Hosted CI run [#9](https://github.com/fipoo/agent-ecosystem-core/actions/runs/51509566342), same commit, ran 436 tests and failed with 22 failures and eight errors. Current path-fixture corrections have only been checked on Linux. | **FAIL on cited revision; current patch not rerun** |
+| Windows Server 2022, Python 3.11 | Hosted CI run [#9](https://github.com/fipoo/agent-ecosystem-core/actions/runs/51509566342), same commit, ran 436 tests and failed with 68 failures and 47 errors. The test step failed, so launcher checks were skipped. Current path-fixture corrections have only been checked on Linux. | **FAIL on cited revision; current patch not rerun** |
+| Windows Server 2025, Python 3.14 | Hosted CI run [#9](https://github.com/fipoo/agent-ecosystem-core/actions/runs/51509566342), same commit, ran 436 tests and failed with 37 failures and nine errors. The test step failed, so launcher checks were skipped. Current path-fixture corrections have only been checked on Linux. | **FAIL on cited revision; current patch not rerun** |
+| Debian 13 container | Hosted CI run [#9](https://github.com/fipoo/agent-ecosystem-core/actions/runs/51509566342), same commit, ran 436 tests and failed with two failures and five errors. The process probe test now uses `/proc` when available instead of requiring `ps`; the container has not rerun with this patch. | **FAIL on cited revision; current patch not rerun** |
+| Fedora 45 container | Hosted CI run [#9](https://github.com/fipoo/agent-ecosystem-core/actions/runs/51509566342), same commit, ran 436 tests and failed with two failures and five errors. The container has not rerun with this patch. | **FAIL on cited revision; current patch not rerun** |
+| Arch Linux container | Hosted CI run [#9](https://github.com/fipoo/agent-ecosystem-core/actions/runs/51509566342), same commit, ran 436 tests and failed with two failures and three errors. The container has not rerun with this patch. | **FAIL on cited revision; current patch not rerun** |
 
-The current Linux regression checks `/proc/<pid>/stat` for live process-group members and ignores `Z` and `X` states. If process state cannot be inspected, the result stays unknown and cleanup does not claim success. The fix is covered by the latest 417-test Linux run. The hosted distro failures remain open until those exact jobs pass on the changed source.
+The test process probe reads `/proc/<pid>/stat` where available and falls back to `ps` on systems without `/proc`; it ignores zombie/dead states. The latest clean-source Linux run passed all 438 tests. Hosted run #9 remains red on its exact pushed revision; the unpublished patch needs a new hosted matrix before its macOS, Windows, and Linux-distribution claims can be promoted.
 
 ## Client surfaces
 
@@ -42,10 +42,10 @@ AEC's source CLI can be set up independently of a live AI client. Client activat
 
 ## Graphify evidence for this review
 
-- The read-only `aec graph status --json` check on 2026-12-21 reported the AEC shard `CURRENT` at SHA-256 `d381533cdf1c1fb8af41c3459a1b39fb9a5a30dc4f67f44058e4c210a669690b`, with 1,872 nodes, 4,487 edges, 75 files, and 140,405 words (coverage observed 2026-12-21T01:56:41Z). README semantic coverage is current, with no pending semantic documents.
-- The parent membership index was `CURRENT` with three registered roots, SHA-256 `6e8b00c673f1a081196fe01b04ddf2d43f5d73279a74822db4fd93a18d970e9e`, and zero semantic cross-shard links. A focused coordinator-first query seeded with the three updated README concepts returned grounded `READY` at depth 1 and budget 1,400 with no truncation.
-- Allocated storage was **281,800,704 B** for the AEC root (2 GiB per-root limit) and **831,139,840 B** across all three roots (8 GiB aggregate limit). The filesystem reserve was intact. A checksum-verified rollback snapshot `20261221T015548Z-d8ae39bc` was retained; no prior snapshot or source data was removed.
-- No Gemini or Google API key was configured during this review. README semantic extraction used the active local agent session; no source content was sent to an external semantic provider.
+- The `aec graph status --json` check on 2026-12-24 reported the AEC shard `READY` and `CURRENT` at SHA-256 `816b621ffce8d5c6262ee883e43c356ade3956c153582a6bdeb62f2dd259161c`, with 1,849 nodes, 4,472 edges, 75 files, and 142,433 words. README semantic coverage is current, with no pending semantic documents.
+- The parent membership index was `CURRENT` with three registered roots and zero semantic cross-shard links. A focused coordinator-first query seeded with the hosted-run, clean-source-test, and CI-gate README concepts returned grounded `READY` at depth 1 and budget 900, with 4 nodes and 3 edges and no truncation.
+- Allocated storage was **330,420,224 B** for the AEC root (2 GiB per-root limit) and **922,603,520 B** across all three roots (8 GiB aggregate limit). The 10 GiB filesystem reserve was intact. Checksum-verified rollback snapshot `20261224T061021Z-874b463f` was retained; deduplication reclaimed 79,884,288 B without deleting logical graph files.
+- README semantic extraction used the active local agent session; no source content was sent to an external semantic provider.
 
 ## Lifecycle coverage and remaining limits
 
@@ -55,13 +55,14 @@ AEC's source CLI can be set up independently of a live AI client. Client activat
 - A real AEC release upgrade was not applied. The current bundle has unresolved distribution-rights records, so `aec update` correctly refuses distribution until those records are resolved. Synthetic fixtures test the successful and rolled-back update paths.
 - Restricted-permission behavior and native macOS/Windows file-system behavior were not exercised in this run.
 - The core AEC CLI is documented as standard-library-only and has no dependency lockfile or requirements manifest. `pip-audit`, `safety`, and `bandit` are unavailable on this host, so no database-backed dependency scan or separate static security scan was performed. Optional renderers use host-provided dependencies.
-- The latest hosted workflow is tied to base commit `3cb4ca9`, not the current dirty working tree. No CI run was triggered against unpublished local edits.
+- Hosted run #9 is tied to pushed commit `df41aeaf41c8d8ed463cb4eaf93902fc204af3b1`; eight jobs failed and one macOS job was cancelled. The current patch is local and has no hosted result yet.
 
 ## Reproducible evidence
 
 - [Task 13.11 verification record](../VERIFICATION_RECORD.md#task-1311-portable-support-matrix-and-linux-lifecycle-verification-2026-12-19)
 - [Focused portability tests](../../tests/test_paths.py), [Windows launcher contract test](../../tests/test_windows_launchers.py), [AEC lifecycle tests](../../tests/test_aec.py), [process cleanup tests](../../tests/test_test_runner.py), and [Graphify registry tests](../../tests/test_graphify_registry.py)
 - [Declared hosted CI matrix](../../.github/workflows/ci.yml)
+- [Hosted run #9 for pushed main](https://github.com/fipoo/agent-ecosystem-core/actions/runs/51509566342)
 - [Historical hosted run 48957205448](https://github.com/fipoo/agent-ecosystem-core/actions/runs/48957205448)
 - [macOS isolated smoke procedure](MACOS_SMOKE_TEST.md)
 - [Task 13 plan and acceptance criteria](../superpowers/plans/2026-12-18-aec-portable-cross-platform-bridge.md)

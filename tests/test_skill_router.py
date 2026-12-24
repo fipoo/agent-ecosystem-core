@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -17,7 +18,7 @@ from skill_router import recommend_skills
 class SkillRouterTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="AEC Mac route ")
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.aec_home = self.root / "aec-home"
         self.skills = self.aec_home / "skills"
         self.skills.mkdir(parents=True)
@@ -563,13 +564,48 @@ class SkillRouterTests(unittest.TestCase):
         project.mkdir()
         self.add_skills("cli-hub-meta-skill", "graphify")
 
+        manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
+        first_party = self.root / "first-party-skills"
+        expected_names = {"cli-hub-meta-skill", "graphify"}
+        for component in manifest["components"]:
+            if (component.get("type") != "skill"
+                    or component.get("distribution_scope") not in {"aec_bundle", "aec_local_only"}):
+                continue
+            source = ROOT / component["path"]
+            if not source.is_file():
+                continue
+            target = first_party / source.parent.name / source.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+            expected_names.add(source.parent.name)
+
         result = recommend_skills(project, "List the available skill catalog.",
-                                  (ROOT / "skills", self.skills))
+                                  (first_party, self.skills))
 
         summary = result["catalog_summary"]
-        self.assertEqual(summary["available_count"], 34)
-        self.assertEqual(summary["explicit_trigger_count"], 34)
+        self.assertEqual(summary["available_count"], len(expected_names))
+        self.assertEqual(summary["explicit_trigger_count"], len(expected_names))
+        self.assertEqual(summary["unmapped_without_description_count"], 0)
         self.assertFalse(summary["truncated"])
+
+    def test_missing_skill_root_is_ignored_when_iteration_fails_lazily(self):
+        project = self.root / "project-without-skill-roots"
+        project.mkdir()
+        self.add_skills("aec-implementation")
+        original_iterdir = Path.iterdir
+
+        def lazy_iterdir(path):
+            if not path.exists():
+                def missing_root():
+                    raise FileNotFoundError(str(path))
+                    yield None
+                return missing_root()
+            return original_iterdir(path)
+
+        with patch.object(Path, "iterdir", lazy_iterdir):
+            result = recommend_skills(project, "Implement a feature.", (self.skills,))
+
+        self.assertEqual([item["name"] for item in result["recommendations"]], ["aec-implementation"])
 
     def test_unmapped_installed_skill_uses_bounded_frontmatter_metadata(self):
         project = self.root / "general-project"
@@ -935,7 +971,7 @@ class SkillRouterTests(unittest.TestCase):
         self.add_skills("design-taste-frontend")
         license_text = "MIT license text recorded for this installed copy.\n"
         license_path = self.skills / "design-taste-frontend" / "LICENSE"
-        license_path.write_text(license_text)
+        license_path.write_bytes(license_text.encode("utf-8"))
 
         manifest_path = self.aec_home / "manifest.json"
         manifest = json.loads(manifest_path.read_text())
@@ -1001,7 +1037,7 @@ class SkillRouterTests(unittest.TestCase):
             "---\nname: graphify\ndescription: Build and query a knowledge graph from project code.\n---\n\n"
             "# Graphify\nUse the project graph to inspect relationships.\n"
         )
-        (skill_dir / "SKILL.md").write_text(skill_text, encoding="utf-8")
+        (skill_dir / "SKILL.md").write_bytes(skill_text.encode("utf-8"))
         revision = "a" * 40
         source = ("https://github.com/Graphify-Labs/graphify/tree/" + revision
                   + "/tools/skillgen/expected/graphify__skill-codex.md")
@@ -1010,9 +1046,9 @@ class SkillRouterTests(unittest.TestCase):
         license_text = "Apache license evidence\n"
         supplemental_license_text = "Supplemental license evidence\n"
         notice_text = "Upstream notice evidence\n"
-        (evidence_dir / "LICENSE").write_text(license_text, encoding="utf-8")
-        (evidence_dir / "LICENSE-MIT").write_text(supplemental_license_text, encoding="utf-8")
-        (evidence_dir / "NOTICE").write_text(notice_text, encoding="utf-8")
+        (evidence_dir / "LICENSE").write_bytes(license_text.encode("utf-8"))
+        (evidence_dir / "LICENSE-MIT").write_bytes(supplemental_license_text.encode("utf-8"))
+        (evidence_dir / "NOTICE").write_bytes(notice_text.encode("utf-8"))
         registry = self.root / "state" / "installation" / "skills.json"
         registry.parent.mkdir(parents=True, exist_ok=True)
         registry.write_text(json.dumps({
@@ -1061,7 +1097,7 @@ class SkillRouterTests(unittest.TestCase):
         self.assertEqual(notice_recommendation["rights_review_status"],
                          "client_external_provenance_unverified")
         self.assertNotIn("license", notice_recommendation)
-        (evidence_dir / "NOTICE").write_text(notice_text, encoding="utf-8")
+        (evidence_dir / "NOTICE").write_bytes(notice_text.encode("utf-8"))
 
         (skill_dir / "SKILL.md").write_text(skill_text + "\nlocal change\n", encoding="utf-8")
         changed = self.run_route(

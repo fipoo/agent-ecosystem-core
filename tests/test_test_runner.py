@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 AEC = ROOT / "scripts" / "aec"
+PROC_ROOT = Path("/proc")
 sys.path.insert(0, str(ROOT / "scripts"))
 from test_runner import TestRunError, _capture_output_stream, _group_exists, _prepare_command, _runtime_directory
 
@@ -44,6 +45,17 @@ def _process_is_running(pid):
             raise OSError("WaitForSingleObject returned unexpected status: " + str(result))
         finally:
             kernel.CloseHandle(handle)
+
+    if PROC_ROOT.is_dir():
+        try:
+            stat_text = (PROC_ROOT / str(pid) / "stat").read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return False
+        try:
+            state = stat_text.rsplit(")", 1)[1].split()[0]
+        except (IndexError, ValueError):
+            return False
+        return state not in {"Z", "X", "x"}
 
     result = subprocess.run(
         ["ps", "-o", "stat=", "-p", str(pid)],
@@ -100,6 +112,21 @@ class AECTestRunTests(unittest.TestCase):
                 self.assertFalse(_group_exists(456))
                 (zombie / "stat").write_text("101 (python worker (child)) S 1 456 1 0 0 0\n")
                 self.assertTrue(_group_exists(456))
+
+    def test_process_probe_uses_proc_without_ps_on_minimal_linux(self):
+        proc_root = self.root / "minimal-proc"
+        live = proc_root / "101"
+        zombie = proc_root / "202"
+        live.mkdir(parents=True)
+        zombie.mkdir()
+        (live / "stat").write_text("101 (python worker) S 1 456 1 0 0 0\n")
+        (zombie / "stat").write_text("202 (python worker (child)) Z 1 999 1 0 0 0\n")
+
+        with patch("test_test_runner.PROC_ROOT", proc_root), \
+             patch("test_test_runner.subprocess.run", side_effect=AssertionError("ps must not be required")):
+            self.assertTrue(_process_is_running(101))
+            self.assertFalse(_process_is_running(202))
+            self.assertFalse(_process_is_running(303))
 
     def test_run_records_ownership_and_preserves_test_exit_code_without_logging_arguments(self):
         marker_arg = "private-test-argument-should-not-be-persisted"

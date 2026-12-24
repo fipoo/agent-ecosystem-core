@@ -47,7 +47,7 @@ class BrowserBridgePortabilityTests(unittest.TestCase):
     def test_mcp_args_contain_one_idle_timeout(self):
         args = bridge._mcp_args(Path("/tmp/AEC profile"), "10m", None)
         self.assertEqual(args.count("--idleTimeout=10m"), 1)
-        self.assertIn("--userDataDir=/tmp/AEC profile", args)
+        self.assertIn(f"--userDataDir={Path('/tmp/AEC profile')}", args)
 
     def test_windows_launcher_and_absolute_command_paths_are_recognized(self):
         profile = Path("C:/Users/example/Local App Data/AI Engineering/browser/chrome-profile")
