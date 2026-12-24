@@ -21,6 +21,51 @@
       "creation_origin": "assistant_generated"
     },
     {
+      "name": "aec-skill-gap",
+      "type": "skill",
+      "version": "1.0.0",
+      "path": "skills/aec-skill-gap/SKILL.md",
+      "purpose": "Evaluate missing task capabilities and propose a scoped skill only after checking existing coverage",
+      "status": "installed",
+      "distribution_scope": "aec_local_only",
+      "rights_review_status": "generated_output_no_license_grant",
+      "files": [
+        "skills/aec-skill-gap/SKILL.md"
+      ],
+      "rights_scope": "generated_output",
+      "creation_origin": "assistant_generated"
+    },
+    {
+      "name": "aec-dev-environment",
+      "type": "skill",
+      "version": "1.0.0",
+      "path": "skills/aec-dev-environment/SKILL.md",
+      "purpose": "Compare developer environments when builds, dependencies, interpreters or IDE and CI behavior diverge.",
+      "status": "installed",
+      "distribution_scope": "aec_local_only",
+      "rights_review_status": "generated_output_no_license_grant",
+      "files": [
+        "skills/aec-dev-environment/SKILL.md"
+      ],
+      "rights_scope": "generated_output",
+      "creation_origin": "assistant_generated"
+    },
+    {
+      "name": "aec-linux-diagnostics",
+      "type": "skill",
+      "version": "1.0.0",
+      "path": "skills/aec-linux-diagnostics/SKILL.md",
+      "purpose": "Diagnose Linux services, boot, desktop, storage and resource pressure on a specific host.",
+      "status": "installed",
+      "distribution_scope": "aec_local_only",
+      "rights_review_status": "generated_output_no_license_grant",
+      "files": [
+        "skills/aec-linux-diagnostics/SKILL.md"
+      ],
+      "rights_scope": "generated_output",
+      "creation_origin": "assistant_generated"
+    },
+    {
       "name": "aec",
       "type": "cli",
       "version": "1.0.0",

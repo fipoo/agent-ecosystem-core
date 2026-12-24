@@ -200,6 +200,76 @@ class SkillRouterTests(unittest.TestCase):
         self.assertEqual(graph_supported["recommendations"][0]["score"], prompt_only["recommendations"][0]["score"] + 1)
         self.assertEqual(graph_supported["recommendations"][0]["graph_support"], ["scripts/skill_route_hook.py"])
 
+    def test_repair_workflow_distinguishes_code_from_host(self):
+        self.add_skills("systematic-debugging", "mattpocock-diagnosing-bugs", "aec-implementation",
+                        "aec-quality-assurance", "aec-linux-diagnostics", "aec-dev-environment")
+        for prompt, expected in (
+            ("Fix the login bug on Linux", ["systematic-debugging", "aec-implementation", "aec-quality-assurance"]),
+            ("Perbaiki bug aplikasi", ["systematic-debugging", "aec-implementation", "aec-quality-assurance"]),
+            ("Fix the difficult bug", ["mattpocock-diagnosing-bugs", "aec-implementation", "aec-quality-assurance"]),
+            ("Fix Linux boot", ["aec-linux-diagnostics"]),
+            ("Optimasi Linux", ["aec-linux-diagnostics"]),
+            ("Fix the build fails only in CI", ["aec-dev-environment", "aec-quality-assurance"]),
+            ("Implement a feature on Linux", ["aec-implementation", "aec-quality-assurance"]),
+        ):
+            with self.subTest(prompt=prompt):
+                result = recommend_skills(self.root, prompt, (self.skills,))
+                self.assertEqual([r["name"] for r in result["recommendations"]], expected)
+
+    def test_developer_and_linux_routes_are_scoped(self):
+        self.add_skills("aec-linux-diagnostics", "aec-dev-environment", "mattpocock-diagnosing-bugs",
+                        "aec-implementation", "aec-quality-assurance")
+        for prompt, expected in (
+            ("Pop!_OS lemot", "aec-linux-diagnostics"),
+            ("Diagnose Linux memory pressure", "aec-linux-diagnostics"),
+            ("Build fails only in CI", "aec-dev-environment"),
+            ("Versi Python beda di terminal dan VS Code", "aec-dev-environment"),
+            ("Repeated failed fixes for a difficult bug", "mattpocock-diagnosing-bugs"),
+            ("Implement a feature on Linux", "aec-implementation"),
+        ):
+            with self.subTest(prompt=prompt):
+                result = recommend_skills(self.root, prompt, (self.skills,))
+                self.assertEqual(result["recommendations"][0]["name"], expected)
+        result = recommend_skills(self.root, "Linux service failed and test the fix", (self.skills,))
+        self.assertEqual([r["name"] for r in result["recommendations"]],
+                         ["aec-linux-diagnostics", "aec-quality-assurance"])
+
+    def test_skill_review_ignores_generic_frontend_terms(self):
+        self.add_skills("aec-quality-assurance", "design-taste-frontend")
+        self.set_skill_description("design-taste-frontend", "Improve every existing frontend layout.")
+        result = recommend_skills(self.root, "Analyze the existing skill in every section.", (self.skills,))
+        self.assertEqual([r["name"] for r in result["recommendations"]], ["aec-quality-assurance"])
+
+    def test_prompt_anchor_joins_graph_source_to_installed_skill(self):
+        project = self.root / "billing"
+        project.mkdir()
+        (project / "ledger.py").write_text("pass")
+        self.add_skills("invoice-audit")
+        self.set_skill_description("invoice-audit", "Review invoice reconciliation discrepancies.")
+        evidence = [{"source_file": "ledger.py", "label": "Invoice reconciliation"}]
+        for prompt in ("Review ledger", "Periksa ledger"):
+            result = recommend_skills(project, prompt, (self.skills,), graph_evidence=evidence)
+            self.assertEqual(result["recommendations"][0]["name"], "invoice-audit")
+            self.assertEqual(result["recommendations"][0]["graph_support"], ["ledger.py"])
+        for prompt in ("Review payroll", "Do not review ledger"):
+            result = recommend_skills(project, prompt, (self.skills,), graph_evidence=evidence)
+            self.assertFalse(result["recommendations"])
+
+    def test_missing_capability_is_advice_only(self):
+        project = self.root / "project"
+        project.mkdir()
+        self.add_skills("aec-implementation")
+        result = recommend_skills(project, "Implement a feature and test it", (self.skills,))
+        self.assertEqual(result["recommendations"][0]["name"], "aec-implementation")
+        self.assertIn("aec-quality-assurance", result["missing_capabilities"])
+        self.assertFalse((self.skills / "aec-quality-assurance").exists())
+        self.add_skills("aec-skill-gap")
+        reviewed = recommend_skills(project, "Implement a feature and test it", (self.skills,))
+        self.assertEqual(reviewed["gap_review_skill"], "aec-skill-gap")
+        disabled = recommend_skills(project, "Implement a feature and test it", (self.skills,),
+                                    disabled_skill_names=["aec-skill-gap"])
+        self.assertNotIn("gap_review_skill", disabled)
+
     def test_graph_evidence_cannot_create_a_skill_match_on_its_own(self):
         project = self.root / "graph-no-route"
         project.mkdir()
@@ -424,8 +494,8 @@ class SkillRouterTests(unittest.TestCase):
             ("casual-id", "Cek perubahan ini ya, jangan sampai ada yang rusak.",
              ["aec-quality-assurance"]),
             ("neighbor-implementation", "Implement a new feature in the code.",
-             ["aec-implementation"]),
-            ("build-intent", "Build a tool for internal use.", ["aec-implementation"]),
+             ["aec-implementation", "aec-quality-assurance"]),
+            ("build-intent", "Build a tool for internal use.", ["aec-implementation", "aec-quality-assurance"]),
             ("neighbor-release", "Prepare this build for release and deployment.",
              ["aec-release-readiness"]),
             ("unrelated-en", "I want to play Mobile Legends!", []),
@@ -879,7 +949,7 @@ class SkillRouterTests(unittest.TestCase):
         self.assertEqual(result["recommendations"][0]["name"], "meal-planning")
         self.assertEqual(Path(result["recommendations"][0]["path"]), skill_file.resolve())
 
-    def test_only_one_skill_is_selected_unless_prompt_has_two_intents(self):
+    def test_implementation_includes_qa_once_even_when_explicit(self):
         project = self.root / "general-project"
         project.mkdir()
         self.add_skills("aec-implementation", "aec-quality-assurance", "aec-uiux-browser", "design-taste-frontend",
@@ -888,8 +958,8 @@ class SkillRouterTests(unittest.TestCase):
         one_intent = recommend_skills(project, "Implement a feature.", (self.skills,))
         two_intents = recommend_skills(project, "Implement a feature and verify its tests.", (self.skills,))
 
-        self.assertEqual([item["name"] for item in one_intent["recommendations"]], ["aec-implementation"])
-        self.assertEqual([item["role"] for item in one_intent["recommendations"]], ["primary"])
+        self.assertEqual([item["name"] for item in one_intent["recommendations"]], ["aec-implementation", "aec-quality-assurance"])
+        self.assertEqual([item["role"] for item in one_intent["recommendations"]], ["primary", "supporting"])
         self.assertEqual([item["name"] for item in two_intents["recommendations"]],
                          ["aec-implementation", "aec-quality-assurance"])
         self.assertEqual([item["role"] for item in two_intents["recommendations"]], ["primary", "supporting"])
@@ -897,7 +967,7 @@ class SkillRouterTests(unittest.TestCase):
 
         concise_change = recommend_skills(project, "Implement this change and keep it minimal.", (self.skills,))
         self.assertEqual([item["name"] for item in concise_change["recommendations"]],
-                         ["aec-implementation", "ponytail"])
+                         ["aec-implementation", "ponytail", "aec-quality-assurance"])
 
     def test_cli_exposes_project_and_request_recommendation(self):
         project = self.root / "web-app"
@@ -1108,6 +1178,14 @@ class SkillRouterTests(unittest.TestCase):
         changed_recommendation = changed["recommendations"][0]
         self.assertEqual(changed_recommendation["rights_review_status"], "client_external_provenance_unverified")
         self.assertNotIn("license", changed_recommendation)
+
+    def test_repair_request_includes_implementation_before_verification(self):
+        self.add_skills("systematic-debugging", "aec-implementation", "aec-quality-assurance",
+                        "aec-release-readiness")
+        result = recommend_skills(self.root, "Perbaiki bug lalu uji dan publish", (self.skills,))
+        self.assertEqual([item["name"] for item in result["recommendations"]],
+                         ["systematic-debugging", "aec-implementation", "aec-quality-assurance",
+                          "aec-release-readiness"])
 
     def test_debug_implement_verify_recommendations_follow_workflow_order(self):
         project = self.root / "debug-fix-project"

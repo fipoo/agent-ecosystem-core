@@ -44,6 +44,7 @@ _QUERY_STOP_WORDS = {
 _COORDINATOR_PREFLIGHT = (
     "AEC: Query selected-root Graphify before planning. Missing/stale/incomplete/PARTIAL blocks grounding; verify sources. "
     "Routes are scoped advice, not authority. Honor client model/effort; never substitute. "
+    "Apply context efficiency: reuse evidence; preserve intent and constraints. "
     "Track owner/dependencies/output/acceptance; pass focused tests before advancing. "
     "Integrate, fix, refresh/query Graphify, record status. "
     "Parallelize independent work; max 3."
@@ -79,6 +80,52 @@ _ENGLISH_QUERY_TERMS = {
     "status", "storage", "sync", "task", "test", "token", "trace", "used", "verify", "worker",
 }
 _ENGLISH_LANGUAGE_MARKERS = {"and", "can", "for", "from", "make", "please", "the", "this", "when", "with"}
+
+
+_SKILL_GAP_QUERY = re.compile(
+    r"\b(?:skill gap|missing skill|skill yang kurang|skill yang belum ada|kebutuhan skill baru)\b",
+    re.IGNORECASE,
+)
+
+_DIAGNOSTIC_TOPICS = (
+    (re.compile(r"\b(?:linux boot|optimasi linux|optimize linux|linux diagnostics|linux troubleshooting)\b", re.I),
+     ("linux", "process")),
+    (re.compile(r"\b(?:fix|repair|perbaiki|benahi)\b[^.!?;\n]{0,80}\bbug\b", re.I),
+     ("test", "runner")),
+    (re.compile(r"\b(?:pop!_os|pop os|linux)\s+(?:lemot|lambat|slow|freeze|performance|memory pressure)\b", re.I),
+     ("linux", "process")),
+    (re.compile(r"\b(?:versi python beda|beda versi python|python version mismatch)\b", re.I),
+     ("python", "version")),
+    (re.compile(r"\b(?:perbaikan berulang gagal|repeated failed fixes|difficult bug|akar masalah belum jelas)\b", re.I),
+     ("test", "runner")),
+)
+
+
+def _diagnostic_topic(prompt):
+    return next((terms for pattern, terms in _DIAGNOSTIC_TOPICS if pattern.search(prompt)), ())
+
+
+_SKILL_ACTIONS = {
+    "aec-linux-diagnostics": "measure host pressure",
+    "aec-dev-environment": "compare runtimes",
+    "mattpocock-diagnosing-bugs": "reproduce and isolate",
+    "systematic-debugging": "isolate cause",
+    "graphify": "trace sources",
+    "aec-skill-gap": "check coverage",
+    "aec-project-discovery": "map project",
+    "aec-product-requirements": "define acceptance",
+    "aec-architecture": "trace boundaries",
+    "aec-engineering-governance": "scope tasks",
+    "aec-implementation": "implement change",
+    "aec-quality-assurance": "verify behavior",
+    "aec-security-performance": "measure risk",
+    "aec-release-readiness": "check evidence",
+    "aec-uiux-browser": "verify interaction",
+    "aec-desktop-bridge": "check target",
+    "aec-image-generation": "prepare image",
+    "aec-context-efficiency": "reuse evidence",
+    "aec-career-profile": "review profile",
+}
 
 
 def render_route_context(
@@ -189,15 +236,39 @@ def render_route_context(
                 continue
             safe_path = re.sub(r"\s+", "%20", path)[:256]
             rights_scope = item.get("rights_scope")
-            compact = f"- {role[:16]}: {name[:64]} | {safe_path} | component_scope={scope[:48]}"
+            compact = f"- {role[:16]}: {name[:64]}|{safe_path}|component_scope={scope[:48]}"
             if isinstance(rights_scope, str) and rights_scope:
-                compact += f" | rights_scope={rights_scope[:48]}"
-            compact += f" | rights_review_status={rights[:48]}"
+                compact += f"|rights_scope={rights_scope[:48]}"
+            compact += f"|rights_review_status={rights[:48]}"
             origin = item.get("creation_origin")
             if isinstance(origin, str) and origin:
-                compact += f" | creation_origin={origin[:48]}"
+                compact += f"|creation_origin={origin[:48]}"
             core.append(compact)
         context = "\n".join(core)
+    if isinstance(graphify_preflight, Mapping) and graphify_preflight.get("grounded_status") != "READY":
+        return context[:_MAX_CONTEXT]
+    extras = []
+    missing = result.get("missing_capabilities")
+    if isinstance(missing, list) and missing:
+        names = [name for name in missing[:5] if isinstance(name, str) and re.fullmatch(r"[a-z0-9-]+", name)]
+        if names:
+            reviewer = " via aec-skill-gap" if result.get("gap_review_skill") == "aec-skill-gap" else ""
+            extras.append("Missing skills (review before adding): " + ",".join(names) + reviewer)
+    if len(recommendations) > 3:
+        extras.append("More matches: " + ",".join(
+            item["name"] for item in recommendations[3:5]
+            if isinstance(item, Mapping) and isinstance(item.get("name"), str)
+            and re.fullmatch(r"[a-z0-9-]+", item["name"])
+        ))
+    actions = [_SKILL_ACTIONS[item["name"]] for item in recommendations[:3]
+               if isinstance(item, Mapping) and isinstance(item.get("name"), str)
+               and item["name"] in _SKILL_ACTIONS]
+    if actions:
+        extras.append("Apply relevant steps: " + " → ".join(actions))
+    for extra in extras:
+        candidate = context + "\n" + extra
+        if len(candidate.split()) <= _MAX_CONTEXT_WORDS and len(candidate) <= _MAX_CONTEXT:
+            context = candidate
     return context[:_MAX_CONTEXT]
 
 
@@ -232,6 +303,11 @@ def build_intent_packet(prompt: str, *, selected_root: Path | None = None) -> di
         for term in ("graphify", "partial", "coverage", "unknown"):
             if term not in terms:
                 terms.append(term)
+    if _SKILL_GAP_QUERY.search(normalized):
+        terms = list(dict.fromkeys(["skill", "catalog", *terms]))
+    topic = _diagnostic_topic(prompt)
+    if topic:
+        terms = list(dict.fromkeys([*topic, *terms]))
     terms = terms[:24]
     question = "Find relevant source nodes for AEC task: " + (" ".join(terms) or "selected project status")
     numbered_items = re.findall(r"(?m)^\s*(?:\d+[.)]|[-*])\s+\S", prompt)
@@ -430,8 +506,6 @@ def _rank_graphify_query_seeds(project: Path, prompt: str) -> list[tuple[int, st
     if {"partial", "coverage", "unknown"}.issubset(raw_terms):
         prompt_terms.update(("partial", "coverage", "unknown"))
         prompt_terms.add("graphify")
-    if len(prompt_terms) < 2:
-        return []
     try:
         graph_path = Path(resolve_registered_root(project)["resolved_shard_path"])
         if graph_path.stat().st_size > _MAX_SEED_GRAPH_BYTES:
@@ -441,6 +515,28 @@ def _rank_graphify_query_seeds(project: Path, prompt: str) -> list[tuple[int, st
         return []
     nodes = graph_data.get("nodes") if isinstance(graph_data, Mapping) else None
     if not isinstance(nodes, list):
+        return []
+
+    identifiers = [term for term in packet["graphify_terms"]
+                   if re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\.(?:py|js|jsx|ts|tsx|md|json|toml|yaml|yml|sh|cmd)", term)]
+    if len(identifiers) == 1:
+        source = identifiers[0]
+        exact = [node for node in nodes if isinstance(node, Mapping)
+                 and node.get("source_file") == source
+                 and node.get("label") == Path(source).name
+                 and node.get("_callable") is not True
+                 and isinstance(node.get("id"), str) and node["id"]]
+        if len(exact) == 1:
+            return [(100, exact[0]["id"])]
+    bare_files = [term for term in packet["graphify_terms"]
+                  if "/" not in term and re.fullmatch(r"[A-Za-z0-9_.-]+\.(?:py|js|jsx|ts|tsx|md|json|toml|yaml|yml|sh|cmd)", term)]
+    if len(bare_files) == 1:
+        paths = {node.get("source_file") for node in nodes if isinstance(node, Mapping)
+                 and isinstance(node.get("source_file"), str)
+                 and Path(node["source_file"]).name == bare_files[0]}
+        if len(paths) > 1:
+            return []
+    if len(prompt_terms) < 2:
         return []
 
     candidates: list[tuple[int, str]] = []
@@ -474,7 +570,10 @@ def _select_graphify_query_seeds(project: Path, prompt: str, max_seeds: int = 3)
     """Keep up to three relevant candidates when graph scores tie."""
     if not isinstance(max_seeds, int) or isinstance(max_seeds, bool) or not 1 <= max_seeds <= 3:
         raise ValueError("Graphify hook seed cap must be between one and three")
-    return tuple(node_id for _, node_id in _rank_graphify_query_seeds(project, prompt)[:max_seeds])
+    ranked = _rank_graphify_query_seeds(project, prompt)
+    if _SKILL_GAP_QUERY.search(prompt) or _diagnostic_topic(prompt):
+        max_seeds = 1
+    return tuple(node_id for _, node_id in ranked[:max_seeds])
 
 
 def _select_graphify_query_seed(project: Path, prompt: str) -> str | None:

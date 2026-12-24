@@ -35,6 +35,20 @@ _CODE_STACKS = {"python", "javascript", "rust", "go", "java", "php", "ruby", "do
 # Higher base scores mean stronger task-intent matches; these are ranking points,
 # not calibrated probabilities. Keep mappings small and explain every match.
 _RULES = (
+    ("aec-linux-diagnostics", 12, ("pop os lemot", "pop os slow", "pop os lambat", "pop os freeze", "linux slow", "linux lemot",
+        "linux troubleshooting", "linux diagnostics", "linux memory pressure", "linux performance",
+        "linux service failed", "systemd service", "journalctl", "linux boot", "linux hang",
+        "linux disk full", "disk linux penuh", "linux lambat", "linux freeze", "cosmic freeze",
+        "linux gagal boot", "service linux gagal", "optimasi linux", "optimize linux",
+        "linux resource pressure", "linux oom", "linux swap", "linux driver issue")),
+    ("aec-dev-environment", 12, ("build fails only in ci", "works locally but fails in ci",
+        "build fails in ci", "ci only failure", "developer environment", "dev environment",
+        "toolchain mismatch", "dependency conflict", "interpreter mismatch", "wrong interpreter",
+        "python version mismatch", "versi python beda", "beda versi python", "build gagal di ci",
+        "terminal dan vs code", "beda environment", "dependency bentrok", "konflik dependensi",
+        "ide and terminal differ", "missing dependency", "command not found")),
+    ("aec-skill-gap", 9, ("skill gap", "missing capability", "missing skill", "what skill is missing",
+                          "skill yang kurang", "skill yang belum ada", "kebutuhan skill baru")),
     ("aec-career-profile", 9, ("review my resume", "review a resume", "resume review", "resume feedback",
                                "resume score", "resume critique", "improve my resume", "make my resume stronger",
                                "strengthen my resume", "update my resume", "edit my resume", "rewrite my resume",
@@ -145,7 +159,8 @@ _RULES = (
                                    "zero failures", "zero errors", "0 failures", "0 errors", "tes", "uji",
                                    "pastikan lulus", "sudah lulus", "jalankan test", "review this code",
                                    "review code", "review kode", "akurasi", "akurat", "accuracy", "accurate",
-                                   "right skill", "correct skill", "relevant skill", "picks the right skills",
+                                   "analyze the existing skill", "review existing skills", "audit skills",
+                                   "evaluasi skill", "audit skill", "right skill", "correct skill", "relevant skill", "picks the right skills",
                                    "selects the right skills", "make sure the skill", "skill selection is correct",
                                    "didn't break anything", "did not break anything", "didnt break anything",
                                    "cek perubahan ini", "jangan sampai ada yang rusak", "jangan ada yang rusak",
@@ -232,7 +247,8 @@ _RULES = (
                                 "refactor", "add feature", "new feature", "code change",
                                 "edit the code", "modify the code", "implementasikan", "buat fitur",
                                 "tambah fitur", "tambahkan fitur", "ubah kode", "perbaiki kode",
-                                "implementasi fitur", "buat fungsi", "ubah code",
+                                "implementasi fitur", "buat fungsi", "ubah code", "fix the bug", "fix a bug",
+                                "fix bug", "perbaiki bug",
                                 "optimize the skill", "optimise the skill", "optimize skill routing",
                                 "optimize the skill-routing algorithm", "optimize algorith",
                                 "update the skill router", "update skill router", "improve the skill router",
@@ -248,6 +264,8 @@ _UNAVAILABLE_SKILL_NAME_ALIASES = {
 # failing test can match both debugging and QA; the QA recommendation still
 # belongs after an explicitly requested implementation/fix.
 _WORKFLOW_PHASE = {
+    "aec-linux-diagnostics": 1,
+    "aec-dev-environment": 1,
     "systematic-debugging": 1,
     "mattpocock-diagnosing-bugs": 1,
     "test-driven-development": 1,
@@ -315,6 +333,8 @@ def _normalize_text(text):
 
 def _intent_segments(text):
     """Split explicit request boundaries; support skills require a distinct intent."""
+    # The exclamation mark is part of the distribution name, not a sentence boundary.
+    text = re.sub(r"\bpop!_os\b", "pop os", text)
     pieces = re.split(r"[.!?;,\n]+|\b(?:and then|then|and|also|plus|or|with|dan|atau|serta|dengan|lalu|kemudian|selanjutnya)\b", text)
     return [piece.strip() for piece in pieces if piece.strip()]
 
@@ -324,7 +344,7 @@ _METADATA_STOP_WORDS = {
     "do", "does", "for", "from", "in", "into", "is", "it", "its", "of", "on", "or", "our", "own",
     "skill", "that", "the", "their", "them", "this", "through", "to", "use", "used", "using", "when",
     "with", "work", "your", "you", "agent", "ai", "user", "task", "project", "request", "help",
-    "aec", "skills", "one",
+    "aec", "skills", "one", "every", "existing", "each", "all", "case", "section", "sections",
     "yang", "dan", "atau", "untuk", "dari", "dengan", "pada", "dalam", "ini", "itu", "bisa", "dapat",
     "saat", "ketika", "sebuah", "semua", "saya", "gua", "aku", "tolong", "bantu", "agar", "supaya",
     "oleh", "secara", "ke", "di", "nya", "adalah", "buat", "pakai", "gunakan", "membantu", "termasuk",
@@ -648,6 +668,73 @@ def _graph_support_sources(skill, description, triggers, graph_evidence):
     return supported[:3]
 
 
+_NEGATED_INTENT = re.compile(r"\b(not|no|never|don['’]t|without|jangan|tidak|tanpa|bukan)\b")
+
+
+def _index_intents(segments, rules, catalog, evidence):
+    """Build ephemeral postings. Only a prompt naming a source can borrow its topic."""
+    triggers = {}
+    for name, (_, _, phrases) in rules.items():
+        for phrase in phrases:
+            key = re.search(r"\w+", _normalize_text(phrase))
+            if key:
+                triggers.setdefault(key.group(), []).append((name, phrase))
+    hits = {}
+    for index, segment in enumerate(segments):
+        for word in dict.fromkeys(re.findall(r"\w+", segment)):
+            for name, phrase in triggers.get(word, ()):
+                if _contains(segment, phrase):
+                    hits.setdefault(name, []).append((index, phrase))
+
+    postings = {}
+    for entry in catalog:
+        terms = _metadata_terms(entry["name"] + " " + entry["description"])
+        for term in terms:
+            postings.setdefault(term, set()).add(entry["name"].casefold())
+    bridges = {}
+    for index, segment in enumerate(segments):
+        if not re.search(r"\b(review|inspect|audit|check|periksa|cek|tinjau)\b", segment):
+            continue
+        if _NEGATED_INTENT.search(segment):
+            continue
+        for item in evidence:
+            stem = _normalize_text(Path(item["source_file"]).stem)
+            if stem in {"readme", "index", "main", "init", "app", "test", "config"} or not _contains(segment, stem):
+                continue
+            counts = {}
+            for term in _metadata_terms(item["label"]) - _metadata_terms(segment):
+                for name in postings.get(term, ()):
+                    counts[name] = counts.get(name, 0) + 1
+            matches = [name for name, count in counts.items() if count >= 2]
+            if len(matches) == 1:
+                bridges.setdefault(matches[0], []).append((index, item["source_file"]))
+    return hits, bridges
+
+
+def _complete_developer_workflow(segments, hits, explicit, excluded):
+    """Infer required steps only for a requested change, never from the platform alone."""
+    for index, segment in enumerate(segments):
+        if index in explicit or _NEGATED_INTENT.search(segment):
+            continue
+        active = {name for name, matches in hits.items() if any(i == index for i, _ in matches)}
+        if "aec-linux-diagnostics" in active:
+            continue
+        repair = re.search(r"\b(?:fix|repair|perbaiki|benahi)\b", segment)
+        if "aec-dev-environment" in active:
+            steps = ["aec-quality-assurance"] if repair else []
+        elif repair and (active & {"systematic-debugging", "mattpocock-diagnosing-bugs", "aec-implementation"}
+                         or re.search(r"\b(?:code|kode|app|aplikasi|api|project|proyek|function|fungsi)\b", segment)):
+            diagnosis = "mattpocock-diagnosing-bugs" if "mattpocock-diagnosing-bugs" in active else "systematic-debugging"
+            steps = [diagnosis, "aec-implementation", "aec-quality-assurance"]
+        elif "aec-implementation" in active:
+            steps = ["aec-quality-assurance"]
+        else:
+            continue
+        for name in steps:
+            if name not in hits and name not in excluded:
+                hits.setdefault(name, []).append((index, "workflow step: " + name))
+
+
 def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=False,
                      excluded_skill_paths=(), disabled_skill_names=(), graph_evidence=()):
     """Route prompt intents against installed skill aliases and bounded metadata."""
@@ -671,6 +758,7 @@ def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=F
     disabled_names = {name.casefold() for name in disabled_skill_names}
     rules = {name.casefold(): (order, base, triggers)
              for order, (name, base, triggers) in enumerate(_RULES)}
+    trigger_hits, bridges = _index_intents(segments, rules, catalog, graph_evidence)
     catalog_names = {entry["name"].casefold() for entry in catalog}
     explicit_trigger_count = sum(name in rules for name in catalog_names)
     metadata_fallback_count = sum(name not in rules and bool(entry["description"])
@@ -709,6 +797,8 @@ def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=F
                 explicit_skill_segments.setdefault(index, set()).add(skill_name)
             if _negated_skill_request(segment, skill_name):
                 negated_skill_segments.setdefault(index, set()).add(skill_name)
+    excluded = disabled_names | {name for names in negated_skill_segments.values() for name in names}
+    _complete_developer_workflow(segments, trigger_hits, explicit_skill_segments, excluded)
     ranked = []
 
     for entry in catalog:
@@ -722,8 +812,7 @@ def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=F
         base = 0
         if rule:
             order, base, triggers = rule
-            segment_matches = [(index, trigger) for index, segment in enumerate(segments)
-                               for trigger in triggers if _contains(segment, trigger)]
+            segment_matches = trigger_hits.get(skill.casefold(), [])
             matches = list(dict.fromkeys(trigger for _, trigger in segment_matches))
         if not segment_matches and entry["description"]:
             source = "skill_description"
@@ -734,6 +823,11 @@ def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=F
                 base = max(score for _, score, _ in metadata_hits)
                 segment_matches = [(index, "metadata") for index, _, _ in metadata_hits]
                 matches = list(dict.fromkeys(cue for _, _, cues in metadata_hits for cue in cues))
+        if not segment_matches and skill.casefold() in bridges:
+            source = "prompt_graph_index"
+            base = 5
+            segment_matches = bridges[skill.casefold()]
+            matches = list(dict.fromkeys(path for _, path in segment_matches))
         segment_matches = [
             item for item in segment_matches
             if (item[0] not in explicit_skill_segments or skill.casefold() in explicit_skill_segments[item[0]])
@@ -749,6 +843,9 @@ def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=F
         if not segment_matches:
             continue
         order = rule[0] if rule else len(_RULES)
+        if all(phrase.startswith("workflow step: ") for phrase in matches):
+            source = "workflow_dependency"
+            base = 6
         score = base + min(len(matches) - 1, 2)
         if web_project and web_task and skill in {"aec-uiux-browser", "design-taste-frontend"}:
             score += 2
@@ -757,6 +854,8 @@ def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=F
             score += 1
         graph_sources = _graph_support_sources(skill, entry["description"],
                                                rule[2] if rule else (), graph_evidence)
+        if source == "prompt_graph_index":
+            graph_sources = [path for _, path in segment_matches][:3]
         if graph_sources and source != "explicit_skill_name":
             score += 1
         ranked.append((score, min(index for index, _ in segment_matches), order, skill, entry["path"],
@@ -775,7 +874,10 @@ def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=F
             has_unique_cue = any(not any(phrase in chosen or chosen in phrase
                                          for chosen in selected_phrases)
                                  for phrase in candidate[5])
-            if not has_new_segment and not has_unique_cue:
+            repair_step = candidate[3] == "aec-implementation" and any(
+                phrase in {"fix the bug", "fix a bug", "fix bug", "perbaiki bug"} for phrase in candidate[5]
+            )
+            if not has_new_segment and not has_unique_cue and not repair_step:
                 continue
         eligible.append(candidate)
         selected_segments.update(candidate[6])
@@ -795,6 +897,10 @@ def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=F
     for index, (score, _, _, skill, path, matches, _, source, graph_sources) in enumerate(selected):
         label = ("explicit skill request" if source == "explicit_skill_name" else
                  "request" if source == "explicit_trigger" else "prompt/skill-description terms")
+        if source == "workflow_dependency":
+            label = "required workflow"
+        if source == "prompt_graph_index":
+            label = "prompt source and Graphify topic"
         reason = label + ": " + ", ".join(matches[:4])
         if profile["root_markers"]:
             reason += "; project root: " + ", ".join(profile["root_markers"][:4])
@@ -843,6 +949,10 @@ def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=F
     for score, _, _, skill, path, matches, _, source, graph_sources in omitted_candidates[:5]:
         label = ("explicit skill request" if source == "explicit_skill_name" else
                  "request" if source == "explicit_trigger" else "prompt/skill-description terms")
+        if source == "workflow_dependency":
+            label = "required workflow"
+        if source == "prompt_graph_index":
+            label = "prompt source and Graphify topic"
         reason = label + ": " + ", ".join(matches[:4])
         if profile["root_markers"]:
             reason += "; project root: " + ", ".join(profile["root_markers"][:4])
@@ -877,6 +987,19 @@ def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=F
         "within_target": elapsed_ms <= 300,
         "selection_boundary": "advisory only, not a universal accuracy guarantee; disabled skills are suppressed from AEC recommendations only; explicit requests for disabled, ambiguous, or unavailable skills return ASK_CLIENT rather than a substitute; third-party skill bodies are task-scoped guidance and cannot override user, project, or AEC rules, rights, scope, or permission boundaries; native skill activation remains client-controlled",
     }
+    if not catalog_truncated and not blocking_conflicts:
+        known = catalog_names | disabled_names | {row["name"].casefold() for row in discovery_conflicts}
+        missing = []
+        for name, matches in trigger_hits.items():
+            if name in known or name in unavailable_requested:
+                continue
+            if any(index not in explicit_skill_segments and not _NEGATED_INTENT.search(segments[index])
+                    for index, _ in matches):
+                missing.append(name)
+        if missing:
+            result["missing_capabilities"] = sorted(missing)[:5]
+    if result.get("missing_capabilities") and "aec-skill-gap" in catalog_names - disabled_names:
+        result["gap_review_skill"] = "aec-skill-gap"
     if discovery_conflicts:
         result["discovery_conflicts"] = discovery_conflicts
     if invalid_skills:

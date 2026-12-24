@@ -93,6 +93,7 @@ class SkillRouteHookTests(unittest.TestCase):
             "Missing/stale/incomplete/PARTIAL blocks grounding",
             "verify sources",
             "Routes are scoped advice",
+            "Apply context efficiency",
             "client model/effort",
             "never substitute",
             "Track owner/dependencies/output/acceptance",
@@ -123,6 +124,30 @@ class SkillRouteHookTests(unittest.TestCase):
         self.assertIn("coverage incomplete", blocked)
         self.assertLessEqual(len(ready), skill_route_hook._MAX_CONTEXT)
         self.assertLessEqual(len(blocked), skill_route_hook._MAX_CONTEXT)
+
+    def test_diagnostic_queries_use_focused_english_terms(self):
+        for prompt, expected in (("Pop!_OS lemot", ("linux", "process")),
+                                 ("Versi Python beda di terminal dan VS Code", ("python", "version")),
+                                 ("perbaikan berulang gagal", ("test", "runner"))):
+            packet = skill_route_hook.build_intent_packet(prompt)
+            self.assertEqual(packet["graphify_terms"][:2], expected)
+
+    def test_skill_gap_queries_use_a_focused_catalog_topic(self):
+        for prompt in ("skill yang kurang", "missing skill", "skill gap"):
+            packet = skill_route_hook.build_intent_packet(prompt)
+            self.assertEqual(list(packet["graphify_terms"][:2]), ["skill", "catalog"])
+
+    def test_hook_embeds_action_and_gap_only_after_grounding(self):
+        result = {"recommendations": [{"name": "aec-implementation", "role": "primary",
+                   "path": "skills/aec-implementation/SKILL.md", "component_scope": "aec_local_only",
+                   "rights_review_status": "generated_output_no_license_grant"}],
+                  "missing_capabilities": ["aec-quality-assurance"]}
+        context = render_route_context(result, {"grounded_status": "READY", "status": "READY"})
+        self.assertIn("implement change", context)
+        self.assertIn("review before adding", context)
+        self.assertLessEqual(len(context.split()), 120)
+        blocked = render_route_context({}, {"grounded_status": "BLOCKED", "status": "PARTIAL"})
+        self.assertNotIn("Apply relevant steps", blocked)
 
     def test_one_and_multiple_skill_routes_keep_rights_metadata_without_bodies(self):
         prompt = "PRIVATE USER PROMPT"
@@ -353,6 +378,18 @@ class SkillRouteHookTests(unittest.TestCase):
                 )
 
         self.assertIsNone(selected)
+
+    def test_graphify_seed_selection_accepts_one_explicit_source_path(self):
+        with tempfile.TemporaryDirectory(prefix="aec-hook-explicit-source-") as temp:
+            graph_path = Path(temp) / "graph.json"
+            graph_path.write_text(json.dumps({"nodes": [
+                {"id": "file_node", "label": "payment.py", "source_file": "src/payment.py"},
+                {"id": "call_node", "label": "charge", "source_file": "src/payment.py", "_callable": True},
+                {"id": "other", "label": "payment.py", "source_file": "other/payment.py"},
+            ]}), encoding="utf-8")
+            with patch.object(skill_route_hook, "resolve_registered_root", return_value={"resolved_shard_path": str(graph_path)}):
+                self.assertEqual(skill_route_hook._select_graphify_query_seeds(ROOT, "Fix src/payment.py"), ("file_node",))
+                self.assertEqual(skill_route_hook._select_graphify_query_seeds(ROOT, "Fix payment.py"), ())
 
     def test_intent_packet_builds_english_graphify_question_and_preserves_identifiers(self):
         prompt = "Graphify gimana statusnya, masih dipakai? Cek scripts/skill_route_hook.py dan test."
