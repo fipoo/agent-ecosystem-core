@@ -8,22 +8,86 @@ import stat
 import tempfile
 import time
 from pathlib import Path
-from paths import resolve_codex_home, resolve_state_home, resolve_agents_skills_home
+from paths import (resolve_codex_home, resolve_state_home, resolve_agents_skills_home,
+                   resolve_claude_config_dir)
+from skill_components import validate_skill_distribution_rights
 
 
 NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+PINNED_REVISION_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
+FILE_DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 MAX_FILES = 2000
 MAX_BYTES = 40 * 1024 * 1024
-AEC_FIRST_PARTY_SKILLS = {"aec-career-profile", "aec-context-efficiency"}
+UPSTREAM_LICENSE_UNRESOLVED = {"graphify"}
+GENERATED_OUTPUT_NO_LICENSE = "generated_output_no_license_grant"
+VERIFIED_RIGHTS_HANDLING = {
+    "upstream_license_retained",
+    "aec_authored_license_verified",
+    "user_authored_license_verified",
+    "generated_output_license_verified",
+}
 
 
-def _rights_handling(name):
-    """Conservative publication class; lifecycle ownership does not imply authorship."""
-    return "aec_first_party_focus" if name in AEC_FIRST_PARTY_SKILLS else "third_party_handling"
+def _rights_handling(name, skill_path=None, metadata=None, aec_source=False):
+    """Report per-copy rights evidence; names and storage locations are not provenance."""
+    metadata = metadata if isinstance(metadata, dict) else {}
+    if aec_source and metadata.get("creation_origin") == "assistant_generated":
+        if metadata.get("rights_scope") != "generated_output":
+            return "rights_metadata_conflict"
+        if metadata.get("distribution_scope") == "aec_local_only":
+            if metadata.get("rights_review_status") != GENERATED_OUTPUT_NO_LICENSE:
+                return "rights_metadata_conflict"
+            return GENERATED_OUTPUT_NO_LICENSE
+        if (metadata.get("distribution_scope") != "aec_bundle"
+                or metadata.get("rights_review_status") != "generated_output_license_verified"
+                or not skill_path):
+            return "generated_output_license_pending"
+        try:
+            from skill_components import validate_skill_release_rights
+            validate_skill_release_rights(metadata, Path(skill_path).parent.parent)
+        except (OSError, ValueError):
+            return "generated_output_license_pending"
+        return "generated_output_license_verified"
+    if aec_source and metadata.get("creation_origin") == "project_created_for_aec":
+        if (metadata.get("rights_scope") != "unresolved"
+                or metadata.get("rights_review_status") != "project_created_rights_pending"):
+            return "rights_metadata_conflict"
+        return "project_created_rights_pending"
+    if name in UPSTREAM_LICENSE_UNRESOLVED and not metadata:
+        return "upstream_license_unresolved"
+    skill_path = Path(skill_path) if skill_path else None
+    files = metadata.get("files") if isinstance(metadata.get("files"), dict) else {}
+    license_names = ("LICENSE", "LICENSE.txt", "LICENSE.md", "COPYING")
+    license_candidates = ([skill_path / item for item in license_names if skill_path] if skill_path else [])
+    unsafe_license = any(path.is_symlink() for path in license_candidates)
+    license_file = next((path for path in license_candidates
+                         if not path.is_symlink() and path.is_file()), None)
+    source = metadata.get("source", "")
+    source_revision = metadata.get("source_revision", "")
+    license_name = metadata.get("license", "")
+    if (license_file and not unsafe_license and license_file.name in files and license_name
+            and isinstance(source_revision, str) and PINNED_REVISION_RE.fullmatch(source_revision)
+            and _source_matches_revision(source, source_revision)
+            and _digest(license_file) == files[license_file.name]):
+        return "upstream_license_retained"
+    if license_file or unsafe_license:
+        return "license_file_source_unverified"
+    return "authorship_unresolved"
 
 
 def _digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _source_matches_revision(source, revision):
+    """Require a GitHub tree URL to name the same immutable commit as metadata."""
+    if not isinstance(source, str) or not isinstance(revision, str):
+        return False
+    match = re.fullmatch(
+        r"https://github\.com/[^/]+/[^/]+/tree/([0-9a-f]{40})(?:/.*)?",
+        source,
+    )
+    return bool(match and match.group(1) == revision)
 
 
 def _manifest_fields(manifest):
@@ -91,7 +155,7 @@ def _state(root):
     try:
         data = json.loads(path.read_text())
     except FileNotFoundError:
-        data = {"schema_version": 1, "managed": {}}
+        data = {"schema_version": 1, "managed": {}, "disabled_for_routing": []}
     if not isinstance(data, dict) or data.get("schema_version") != 1 or not isinstance(data.get("managed"), dict):
         raise ValueError("AEC global skill registry is malformed; preserve it and repair it before continuing")
     for name, entry in data["managed"].items():
@@ -99,11 +163,96 @@ def _state(root):
             raise ValueError("AEC global skill registry contains a malformed managed-skill entry")
         if any(not isinstance(rel, str) or not isinstance(digest, str) for rel, digest in entry["files"].items()):
             raise ValueError("AEC global skill registry contains malformed file digests")
+    disabled = data.get("disabled_for_routing", [])
+    if (not isinstance(disabled, list) or any(not isinstance(name, str) or not NAME_RE.fullmatch(name)
+                                              for name in disabled)
+            or len({name.casefold() for name in disabled}) != len(disabled)):
+        raise ValueError("AEC global skill registry contains malformed disabled-skill routing state")
+    client_external = data.get("client_external", {})
+    if not isinstance(client_external, dict):
+        raise ValueError("AEC global skill registry contains malformed client-external evidence")
+    for name, entry in client_external.items():
+        if not NAME_RE.fullmatch(name) or not isinstance(entry, dict):
+            raise ValueError("AEC global skill registry contains malformed client-external evidence")
+        required = entry.get("required_evidence_files")
+        if (not isinstance(required, list) or not required
+                or any(not isinstance(rel, str) for rel in required)
+                or len(set(required)) != len(required)):
+            raise ValueError("AEC global skill registry contains malformed required client-external evidence")
+        for rel in required:
+            normalized = rel.replace("\\", "/")
+            parts = normalized.split("/")
+            if (not normalized or normalized.startswith("/") or ".." in parts
+                    or any(part in {"", "."} for part in parts)):
+                raise ValueError("AEC global skill registry contains unsafe required client-external evidence")
+        for field in ("verified_files", "evidence_files"):
+            files = entry.get(field)
+            if not isinstance(files, dict):
+                raise ValueError("AEC global skill registry contains malformed client-external file evidence")
+            for rel, digest in files.items():
+                normalized = rel.replace("\\", "/") if isinstance(rel, str) else ""
+                parts = normalized.split("/")
+                if (not normalized or normalized.startswith("/") or ".." in parts
+                        or any(part in {"", "."} for part in parts)
+                        or not isinstance(digest, str) or not FILE_DIGEST_RE.fullmatch(digest)):
+                    raise ValueError("AEC global skill registry contains unsafe client-external file evidence")
     return path, data
 
 
+def _client_external_evidence_context(name, skill_path, registry_path, state):
+    """Return rights evidence only when the discovered copy and stored notices still match."""
+    name = name.casefold()
+    entry = state.get("client_external", {}).get(name)
+    if not entry:
+        return None
+    context = {
+        "rights_scope": "unresolved",
+        "rights_review_status": "client_external_provenance_unverified",
+    }
+    source = entry.get("source", "")
+    revision = entry.get("source_revision", "")
+    license_name = entry.get("license", "")
+    if entry.get("rights_scope") != "third_party":
+        context["rights_review_status"] = "rights_metadata_conflict"
+        return context
+    if (not isinstance(source, str) or not isinstance(revision, str)
+            or not PINNED_REVISION_RE.fullmatch(revision)
+            or not _source_matches_revision(source, revision)
+            or not isinstance(license_name, str) or not license_name.strip()):
+        return context
+    evidence_dir = Path(registry_path).parent / "client-external-rights" / name
+    evidence_files = entry.get("evidence_files")
+    required = entry.get("required_evidence_files", [])
+    if (not evidence_files or not required
+            or any(rel not in evidence_files for rel in required)
+            or not any(rel in {"LICENSE", "LICENSE.txt", "LICENSE.md", "COPYING"} for rel in required)):
+        return context
+    try:
+        if (_current_hashes(skill_path) != entry.get("verified_files")
+                or _current_hashes(evidence_dir) != evidence_files):
+            return context
+        metadata = {**entry, "files": evidence_files}
+        status = _rights_handling(name, evidence_dir, metadata)
+    except OSError:
+        return context
+    context["rights_review_status"] = status
+    if status == "upstream_license_retained":
+        context.update({"provenance_source": source, "source_revision": revision})
+        context["rights_scope"] = "third_party"
+        context["license"] = license_name.strip()
+    return context
+
+
+def client_external_evidence_context(root, name, skill_path):
+    """Look up verified rights metadata for a client-discovered skill copy."""
+    registry_path, state = _state(root)
+    return _client_external_evidence_context(name, skill_path, registry_path, state)
+
+
 def _links(home, name):
-    return [resolve_agents_skills_home(home) / name, resolve_codex_home(home) / "skills" / name]
+    return [resolve_agents_skills_home(home) / name,
+            resolve_codex_home(home) / "skills" / name,
+            resolve_claude_config_dir(home) / "skills" / name]
 
 
 def _current_hashes(skill_dir):
@@ -133,6 +282,35 @@ def _managed_file_hashes(root):
         return files if isinstance(files, dict) else None
     except (OSError, json.JSONDecodeError):
         return None
+
+
+def _skill_component_metadata(root):
+    try:
+        data = json.loads((Path(root) / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    components = data.get("components") if isinstance(data, dict) else None
+    if not isinstance(components, list):
+        return {}
+    result = {}
+    for component in components:
+        if not isinstance(component, dict) or component.get("type") != "skill":
+            continue
+        name = component.get("name")
+        if (isinstance(name, str) and component.get("path") == f"skills/{name}/SKILL.md"
+                and component.get("distribution_scope") in {"aec_bundle", "aec_local_only", "local_external"}):
+            result[name] = component
+    return result
+
+
+def _component_distribution_scopes(root):
+    """Read explicit release, local-only, or local-external scope from metadata."""
+    metadata = _skill_component_metadata(root)
+    for name, component in metadata.items():
+        validate_skill_distribution_rights(name, component["distribution_scope"],
+                                           component.get("rights_scope"),
+                                           component.get("creation_origin"))
+    return {name: component["distribution_scope"] for name, component in metadata.items()}
 
 
 def _skill_integrity(root, name, state, managed_files):
@@ -211,102 +389,236 @@ def _link_status(path, target):
     return "missing"
 
 
+def _client_link_status(path, target, client_root):
+    """Treat an absent client profile as unconfigured, not as a broken AEC link."""
+    client_root = Path(client_root)
+    if not client_root.exists() and not client_root.is_symlink():
+        return "not_configured"
+    return _link_status(path, target)
+
+
 def inventory(root, home):
     root = Path(root); home = Path(home); path, state = _state(root)
     rows = []
     seen = set()
     managed_files = _managed_file_hashes(root)
     skill_root = root / "skills"
+    distribution_scopes = _component_distribution_scopes(root)
+    component_metadata = _skill_component_metadata(root)
+    disabled_for_routing = {name.casefold() for name in state.get("disabled_for_routing", [])}
+    routing_status = lambda name: "DISABLED" if name.casefold() in disabled_for_routing else "ENABLED"
+    built_in_names = {name for name, scope in distribution_scopes.items()
+                      if scope in {"aec_bundle", "aec_local_only"}}
+    central_rows = {}
     for source in sorted(skill_root.iterdir()) if skill_root.is_dir() else []:
         if not source.is_dir() or not (source / "SKILL.md").is_file():
             continue
-        seen.add(source.name)
+        seen.add(source.name.casefold())
         links = _links(home, source.name)
+        client_roots = (resolve_agents_skills_home(home),
+                        resolve_codex_home(home) / "skills",
+                        resolve_claude_config_dir(home) / "skills")
         managed = state["managed"].get(source.name)
-        integrity = _skill_integrity(root, source.name, state, managed_files)
+        distribution_scope = distribution_scopes.get(source.name)
+        if managed:
+            integrity = _skill_integrity(root, source.name, state, managed_files)
+        elif distribution_scope != "aec_bundle":
+            integrity = {"status": "not_managed", "added_files": [], "deleted_files": [], "modified_files": []}
+        else:
+            integrity = _skill_integrity(root, source.name, state, managed_files)
         qa = _skill_qa(source, source.name)
-        rows.append({"name": source.name, "owner": "AEC", "managed_lifecycle": source.name in state["managed"],
-                     "origin": "managed_addition" if managed else "aec_builtin",
-                     "rights_handling": _rights_handling(source.name),
-                     "source": managed.get("source") if managed else "AEC release",
+        source_ref = managed.get("source") if managed else (
+            "AEC release" if distribution_scope == "aec_bundle" else
+            "AEC local-only source" if distribution_scope == "aec_local_only" else
+            "registered local external component" if distribution_scope == "local_external" else
+            "unregistered local skill")
+        management_scope = ("third_party_component" if distribution_scope == "local_external" else
+                            "aec_source_tree" if managed or distribution_scope in {"aec_bundle", "aec_local_only"} else
+                            "unregistered_local")
+        origin = ("managed_addition" if managed else "aec_builtin" if distribution_scope == "aec_bundle" else
+                  "aec_local_only" if distribution_scope == "aec_local_only" else
+                  "external_component" if distribution_scope == "local_external" else "unregistered_local")
+        rights_metadata = component_metadata.get(source.name, {}) if distribution_scope in {"aec_bundle", "aec_local_only"} else managed
+        row = {"name": source.name, "management_scope": management_scope,
+                     "managed_lifecycle": source.name in state["managed"],
+                     "origin": origin,
+                     "distribution_scope": distribution_scope or "",
+                     "creation_origin": component_metadata.get(source.name, {}).get("creation_origin", ""),
+                     "rights_scope": component_metadata.get(source.name, {}).get("rights_scope", "unresolved"),
+                     "rights_handling": _rights_handling(source.name, source, rights_metadata,
+                                                         aec_source=distribution_scope in {"aec_bundle", "aec_local_only"}),
+                     "license": managed.get("license", "") if managed else "",
+                     "source_revision": managed.get("source_revision", "") if managed else "",
+                     "source": source_ref,
                      "description": qa.get("description", ""), "integrity": integrity, "qa": qa,
                      "activation": "not_checked",
-                     "agents_link": _link_status(links[0], source), "codex_compat_link": _link_status(links[1], source)})
+                     "aec_routing_status": routing_status(source.name),
+                     "agents_link": _client_link_status(links[0], source, client_roots[0]),
+                     "codex_compat_link": _client_link_status(links[1], source, client_roots[1]),
+                     "claude_link": _client_link_status(links[2], source, client_roots[2])}
+        rows.append(row)
+        central_rows[source.name.casefold()] = row
+    for name in sorted(built_in_names - set(state["managed"]) - seen):
+        links = _links(home, name)
+        client_roots = (resolve_agents_skills_home(home),
+                        resolve_codex_home(home) / "skills",
+                        resolve_claude_config_dir(home) / "skills")
+        row = {"name": name, "management_scope": "aec_source_tree", "managed_lifecycle": False,
+               "origin": "aec_local_only" if component_metadata.get(name, {}).get("distribution_scope") == "aec_local_only" else "aec_builtin",
+               "distribution_scope": component_metadata.get(name, {}).get("distribution_scope", ""),
+               "creation_origin": component_metadata.get(name, {}).get("creation_origin", ""),
+               "rights_scope": component_metadata.get(name, {}).get("rights_scope", "unresolved"),
+               "rights_handling": _rights_handling(name, aec_source=True,
+                                                   metadata=component_metadata.get(name)),
+               "source": "AEC local-only source" if component_metadata.get(name, {}).get("distribution_scope") == "aec_local_only" else "AEC release", "description": "", "license": "", "source_revision": "",
+               "integrity": _skill_integrity(root, name, state, managed_files),
+               "qa": {"status": "format_failed", "error": "AEC skill directory is missing"},
+               "activation": "not_checked",
+               "aec_routing_status": routing_status(name),
+               "agents_link": _client_link_status(links[0], skill_root / name, client_roots[0]),
+               "codex_compat_link": _client_link_status(links[1], skill_root / name, client_roots[1]),
+               "claude_link": _client_link_status(links[2], skill_root / name, client_roots[2])}
+        rows.append(row)
+        central_rows[name.casefold()] = row
+        seen.add(name.casefold())
+    for name, entry in sorted(state["managed"].items()):
+        if name.casefold() not in seen:
+            links = _links(home, name)
+            client_roots = (resolve_agents_skills_home(home),
+                            resolve_codex_home(home) / "skills",
+                            resolve_claude_config_dir(home) / "skills")
+            row = {"name": name, "management_scope": "aec_source_tree", "managed_lifecycle": True,
+                   "origin": "managed_addition", "rights_handling": _rights_handling(name),
+                   "source": entry.get("source", ""), "license": entry.get("license", ""),
+                   "source_revision": entry.get("source_revision", ""), "description": "",
+                   "integrity": _skill_integrity(root, name, state, managed_files),
+                   "qa": {"status": "format_failed", "error": "managed skill directory is missing"},
+                   "activation": "not_checked",
+                   "aec_routing_status": routing_status(name),
+                   "agents_link": _client_link_status(links[0], root / "skills" / name, client_roots[0]),
+                   "codex_compat_link": _client_link_status(links[1], root / "skills" / name, client_roots[1]),
+                   "claude_link": _client_link_status(links[2], root / "skills" / name, client_roots[2])}
+            rows.append(row)
+            central_rows[name.casefold()] = row
+            seen.add(name.casefold())
     external = {}
     for client_name, directory in (("agents", resolve_agents_skills_home(home)),
-                                   ("codex", resolve_codex_home(home) / "skills")):
+                                   ("codex", resolve_codex_home(home) / "skills"),
+                                   ("claude", resolve_claude_config_dir(home) / "skills")):
         if directory.is_dir():
             for entry in sorted(directory.iterdir()):
-                if entry.name in seen or not (entry / "SKILL.md").is_file():
+                if not (entry / "SKILL.md").is_file():
                     continue
-                external.setdefault(entry.name, {})[client_name] = entry
-    for name, entries in sorted(external.items()):
-        seen.add(name)
+                central = central_rows.get(entry.name.casefold())
+                if central:
+                    central_path = (skill_root / central["name"]).resolve()
+                    client_path = entry.resolve()
+                    if client_path != central_path:
+                        central["discovery_conflict"] = True
+                        central["discovery_conflict_reason"] = "AEC source and client discovery paths point to different skill copies"
+                        central["conflicting_client_paths"] = sorted(set(
+                            central.get("conflicting_client_paths", []) + [str(client_path)]))
+                        central["qa"] = {"status": "format_failed", "error": central["discovery_conflict_reason"]}
+                    continue
+                if entry.name.casefold() in seen:
+                    continue
+                bucket = external.setdefault(entry.name.casefold(), {"name": entry.name, "entries": {}})
+                bucket["entries"][client_name] = entry
+    for _, bucket in sorted(external.items()):
+        name = bucket["name"]
+        entries = bucket["entries"]
+        seen.add(name.casefold())
         resolved = {client: entry.resolve() for client, entry in entries.items()}
         source_paths = sorted({str(value) for value in resolved.values()})
         qa_results = [_skill_qa(value, name) for value in resolved.values()]
         qa = next((result for result in qa_results if result["status"] != "format_passed"), qa_results[0])
-        if len(source_paths) > 1:
-            qa = {"status": "format_failed", "error": "client discovery paths point to different skill copies"}
-        rows.append({"name": name, "owner": "external", "managed_lifecycle": False,
-                     "origin": "discovered_external", "rights_handling": _rights_handling(name),
+        conflict_reason = "client discovery paths point to different skill copies" if len(source_paths) > 1 else None
+        if conflict_reason:
+            qa = {"status": "format_failed", "error": conflict_reason}
+        skill_path = next(iter(resolved.values()))
+        rights_context = _client_external_evidence_context(name, skill_path, path, state)
+        rights_status = (rights_context["rights_review_status"] if rights_context
+                         else _rights_handling(name, skill_path))
+        rows.append({"name": name, "management_scope": "client_external", "managed_lifecycle": False,
+                     "origin": "discovered_external", "rights_handling": rights_status,
+                     "rights_scope": rights_context.get("rights_scope", "unresolved") if rights_context else "unresolved",
+                     "license": rights_context.get("license", "") if rights_context else "",
+                     "source_revision": rights_context.get("source_revision", "") if rights_context else "",
+                     "provenance_source": rights_context.get("provenance_source", "") if rights_context else "",
                      "source": "; ".join(source_paths),
                      "description": qa.get("description", ""),
                      "integrity": {"status": "not_managed", "added_files": [], "deleted_files": [], "modified_files": []},
-                     "qa": qa, "activation": "not_checked", "discovery_conflict": len(source_paths) > 1,
+                     "qa": qa, "activation": "not_checked", "aec_routing_status": routing_status(name),
+                     "discovery_conflict": len(source_paths) > 1,
+                     "discovery_conflict_reason": conflict_reason,
                      "agents_link": "present" if "agents" in entries else "missing",
-                     "codex_compat_link": "present" if "codex" in entries else "missing"})
-    normalized_managed_paths = {key.replace("\\", "/") for key in (managed_files or {})}
-    built_in_names = {key.split("/")[1] for key in normalized_managed_paths
-                      if key.startswith("skills/") and key.endswith("/SKILL.md")}
-    for name in sorted(built_in_names - set(state["managed"]) - seen):
-        links = _links(home, name)
-        rows.append({"name": name, "owner": "AEC", "managed_lifecycle": False,
-                     "origin": "aec_builtin", "rights_handling": _rights_handling(name),
-                     "source": "AEC release", "description": "",
-                     "integrity": _skill_integrity(root, name, state, managed_files),
-                     "qa": {"status": "format_failed", "error": "AEC skill directory is missing"},
-                     "activation": "not_checked",
-                     "agents_link": _link_status(links[0], skill_root / name),
-                     "codex_compat_link": _link_status(links[1], skill_root / name)})
-    for name, entry in sorted(state["managed"].items()):
-        if name not in seen:
-            links = _links(home, name)
-            rows.append({"name": name, "owner": "AEC", "managed_lifecycle": True,
-                         "origin": "managed_addition", "rights_handling": _rights_handling(name),
-                         "source": entry.get("source", ""),
-                         "description": "", "integrity": _skill_integrity(root, name, state, managed_files),
-                         "qa": {"status": "format_failed", "error": "managed skill directory is missing"},
-                         "activation": "not_checked",
-                         "agents_link": _link_status(links[0], root / "skills" / name),
-                         "codex_compat_link": _link_status(links[1], root / "skills" / name)})
+                     "codex_compat_link": "present" if "codex" in entries else "missing",
+                     "claude_link": "present" if "claude" in entries else "missing"})
     rows.sort(key=lambda row: row["name"])
-    return {"skills": rows, "count": len(rows), "registry": str(path)}
+    return {"skills": rows, "count": len(rows), "registry": str(path),
+            "disabled_for_routing": sorted(state.get("disabled_for_routing", []), key=str.casefold),
+            "routing_control": "AEC recommendations only; native client skill activation remains client-controlled"}
 
 
 def check(root, home):
     report = inventory(root, home)
     issues = []
+    rights_counts = {}
+    rights_blockers = []
+    rights_pending = []
+    rights_out_of_distribution_scope = []
     for row in report["skills"]:
+        rights_status = row["rights_handling"]
+        rights_counts[rights_status] = rights_counts.get(rights_status, 0) + 1
+        if rights_status not in VERIFIED_RIGHTS_HANDLING:
+            entry = {
+                "name": row["name"],
+                "management_scope": row["management_scope"],
+                "distribution_scope": row.get("distribution_scope", ""),
+                "status": rights_status,
+            }
+            if row.get("distribution_scope") == "aec_bundle":
+                rights_pending.append(entry)
+                rights_blockers.append(entry)
+            else:
+                rights_out_of_distribution_scope.append(entry)
         if row["qa"]["status"] != "format_passed":
             issues.append(row["name"] + ": skill format check failed")
         if row["integrity"]["status"] in {"missing", "modified", "added", "deleted", "untracked", "unavailable", "unsafe_symlink"}:
             issues.append(row["name"] + ": integrity is " + row["integrity"]["status"])
-        if row["owner"] == "AEC" and (row["agents_link"] != "linked" or row["codex_compat_link"] != "linked"):
+        if ((row["managed_lifecycle"] or row["management_scope"] in {"aec_source_tree", "third_party_component"})
+                and any(status not in {"linked", "not_configured"}
+                        for status in (row["agents_link"], row["codex_compat_link"], row["claude_link"]))):
             issues.append(row["name"] + ": AEC skill discovery link is not valid")
         if row.get("discovery_conflict"):
-            issues.append(row["name"] + ": client discovery paths point to different skills")
+            issues.append(row["name"] + ": " + row["discovery_conflict_reason"])
     report["summary"] = {
-        "managed": sum(row["owner"] == "AEC" for row in report["skills"]),
-        "external": sum(row["owner"] == "external" for row in report["skills"]),
+        "managed": sum(row["management_scope"] == "aec_source_tree" for row in report["skills"]),
+        "managed_lifecycle": sum(row["managed_lifecycle"] for row in report["skills"]),
+        "aec_source_tree": sum(row["management_scope"] == "aec_source_tree" for row in report["skills"]),
+        "third_party_components": sum(row["management_scope"] == "third_party_component" for row in report["skills"]),
+        "external": sum(row["management_scope"] == "client_external" for row in report["skills"]),
         "format_passed": sum(row["qa"]["status"] == "format_passed" for row in report["skills"]),
         "integrity_clean": sum(row["integrity"]["status"] == "clean" for row in report["skills"]),
         "integrity_drift": sum(row["integrity"]["status"] in {"modified", "added", "deleted", "missing", "unsafe_symlink"} for row in report["skills"]),
         "activation_checked": 0,
+        "disabled_for_routing": len(report.get("disabled_for_routing", [])),
+    }
+    report["rights_review"] = {
+        "status": "BLOCKED" if rights_blockers else "NO_DISTRIBUTION_BLOCKERS",
+        "scope": "AEC bundle entries only; local-only and external copies are reported separately and do not create AEC package blockers",
+        "blocker_count": len(rights_blockers),
+        "counts": dict(sorted(rights_counts.items())),
+        "blockers": rights_blockers,
+        "pending_count": len(rights_pending),
+        "pending": rights_pending,
+        "out_of_distribution_scope_count": len(rights_out_of_distribution_scope),
+        "out_of_distribution_scope": rights_out_of_distribution_scope,
     }
     report.update({"status": "ATTENTION" if issues else "HEALTHY", "issues": issues,
                    "format_checks": "frontmatter, directory-name match, nonempty Markdown body",
                    "activation_checks": "not performed; requires a fresh supported client session",
+                   "routing_control": "disabled_for_routing suppresses AEC recommendations only; native client skill activation remains client-controlled",
                    "semantic_quality_checks": "not automated; review report is separate"})
     return report
 
@@ -319,12 +631,14 @@ def sync_catalog(root, home):
         "",
         f"AEC currently discovers **{len(rows)} skills** across its central source and global client skill directories.",
         "",
-        "`aec skill check` compares managed files with their recorded baseline, validates skill front matter and checks AEC discovery links. It does not test semantic quality or prove fresh-session client activation; those require review and live client checks.",
+        "`aec skill check` compares managed files with their recorded baseline, validates skill front matter and checks AEC discovery links for configured clients. An absent client profile is reported as `not_configured`; it does not fail another client's check. The command does not test semantic quality or prove fresh-session client activation; those require review and live client checks.",
+        "",
+        "`aec skill disable NAME` suppresses AEC recommendations only; native Codex and Claude skill activation remains client-controlled.",
         "",
         "Skill selection is per request: the active agent orders applicable skills by required process sequence and task relevance. Installation order is not routing priority.",
         "",
-        "| Skill | Origin | Rights handling | Source | Manage | Integrity | Format QA | Discovery links | Description |",
-        "|---|---|---|---|---|---|---|---|",
+        "| Skill | Origin | AEC routing | Client activation | Rights handling | Source | Manage | Integrity | Format QA | Discovery links | Description |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for row in rows:
         name = row["name"].replace("|", "\\|")
@@ -338,10 +652,10 @@ def sync_catalog(root, home):
         else:
             manage = "managed outside AEC"
         integrity = row["integrity"]["status"]
-        links = f"agents: {row['agents_link']}; codex: {row['codex_compat_link']}"
+        links = f"agents: {row['agents_link']}; codex: {row['codex_compat_link']}; claude: {row['claude_link']}"
         description = row.get("description", "").replace("|", "\\|").replace("\n", " ")
-        lines.append(f"| `{name}` | {origin} | {rights_handling} | {source} | {manage} | {integrity} | {row['qa']['status']} | {links} | {description} |")
-    lines.extend(["", "Origin and lifecycle fields describe where a skill is discovered and how AEC manages it; they do not prove authorship. Only `aec-career-profile` and `aec-context-efficiency` are in the AEC first-party focus set. All other skills are classified for third-party handling; review `docs/skill-provenance-audit.md` for source and license evidence. External skill contents are inspected read-only and are not eligible for AEC update or remove commands.", ""])
+        lines.append(f"| `{name}` | {origin} | {row['aec_routing_status']} | {row.get('activation', 'not_checked')} | {rights_handling} | {source} | {manage} | {integrity} | {row['qa']['status']} | {links} | {description} |")
+    lines.extend(["", "Management scope and origin describe where AEC stores or discovers a copy; they do not prove authorship or rights. `upstream_license_retained` requires an HTTPS GitHub source, a resolved full commit SHA, declared license, and a license file matching its recorded hash. A license file without that evidence is marked source-unverified. AEC-created skills still need a license assignment, and unresolved entries are not presumed user-owned or third-party. Review docs/LICENSING.md and docs/skill-provenance-audit.md for the current scope and evidence. External skill contents are inspected read-only and are not eligible for AEC update or remove commands.", ""])
     path = resolve_state_home(root) / "reports" / "SKILLS_CATALOG.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=".aec-skills-catalog-", dir=path.parent)
@@ -370,6 +684,35 @@ def manage(root, home, operation, name=None, source=None, dry_run=False, confirm
     dest = skill_root / name
     links = _links(home, name)
     tracked = name in state["managed"]
+
+    if operation in ("disable", "enable"):
+        disabled = list(state.get("disabled_for_routing", []))
+        existing = next((value for value in disabled if value.casefold() == name.casefold()), None)
+        if operation == "disable":
+            if not any(row["name"].casefold() == name.casefold() for row in inventory(root, home)["skills"]):
+                raise ValueError("skill is not currently discovered; AEC cannot disable an unknown skill")
+            if existing is None:
+                disabled.append(name)
+                disabled.sort(key=str.casefold)
+            result_status = "DISABLED"
+        else:
+            if existing is not None:
+                disabled.remove(existing)
+            result_status = "ENABLED"
+        if dry_run:
+            return {"status": "DRY_RUN", "operation": operation, "name": name,
+                    "paths": [str(registry_path)],
+                    "effect": "AEC recommendation routing only",
+                    "native_client_activation": "client controlled and unchanged"}
+        if disabled != state.get("disabled_for_routing", []):
+            if backup_fn:
+                backup_fn([registry_path], "skill-routing-" + operation)
+            state["disabled_for_routing"] = disabled
+            _atomic_json(registry_path, state)
+        return {"status": result_status, "name": name,
+                "aec_routing_status": "DISABLED" if operation == "disable" else "ENABLED",
+                "effect": "AEC recommendation routing only",
+                "native_client_activation": "client controlled and unchanged"}
 
     if operation in ("add", "update"):
         if source is None:
@@ -448,7 +791,7 @@ def manage(root, home, operation, name=None, source=None, dry_run=False, confirm
         cleanup_warning = _cleanup_warning(old) if old is not None and old.exists() else None
         result = {"status": "ADDED" if operation == "add" else "UPDATED", "name": name,
                 "source": source_reference or str(src),
-                "files": len(files), "integrated_clients": [".agents/skills", ".codex/skills"]}
+                "files": len(files), "integrated_clients": [".agents/skills", ".codex/skills", ".claude/skills"]}
         if cleanup_warning:
             result["cleanup_warning"] = cleanup_warning
         return result

@@ -23,6 +23,13 @@ def resolve_codex_home(home=None, environ=None):
     return Path(environ.get('CODEX_HOME') or home / '.codex').expanduser().resolve()
 
 
+def resolve_claude_config_dir(home=None, environ=None):
+    """Use CLAUDE_CONFIG_DIR when set while retaining ~/.claude as the default."""
+    environ = os.environ if environ is None else environ
+    home = Path.home() if home is None else Path(home)
+    return Path(environ.get('CLAUDE_CONFIG_DIR') or home / '.claude').expanduser().resolve()
+
+
 def resolve_agents_skills_home(home=None, environ=None):
     """Use AGENTS_SKILLS_HOME when set; otherwise keep ~/.agents/skills."""
     environ = os.environ if environ is None else environ

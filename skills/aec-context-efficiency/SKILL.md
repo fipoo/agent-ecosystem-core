@@ -1,6 +1,6 @@
 ---
 name: aec-context-efficiency
-description: Use when the user asks to save chat or agent tokens, a session is becoming long or repetitive, context limits are near, or project work risks repeated discovery and oversized tool output.
+description: Use when reducing context or tokens, avoiding repeated discovery, or handling long or repetitive sessions.
 ---
 
 # AEC context efficiency

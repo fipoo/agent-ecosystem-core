@@ -81,7 +81,7 @@ def draw_catalog(skills: set[str], svg_path: Path, png_path: Path):
     route = [
         ("1  USER REQUEST", "Goal · context · constraints"),
         ("2  ACTIVE CLIENT", "Reads project rules and discovers skills"),
-        ("3  MATCHED SKILL SET", "Task relevance · dependencies · required order"),
+        ("3  MATCHED SKILLS", "Prompt intent · up to five relevant routes"),
         ("4  VERIFIED RESULT", "Uses available tools; checks evidence"),
     ]
     for i, (title, sub) in enumerate(route):
@@ -222,13 +222,13 @@ def draw_prompt_flow(svg_path: Path, png_path: Path, gif_path: Path):
     """Render the end-to-end lifecycle of one prompt in the active client."""
     pw, ph = 2240, 1470
     stages = [
-        ("Prompt received", "Identify the user's problem, desired outcome, and proof of success", "#e0eafe"),
-        ("Project context loaded", "Read canonical memory; if absent, write a concise verified baseline before implementation", "#e0eafe"),
-        ("Skills matched", "Load relevant skills; keep Graphify global and per-project graphs in AEC storage outside product repos", "#d9f1ed"),
-        ("Context preflight", "Confirm goal, acceptance evidence, scope, and unknowns; reuse answers and ask only critical questions", "#fff0d7"),
-        ("Work executed", "Diagnose, fix, and verify in this request; use new evidence instead of repeating failed steps", "#eee5fa"),
-        ("Verify & remember", "Check acceptance; update canonical memory and affected Graphify sources, then query the core issue", "#dcf2e5"),
-        ("Response returned", "Report verified evidence, remaining limits, and blockers without promising one-pass success", "#d9f1ed"),
+        ("Prompt received", "Identify the user's problem, desired outcome, constraints, and proof of success", "#e0eafe"),
+        ("Graphify first", "Read control instructions, query the selected project's external graph, then verify claims against primary sources", "#e0eafe"),
+        ("Verify + route", "Read canonical memory after Graphify; load only the relevant skills in workflow order", "#d9f1ed"),
+        ("Coordinator plans", "Keep the active session model; choose solo, independent, or sequential work and ask only critical questions", "#fff0d7"),
+        ("Native workers", "Use at most three independent workers; optional worker model pin; permissions stay inherited", "#eee5fa"),
+        ("Test + sync", "Finish each task, run focused tests, fix and retest failures, then update affected docs and Graphify", "#dcf2e5"),
+        ("Report + next task", "Prepare the next task only after the current task is tested and synchronized; report evidence and open limits", "#d9f1ed"),
     ]
     top_x = [80, 610, 1140, 1670]
     bottom_x = [1620, 860, 60]
@@ -240,7 +240,7 @@ def draw_prompt_flow(svg_path: Path, png_path: Path, gif_path: Path):
         dr = ImageDraw.Draw(im)
         dr.text((90, 52), "AEC · PROMPT EXECUTION", font=font(34, True), fill=TEAL)
         dr.text((90, 116), "What happens while your prompt is running", font=font(58, True), fill=INK)
-        dr.text((90, 205), "Resolve project context before code actions; verify work and preserve durable knowledge for the next session.", font=font(27), fill=MUTED)
+        dr.text((90, 205), "Coordinator queries Graphify first, delegates through native client controls, tests and syncs before handoff.", font=font(27), fill=MUTED)
 
         # Flow connectors: four steps across the top, then three back across the bottom.
         mid_top = top_y + card_h // 2
@@ -299,7 +299,7 @@ def draw_prompt_flow(svg_path: Path, png_path: Path, gif_path: Path):
             for j, line in enumerate(textwrap.wrap(sub, width=34)):
                 dr.text((x+28, y+112+j*42), line, font=font(24), fill=MUTED)
 
-        dr.text((90, 1410), "Project memory stays reviewable in the repo; the active client still owns skill activation, tools, permissions, and execution.", font=font(25), fill=MUTED)
+        dr.text((90, 1410), "AEC supplies role guidance; the active client owns model precedence, skill activation, tools, permissions, and execution.", font=font(25), fill=MUTED)
         return im
 
     frames = [draw_frame(i) for i in range(len(stages))]
@@ -310,7 +310,7 @@ def draw_prompt_flow(svg_path: Path, png_path: Path, gif_path: Path):
              '<defs><marker id="prompt-arrow" markerWidth="14" markerHeight="14" refX="12" refY="7" orient="auto"><path d="M0 0 L14 7 L0 14z" fill="#087f80"/></marker></defs>',
              f'<text x="90" y="92" font-size="34" font-weight="700" fill="{TEAL}">AEC · PROMPT EXECUTION</text>',
              f'<text x="90" y="178" font-size="58" font-weight="700" fill="{INK}">What happens while your prompt is running</text>',
-             f'<text x="90" y="248" font-size="27" fill="{MUTED}">Resolve project context before code actions; verify work and preserve durable knowledge for the next session.</text>']
+             f'<text x="90" y="248" font-size="27" fill="{MUTED}">Coordinator queries Graphify first, delegates through native client controls, tests and syncs before handoff.</text>']
     mid_top = top_y + card_h // 2
     for i in range(3):
         x1, x2 = top_x[i] + card_w + 2, top_x[i+1] - 2
@@ -337,7 +337,7 @@ def draw_prompt_flow(svg_path: Path, png_path: Path, gif_path: Path):
         elems.append(f'<rect x="{x}" y="{y}" width="{card_w}" height="{card_h}" rx="26" fill="{fill}" stroke="{INK}" stroke-width="3"/>')
         elems.append(f'<text x="{x+28}" y="{y+72}" font-size="30" font-weight="700" fill="{INK}">{i+1:02d}  {escape(title)}</text>')
         elems.extend(f'<text x="{x+28}" y="{y+145+j*42}" font-size="24" fill="{MUTED}">{escape(line)}</text>' for j, line in enumerate(textwrap.wrap(sub, width=34)))
-    elems.append(f'<text x="90" y="1410" font-size="25" fill="{MUTED}">Project memory stays reviewable in the repo; the active client still owns skill activation, tools, permissions, and execution.</text>')
+    elems.append(f'<text x="90" y="1410" font-size="25" fill="{MUTED}">AEC supplies role guidance; the active client owns model precedence, skill activation, tools, permissions, and execution.</text>')
     elems.append('</svg>')
     svg_path.write_text('\n'.join(elems), encoding='utf-8')
 
@@ -372,8 +372,8 @@ def draw_master_architecture(skills: set[str], path: Path):
     panel((80, 270, 3520, 820), "1 · SYSTEM CONTEXT & TRUST BOUNDARIES", "#f8fbff")
     text_block(125, 365, "USER + ACTIVE CLIENT", "User sends a request. Codex or another active client reads instructions and discovers skill links.", 40)
     arrow(760, 445, 875)
-    text_block(920, 365, "AEC LOCAL INSTALLATION", "Core policies · shared skill sources · CLI and scripts · client adapters · project templates", 43)
-    text_block(920, 525, "LOCAL EXECUTION", "aec CLI → command dispatcher → skill manager / quality engine → JSON registries, backups, reports", 50, small_font, 30)
+    text_block(920, 365, "AEC LOCAL INSTALLATION", "Core policies · shared skill sources · CLI and scripts · worker roles with optional model pin · project templates", 43)
+    text_block(920, 525, "LOCAL EXECUTION", "aec CLI → coordinator guidance → native client workers; session model and inherited permissions remain client-owned", 50, small_font, 30)
     arrow(1740, 445, 1855)
     text_block(1900, 365, "SELECTED PROJECT", "Project commands receive one explicit path. Scan is read-only; init and adopt stay within that target.", 45)
     text_block(2840, 365, "OPTIONAL CLIENT TOOLS", "The active client may use MCP, browser, desktop, or image tools when exposed and permitted. Their target apps and services remain outside AEC.", 38)
@@ -383,11 +383,11 @@ def draw_master_architecture(skills: set[str], path: Path):
 
     panel((80, 860, 3520, 1390), "2 · ONE-PROMPT RUNTIME FLOW")
     stages = [
-        ("1 · Prompt", "Goal, context, constraints"), ("2 · Context", "System, AEC, project rules"),
-        ("3 · Match skills", "Task relevance + prerequisites"), ("4 · Coordinate", "One owner; safe parallel work if available"),
-        ("5 · Execute", "Smallest in-scope action within permission"), ("6 · Verify", "Acceptance evidence and relevant QA"),
-        ("7 · Remember", "After verified feature/schema change: update project memory and create or refresh external AEC graph"),
-        ("8 · Respond", "Changes, evidence, limits"),
+        ("1 · Prompt", "Goal, constraints, acceptance evidence"), ("2 · Graphify first", "Resolve root; query selected external graph"),
+        ("3 · Verify + route", "Check primary sources; load relevant skills"), ("4 · Coordinate", "One owner; up to three independent workers, ordered dependencies"),
+        ("5 · Native workers", "Session model; optional worker pin; permissions inherited"), ("6 · Test", "Focused tests after task; fix and retest before handoff"),
+        ("7 · Sync", "Update canonical memory and affected external Graphify sources"),
+        ("8 · Respond", "Prepare successor after pass; report evidence and limits"),
     ]
     x0, boxw, gap, y, boxh = 115, 390, 32, 990, 235
     fills = ["#e0eafe", "#e0eafe", "#d9f1ed", "#fff0d7", "#eee5fa", "#dcf2e5", "#fff0d7", "#d9f1ed"]
@@ -407,7 +407,7 @@ def draw_master_architecture(skills: set[str], path: Path):
     panel(panels[0], "3 · CLIENT + SKILL LIFECYCLE", "#e0eafe")
     panel(panels[1], "4 · PROJECT COMMANDS", "#d9f1ed")
     panel(panels[2], "5 · QA, SCORE + REPORT", "#dcf2e5")
-    text_block(120, 1540, "CLIENT SETUP", "aec setup / aec sync reconcile AEC-managed instructions and links. aec doctor checks local configuration and discovery links.", 49, small_font, 31)
+    text_block(120, 1540, "CLIENT SETUP", "aec setup / aec sync install worker roles. aec subagent model set/clear pins or restores inheritance.", 49, small_font, 31)
     text_block(120, 1710, "SKILL COMMANDS", "aec skill add NAME URL · update NAME · update-all · remove NAME", 50, small_font, 31)
     text_block(120, 1835, "MANAGED FLOW", "Saved source → validate → stage → backup → update hashes and registry → maintain client discovery links.", 50, small_font, 31)
     text_block(1295, 1540, "SELECT ONE PROJECT PATH", "aec scan PATH inspects without writes; then choose a scoped operation.", 48, small_font, 31)
@@ -420,7 +420,7 @@ def draw_master_architecture(skills: set[str], path: Path):
     d.line((3470, 1810, 3470, 1842), fill=TEAL, width=6)
     d.polygon([(3459, 1831), (3470, 1847), (3481, 1831)], fill=TEAL)
     text_block(2470, 1860, "REPORTS", "Score and status reports summarize evidence; report generation does not silently change requirement states.", 48, small_font, 31)
-    d.text((2470, 2135), "Client activation and tool access remain outside AEC's control.", font=small_font, fill=MUTED)
+    d.text((2470, 2135), "Model precedence, client activation, tools, and permissions remain client-owned.", font=small_font, fill=MUTED)
 
     panel((85, 2265, 3515, 2960), f"6 · INSTALLED SKILL WORKFLOWS · {len(skills)} SKILLS", "#f8fbff")
     groups = [(title, [n for n in names if n in skills]) for title, names in GROUPS]
@@ -482,8 +482,8 @@ def draw_master_architecture_svg(skills: set[str], path: Path):
     section((80,270,3520,820),"1 · SYSTEM CONTEXT & TRUST BOUNDARIES","#f8fbff")
     block(125,405,"USER + ACTIVE CLIENT","User sends a request. Codex or another active client reads instructions and discovers skill links.",40)
     right_arrow(760,445,875)
-    block(920,405,"AEC LOCAL INSTALLATION","Core policies · shared skill sources · CLI and scripts · client adapters · project templates",43)
-    block(920,565,"LOCAL EXECUTION","aec CLI → command dispatcher → skill manager / quality engine → JSON registries, backups, reports",50,20,30)
+    block(920,405,"AEC LOCAL INSTALLATION","Core policies · shared skill sources · CLI and scripts · worker roles with optional model pin · project templates",43)
+    block(920,565,"LOCAL EXECUTION","aec CLI → coordinator guidance → native client workers; session model and inherited permissions remain client-owned",50,20,30)
     right_arrow(1740,445,1855)
     block(1900,405,"SELECTED PROJECT","Project commands receive one explicit path. Scan is read-only; init and adopt stay within that target.",45)
     block(2840,405,"OPTIONAL CLIENT TOOLS","The active client may use MCP, browser, desktop, or image tools when exposed and permitted. Their target apps and services remain outside AEC.",38)
@@ -492,7 +492,7 @@ def draw_master_architecture_svg(skills: set[str], path: Path):
     label(150,770,"GRAPHIFY stays outside the product: default ~/.local/share/ai-engineering/graphs/<key>/graphify-out; if XDG_DATA_HOME is set, use $XDG_DATA_HOME/ai-engineering/graphs/<key>/graphify-out. Key = SHA-256 of canonical project path.",20,INK)
 
     section((80,860,3520,1390),"2 · ONE-PROMPT RUNTIME FLOW")
-    stages=[("1 · Prompt","Goal, context, constraints"),("2 · Context","System, AEC, project rules"),("3 · Match skills","Task relevance + prerequisites"),("4 · Preflight","Outcome, scope, unknowns"),("5 · Execute","Smallest in-scope action"),("6 · Verify","Acceptance evidence and QA"),("7 · Remember","Verified feature/schema change: update memory + external AEC graph"),("8 · Respond","Changes, evidence, limits")]
+    stages=[("1 · Prompt","Goal, constraints, acceptance evidence"),("2 · Graphify first","Resolve root; query selected external graph"),("3 · Verify + route","Check primary sources; load relevant skills"),("4 · Coordinate","One owner; up to three independent workers, ordered dependencies"),("5 · Native workers","Session model; optional worker pin; permissions inherited"),("6 · Test","Focused tests after task; fix and retest before handoff"),("7 · Sync","Update canonical memory and affected external Graphify sources"),("8 · Respond","Prepare successor after pass; report evidence and limits")]
     fills=["#e0eafe","#e0eafe","#d9f1ed","#fff0d7","#eee5fa","#dcf2e5","#fff0d7","#d9f1ed"]
     for i,(head,body) in enumerate(stages):
         x=115+i*422
@@ -508,7 +508,7 @@ def draw_master_architecture_svg(skills: set[str], path: Path):
     section(boxes[0],"3 · CLIENT + SKILL LIFECYCLE","#e0eafe")
     section(boxes[1],"4 · PROJECT COMMANDS","#d9f1ed")
     section(boxes[2],"5 · QA, SCORE + REPORT","#dcf2e5")
-    block(120,1580,"CLIENT SETUP","aec setup / aec sync reconcile AEC-managed instructions and links. aec doctor checks local configuration and discovery links.",49,20,31)
+    block(120,1580,"CLIENT SETUP","aec setup / aec sync install worker roles. aec subagent model set/clear pins or restores inheritance.",49,20,31)
     block(120,1750,"SKILL COMMANDS","aec skill add NAME URL · update NAME · update-all · remove NAME",50,20,31)
     block(120,1878,"MANAGED FLOW","Saved source → validate → stage → backup → update hashes and registry → maintain client discovery links.",50,20,31)
     block(1295,1580,"SELECT ONE PROJECT PATH","aec scan PATH inspects without writes; then choose a scoped operation.",48,20,31)
@@ -519,7 +519,7 @@ def draw_master_architecture_svg(skills: set[str], path: Path):
     block(2470,1720,"QUALITY ENGINE","Checks acceptance gates and calculates dimension scores.",45,20,31)
     out.append(f'<path d="M3470 1825 V1857" stroke="{TEAL}" stroke-width="6" marker-end="url(#arrow)"/>')
     block(2470,1880,"REPORTS","Score and status reports summarize evidence; report generation does not silently change requirement states.",48,20,31)
-    label(2470,2165,"Client activation and tool access remain outside AEC's control.",20,MUTED)
+    label(2470,2165,"Model precedence, client activation, tools, and permissions remain client-owned.",20,MUTED)
 
     section((85,2265,3515,2960),f"6 · INSTALLED SKILL WORKFLOWS · {len(skills)} SKILLS","#f8fbff")
     groups=[(title,[n for n in names if n in skills]) for title,names in GROUPS]

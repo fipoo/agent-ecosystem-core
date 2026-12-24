@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aec.local/schemas/graphify-parent-registry.schema.json",
+  "title": "AEC external Graphify parent registry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "updated_at", "roots", "cross_shard_links"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "updated_at": {"type": "string", "format": "date-time"},
+    "roots": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/root"}
+    },
+    "cross_shard_links": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/link"}
+    }
+  },
+  "$defs": {
+    "projectId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "relativeSource": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\).+$"
+    },
+    "nodeRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["project_id", "node_id", "source_file"],
+      "properties": {
+        "project_id": {"$ref": "#/$defs/projectId"},
+        "node_id": {"type": "string", "minLength": 1, "maxLength": 1024},
+        "source_file": {"$ref": "#/$defs/relativeSource"}
+      }
+    },
+    "root": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project_id", "root_path", "label", "shard_path", "status", "freshness",
+        "graph_sha256", "graph_revision", "node_count", "edge_count", "coverage", "quota", "node_refs"
+      ],
+      "properties": {
+        "project_id": {"$ref": "#/$defs/projectId"},
+        "root_path": {"type": "string", "minLength": 1},
+        "label": {"type": ["string", "null"], "maxLength": 256},
+        "shard_path": {"type": "string", "minLength": 1},
+        "status": {"enum": ["READY", "MISSING_ROOT", "MISSING_SHARD", "STALE"]},
+        "freshness": {"enum": ["UNKNOWN", "CURRENT", "STALE", "MISSING"]},
+        "graph_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "graph_revision": {"type": ["string", "null"]},
+        "node_count": {"type": ["integer", "null"], "minimum": 0},
+        "edge_count": {"type": ["integer", "null"], "minimum": 0},
+        "coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["file_count", "word_count", "observed_at"],
+          "properties": {
+            "file_count": {"type": ["integer", "null"], "minimum": 0},
+            "word_count": {"type": ["integer", "null"], "minimum": 0},
+            "observed_at": {"type": ["string", "null"], "format": "date-time"}
+          }
+        },
+        "quota": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["allocated_bytes", "limit_bytes", "status"],
+          "properties": {
+            "allocated_bytes": {"type": ["integer", "null"], "minimum": 0},
+            "limit_bytes": {"const": 1073741824},
+            "status": {"enum": ["OK", "WARNING", "LIMIT", "UNKNOWN", "MISSING"]}
+          }
+        },
+        "node_refs": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/nodeRef"},
+          "uniqueItems": true
+        }
+      }
+    },
+    "freshnessEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_graph_sha256", "target_graph_sha256", "checked_at"],
+      "properties": {
+        "source_graph_sha256": {"$ref": "#/$defs/projectId"},
+        "target_graph_sha256": {"$ref": "#/$defs/projectId"},
+        "source_sha256": {"$ref": "#/$defs/projectId"},
+        "target_sha256": {"$ref": "#/$defs/projectId"},
+        "checked_at": {"type": "string", "format": "date-time"}
+      }
+    },
+    "link": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source", "target", "relation", "confidence", "status", "source_file", "source_location", "freshness"
+      ],
+      "properties": {
+        "source": {"$ref": "#/$defs/nodeRef"},
+        "target": {"$ref": "#/$defs/nodeRef"},
+        "relation": {"type": "string", "minLength": 1, "maxLength": 128},
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        "status": {"enum": ["EXTRACTED", "INFERRED", "AMBIGUOUS", "USER_VERIFIED"]},
+        "source_file": {"$ref": "#/$defs/relativeSource"},
+        "source_location": {"type": "string", "maxLength": 2048},
+        "freshness": {"$ref": "#/$defs/freshnessEvidence"}
+      }
+    }
+  }
+}

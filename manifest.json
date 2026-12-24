@@ -1,9 +1,9 @@
 {
-  "name": "AI Engineering Core",
+  "name": "Agent Ecosystem Core",
   "version": "1.0.0",
   "manifest_version": 1,
   "installation_root": ".",
-  "runtime": "Python standard library; no background service",
+  "runtime": "Core AEC CLI, routing, and chat memory use Python standard library; chat memory adds no new package; optional visual-rendering scripts use host-provided Pillow and DejaVu Sans fonts (not bundled); optional Chrome DevTools MCP is invoked by npx; optional one-shot local transcript import worker",
   "components": [
     {
       "name": "aec-context-efficiency",
@@ -11,7 +11,14 @@
       "version": "1.0.0",
       "path": "skills/aec-context-efficiency/SKILL.md",
       "purpose": "Reduce irrelevant context and repeated work while preserving task intent, evidence, and quality",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_local_only",
+      "rights_review_status": "generated_output_no_license_grant",
+      "files": [
+        "skills/aec-context-efficiency/SKILL.md"
+      ],
+      "rights_scope": "generated_output",
+      "creation_origin": "assistant_generated"
     },
     {
       "name": "aec",
@@ -19,15 +26,80 @@
       "version": "1.0.0",
       "path": "~/.local/bin/aec",
       "purpose": "User-level command; symlink to central implementation",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
     },
     {
       "name": "AEC CLI implementation",
       "type": "script",
       "version": "1.0.0",
       "path": "scripts/aec",
-      "purpose": "Global installation, skill lifecycle, onboarding, scanning, audit, report, backup/rollback",
-      "status": "installed"
+      "purpose": "Global installation, skill lifecycle and routing, task capability negotiation, onboarding, scanning, audit, report, backup/rollback",
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
+    },
+    {
+      "name": "AEC external Graphify parent registry",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/graphify_registry.py",
+      "purpose": "Manage explicitly registered external Graphify roots, stable shard identity, metadata, and provenance references",
+      "status": "installed",
+      "creation_origin": "assistant_generated",
+      "rights_scope": "generated_output",
+      "rights_review_status": "generated_output_no_license_grant",
+      "distribution_scope": "aec_repository_source"
+    },
+    {
+      "name": "AEC native worker profile manager",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/client_agents.py",
+      "purpose": "Install, inspect, and safely remove model-neutral native worker roles for Codex and Claude clients",
+      "status": "installed",
+      "creation_origin": "assistant_generated",
+      "rights_scope": "generated_output",
+      "rights_review_status": "generated_output_no_license_grant",
+      "distribution_scope": "aec_repository_source"
+    },
+    {
+      "name": "AEC native worker model discovery",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/subagent_models.py",
+      "purpose": "Inspect model choices from installed native clients and bounded local model servers",
+      "status": "installed",
+      "creation_origin": "assistant_generated",
+      "rights_scope": "generated_output",
+      "rights_review_status": "generated_output_no_license_grant",
+      "distribution_scope": "aec_repository_source"
+    },
+    {
+      "name": "AEC local browser bridge manager",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/browser_bridge.py",
+      "purpose": "Configure, inspect, and remove a dedicated persistent Chrome DevTools MCP profile for local Codex and Claude clients",
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
+    },
+    {
+      "name": "AEC task capability contracts",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/capability_adapters.py",
+      "purpose": "Negotiate task capabilities from current host-reported provider, browser, and native permissions without executing actions",
+      "status": "installed",
+      "creation_origin": "assistant_generated",
+      "rights_scope": "generated_output",
+      "rights_review_status": "generated_output_no_license_grant",
+      "distribution_scope": "aec_repository_source"
     },
     {
       "name": "AEC test runner",
@@ -35,7 +107,10 @@
       "version": "1.0.0",
       "path": "scripts/test_runner.py",
       "purpose": "Run tests in an isolated process scope and clean up AEC-owned child processes",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
     },
     {
       "name": "AEC path resolver",
@@ -43,7 +118,10 @@
       "version": "1.0.0",
       "path": "scripts/paths.py",
       "purpose": "Resolve the AEC installation and Codex configuration roots",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
     },
     {
       "name": "Global skill lifecycle manager",
@@ -51,7 +129,32 @@
       "version": "1.0.0",
       "path": "scripts/skill_manager.py",
       "purpose": "Validate, add, update, batch-update, integrate, inventory and remove AEC-managed global skills from saved local or GitHub sources",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
+    },
+    {
+      "name": "Fast project-aware skill router",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/skill_router.py",
+      "purpose": "Recommend up to five distinct-intent installed skills from English/Indonesian prompt aliases and bounded frontmatter metadata; the current prompt is primary, project markers are secondary, and the active client controls skill activation",
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
+    },
+    {
+      "name": "Skill component rights validator",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/skill_components.py",
+      "purpose": "Enforce that third-party skills stay local_external across routing, inventory, and AEC release/update payloads",
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
     },
     {
       "name": "Global skill source resolver",
@@ -59,7 +162,10 @@
       "version": "1.0.0",
       "path": "scripts/skill_sources.py",
       "purpose": "Resolve local or public GitHub skill sources without executing downloaded content",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
     },
     {
       "name": "Quality evaluator",
@@ -67,7 +173,10 @@
       "version": "1.0.0",
       "path": "scripts/quality.py",
       "purpose": "Evidence-based scoring and mandatory acceptance gates",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
     },
     {
       "name": "ARCHITECTURE_POLICY",
@@ -75,7 +184,10 @@
       "version": "1.0.0",
       "path": "core/ARCHITECTURE_POLICY.md",
       "purpose": "Global agent engineering policy",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
     },
     {
       "name": "CONTEXT_POLICY",
@@ -83,7 +195,10 @@
       "version": "1.0.0",
       "path": "core/CONTEXT_POLICY.md",
       "purpose": "Global agent engineering policy",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
     },
     {
       "name": "DOCUMENTATION_POLICY",
@@ -91,7 +206,10 @@
       "version": "1.0.0",
       "path": "core/DOCUMENTATION_POLICY.md",
       "purpose": "Global agent engineering policy",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
     },
     {
       "name": "ENGINEERING_RULES",
@@ -99,7 +217,10 @@
       "version": "1.0.0",
       "path": "core/ENGINEERING_RULES.md",
       "purpose": "Global agent engineering policy",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
     },
     {
       "name": "EXECUTION_POLICY",
@@ -107,7 +228,10 @@
       "version": "1.0.0",
       "path": "core/EXECUTION_POLICY.md",
       "purpose": "Global agent engineering policy",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
     },
     {
       "name": "PRODUCT_POLICY",
@@ -115,7 +239,10 @@
       "version": "1.0.0",
       "path": "core/PRODUCT_POLICY.md",
       "purpose": "Global agent engineering policy",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
     },
     {
       "name": "PROJECT_DISCOVERY",
@@ -123,7 +250,10 @@
       "version": "1.0.0",
       "path": "core/PROJECT_DISCOVERY.md",
       "purpose": "Global agent engineering policy",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
     },
     {
       "name": "QUALITY_GATES",
@@ -131,7 +261,10 @@
       "version": "1.0.0",
       "path": "core/QUALITY_GATES.md",
       "purpose": "Global agent engineering policy",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
     },
     {
       "name": "SECURITY_POLICY",
@@ -139,7 +272,10 @@
       "version": "1.0.0",
       "path": "core/SECURITY_POLICY.md",
       "purpose": "Global agent engineering policy",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
     },
     {
       "name": "aec-architecture",
@@ -147,7 +283,14 @@
       "version": "1.0.0",
       "path": "skills/aec-architecture/SKILL.md",
       "purpose": "Reusable engineering workflow",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_local_only",
+      "rights_review_status": "generated_output_no_license_grant",
+      "files": [
+        "skills/aec-architecture/SKILL.md"
+      ],
+      "rights_scope": "generated_output",
+      "creation_origin": "assistant_generated"
     },
     {
       "name": "aec-engineering-governance",
@@ -155,7 +298,14 @@
       "version": "1.0.0",
       "path": "skills/aec-engineering-governance/SKILL.md",
       "purpose": "Reusable engineering workflow",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_local_only",
+      "rights_review_status": "generated_output_no_license_grant",
+      "files": [
+        "skills/aec-engineering-governance/SKILL.md"
+      ],
+      "rights_scope": "generated_output",
+      "creation_origin": "assistant_generated"
     },
     {
       "name": "aec-implementation",
@@ -163,7 +313,14 @@
       "version": "1.0.0",
       "path": "skills/aec-implementation/SKILL.md",
       "purpose": "Reusable engineering workflow",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_local_only",
+      "rights_review_status": "generated_output_no_license_grant",
+      "files": [
+        "skills/aec-implementation/SKILL.md"
+      ],
+      "rights_scope": "generated_output",
+      "creation_origin": "assistant_generated"
     },
     {
       "name": "aec-product-requirements",
@@ -171,7 +328,14 @@
       "version": "1.0.0",
       "path": "skills/aec-product-requirements/SKILL.md",
       "purpose": "Reusable engineering workflow",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_local_only",
+      "rights_review_status": "generated_output_no_license_grant",
+      "files": [
+        "skills/aec-product-requirements/SKILL.md"
+      ],
+      "rights_scope": "generated_output",
+      "creation_origin": "assistant_generated"
     },
     {
       "name": "aec-project-discovery",
@@ -179,7 +343,14 @@
       "version": "1.0.0",
       "path": "skills/aec-project-discovery/SKILL.md",
       "purpose": "Reusable engineering workflow",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_local_only",
+      "rights_review_status": "generated_output_no_license_grant",
+      "files": [
+        "skills/aec-project-discovery/SKILL.md"
+      ],
+      "rights_scope": "generated_output",
+      "creation_origin": "assistant_generated"
     },
     {
       "name": "aec-quality-assurance",
@@ -187,7 +358,14 @@
       "version": "1.0.0",
       "path": "skills/aec-quality-assurance/SKILL.md",
       "purpose": "Reusable engineering workflow",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_local_only",
+      "rights_review_status": "generated_output_no_license_grant",
+      "files": [
+        "skills/aec-quality-assurance/SKILL.md"
+      ],
+      "rights_scope": "generated_output",
+      "creation_origin": "assistant_generated"
     },
     {
       "name": "aec-release-readiness",
@@ -195,7 +373,14 @@
       "version": "1.0.0",
       "path": "skills/aec-release-readiness/SKILL.md",
       "purpose": "Reusable engineering workflow",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_local_only",
+      "rights_review_status": "generated_output_no_license_grant",
+      "files": [
+        "skills/aec-release-readiness/SKILL.md"
+      ],
+      "rights_scope": "generated_output",
+      "creation_origin": "assistant_generated"
     },
     {
       "name": "aec-security-performance",
@@ -203,7 +388,14 @@
       "version": "1.0.0",
       "path": "skills/aec-security-performance/SKILL.md",
       "purpose": "Reusable engineering workflow",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_local_only",
+      "rights_review_status": "generated_output_no_license_grant",
+      "files": [
+        "skills/aec-security-performance/SKILL.md"
+      ],
+      "rights_scope": "generated_output",
+      "creation_origin": "assistant_generated"
     },
     {
       "name": "aec-uiux-browser",
@@ -211,7 +403,14 @@
       "version": "1.0.0",
       "path": "skills/aec-uiux-browser/SKILL.md",
       "purpose": "Reusable engineering workflow",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_local_only",
+      "rights_review_status": "generated_output_no_license_grant",
+      "files": [
+        "skills/aec-uiux-browser/SKILL.md"
+      ],
+      "rights_scope": "generated_output",
+      "creation_origin": "assistant_generated"
     },
     {
       "name": "aec-desktop-bridge",
@@ -219,7 +418,15 @@
       "version": "1.0.0",
       "path": "skills/aec-desktop-bridge/SKILL.md",
       "purpose": "Safely inspect supported local desktop applications through available MCP/accessibility tools",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_local_only",
+      "rights_review_status": "generated_output_no_license_grant",
+      "files": [
+        "skills/aec-desktop-bridge/SKILL.md",
+        "skills/aec-desktop-bridge/agents/openai.yaml"
+      ],
+      "rights_scope": "generated_output",
+      "creation_origin": "assistant_generated"
     },
     {
       "name": "aec-career-profile",
@@ -227,16 +434,29 @@
       "version": "1.0.0",
       "path": "skills/aec-career-profile/SKILL.md",
       "purpose": "Automatically review, score and suggest technical resume/CV/profile improvements; save edits only after user confirmation",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_local_only",
+      "rights_review_status": "generated_output_no_license_grant",
+      "files": [
+        "skills/aec-career-profile/SKILL.md",
+        "skills/aec-career-profile/references/review-rubric.md"
+      ],
+      "rights_scope": "generated_output",
+      "creation_origin": "assistant_generated"
     },
     {
       "name": "ponytail",
       "type": "skill",
       "version": "5.3.3",
       "path": "skills/ponytail/SKILL.md",
-      "purpose": "Optional concise implementation workflow from an MIT-licensed upstream skill",
-      "source": "https://github.com/DietrichGebert/ponytail/tree/v5.3.3/skills/ponytail",
-      "status": "installed"
+      "source": "https://github.com/DietrichGebert/ponytail/tree/7801d061243d7b753bad0e0b3c057cd250b11755/skills/ponytail",
+      "status": "installed",
+      "distribution_scope": "local_external",
+      "rights_scope": "third_party",
+      "license": "MIT",
+      "rights_review_status": "upstream_license_retained",
+      "rights_holder": "DietrichGebert",
+      "source_revision": "7801d061243d7b753bad0e0b3c057cd250b11755"
     },
     {
       "name": "enterprise",
@@ -244,7 +464,95 @@
       "version": "1.0.0",
       "path": "templates/enterprise",
       "purpose": "enterprise project documentation profile",
-      "status": "installed"
+      "status": "installed",
+      "files": [
+        "templates/enterprise/AGENTS.md",
+        "templates/enterprise/CLAUDE.md",
+        "templates/enterprise/DECISIONS.md",
+        "templates/enterprise/README.md",
+        "templates/enterprise/artifacts/acceptance/README.md",
+        "templates/enterprise/artifacts/audit-reports/README.md",
+        "templates/enterprise/artifacts/coverage/README.md",
+        "templates/enterprise/artifacts/performance/README.md",
+        "templates/enterprise/artifacts/screenshots/README.md",
+        "templates/enterprise/artifacts/test-results/README.md",
+        "templates/enterprise/docs/00-product/ASSUMPTIONS.md",
+        "templates/enterprise/docs/00-product/BUSINESS_REQUIREMENTS.md",
+        "templates/enterprise/docs/00-product/CONCEPT.md",
+        "templates/enterprise/docs/00-product/OPEN_QUESTIONS.md",
+        "templates/enterprise/docs/00-product/PRD.md",
+        "templates/enterprise/docs/00-product/SCOPE.md",
+        "templates/enterprise/docs/00-product/SUCCESS_METRICS.md",
+        "templates/enterprise/docs/00-product/USER_JOURNEYS.md",
+        "templates/enterprise/docs/00-product/USER_PERSONAS.md",
+        "templates/enterprise/docs/00-product/VISION.md",
+        "templates/enterprise/docs/01-requirements/ACCEPTANCE_CRITERIA.md",
+        "templates/enterprise/docs/01-requirements/BUSINESS_RULES.md",
+        "templates/enterprise/docs/01-requirements/FUNCTIONAL_REQUIREMENTS.md",
+        "templates/enterprise/docs/01-requirements/NON_FUNCTIONAL_REQUIREMENTS.md",
+        "templates/enterprise/docs/01-requirements/REQUIREMENTS_TRACEABILITY.md",
+        "templates/enterprise/docs/01-requirements/SRS.md",
+        "templates/enterprise/docs/02-architecture/API_CONTRACTS.md",
+        "templates/enterprise/docs/02-architecture/ARCHITECTURE.md",
+        "templates/enterprise/docs/02-architecture/COMPONENT_DESIGN.md",
+        "templates/enterprise/docs/02-architecture/DATA_MODEL.md",
+        "templates/enterprise/docs/02-architecture/DEPLOYMENT_ARCHITECTURE.md",
+        "templates/enterprise/docs/02-architecture/INTEGRATION_DESIGN.md",
+        "templates/enterprise/docs/02-architecture/SCALABILITY.md",
+        "templates/enterprise/docs/02-architecture/SYSTEM_CONTEXT.md",
+        "templates/enterprise/docs/02-architecture/TECH_STACK.md",
+        "templates/enterprise/docs/02-architecture/decisions/ADR-template.md",
+        "templates/enterprise/docs/03-design/ACCESSIBILITY.md",
+        "templates/enterprise/docs/03-design/COMPONENT_SPECIFICATIONS.md",
+        "templates/enterprise/docs/03-design/DESIGN_SYSTEM.md",
+        "templates/enterprise/docs/03-design/INFORMATION_ARCHITECTURE.md",
+        "templates/enterprise/docs/03-design/RESPONSIVE_DESIGN.md",
+        "templates/enterprise/docs/03-design/UI_UX_SPEC.md",
+        "templates/enterprise/docs/03-design/USER_FLOWS.md",
+        "templates/enterprise/docs/03-design/references/README.md",
+        "templates/enterprise/docs/04-engineering/CODING_STANDARDS.md",
+        "templates/enterprise/docs/04-engineering/DEFINITION_OF_DONE.md",
+        "templates/enterprise/docs/04-engineering/DEPENDENCY_POLICY.md",
+        "templates/enterprise/docs/04-engineering/DEVELOPMENT_WORKFLOW.md",
+        "templates/enterprise/docs/04-engineering/ERROR_HANDLING.md",
+        "templates/enterprise/docs/04-engineering/LOGGING_OBSERVABILITY.md",
+        "templates/enterprise/docs/04-engineering/TESTING_STRATEGY.md",
+        "templates/enterprise/docs/05-security/PRIVACY.md",
+        "templates/enterprise/docs/05-security/RISK_REGISTER.md",
+        "templates/enterprise/docs/05-security/SECURITY_REQUIREMENTS.md",
+        "templates/enterprise/docs/05-security/SECURITY_TESTING.md",
+        "templates/enterprise/docs/05-security/THREAT_MODEL.md",
+        "templates/enterprise/docs/06-planning/BACKLOG.md",
+        "templates/enterprise/docs/06-planning/MASTER_STATUS.md",
+        "templates/enterprise/docs/06-planning/RELEASE_PLAN.md",
+        "templates/enterprise/docs/06-planning/ROADMAP.md",
+        "templates/enterprise/docs/06-planning/phases/phase-template/ACCEPTANCE.md",
+        "templates/enterprise/docs/06-planning/phases/phase-template/HANDOFF.md",
+        "templates/enterprise/docs/06-planning/phases/phase-template/PLAN.md",
+        "templates/enterprise/docs/06-planning/phases/phase-template/REPORT.md",
+        "templates/enterprise/docs/06-planning/phases/phase-template/RISKS.md",
+        "templates/enterprise/docs/06-planning/phases/phase-template/TASKS.md",
+        "templates/enterprise/docs/06-planning/phases/phase-template/TEST_PLAN.md",
+        "templates/enterprise/docs/07-operations/CI_CD.md",
+        "templates/enterprise/docs/07-operations/DEPLOYMENT.md",
+        "templates/enterprise/docs/07-operations/DISASTER_RECOVERY.md",
+        "templates/enterprise/docs/07-operations/ENVIRONMENT_SETUP.md",
+        "templates/enterprise/docs/07-operations/MONITORING.md",
+        "templates/enterprise/docs/07-operations/RUNBOOK.md",
+        "templates/enterprise/docs/08-quality/PERFORMANCE_BASELINE.md",
+        "templates/enterprise/docs/08-quality/QUALITY_RUBRIC.md",
+        "templates/enterprise/docs/08-quality/REGRESSION_PLAN.md",
+        "templates/enterprise/docs/08-quality/RELEASE_READINESS.md",
+        "templates/enterprise/docs/08-quality/TEST_PLAN.md",
+        "templates/enterprise/docs/09-context/CHANGELOG.md",
+        "templates/enterprise/docs/09-context/DECISION_LOG.md",
+        "templates/enterprise/docs/09-context/HANDOFF.md",
+        "templates/enterprise/docs/09-context/KNOWN_ISSUES.md",
+        "templates/enterprise/docs/PROJECT_INDEX.md"
+      ],
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
     },
     {
       "name": "minimal",
@@ -252,7 +560,17 @@
       "version": "1.0.0",
       "path": "templates/minimal",
       "purpose": "minimal project documentation profile",
-      "status": "installed"
+      "status": "installed",
+      "files": [
+        "templates/minimal/AGENTS.md",
+        "templates/minimal/PROJECT.md",
+        "templates/minimal/README.md",
+        "templates/minimal/REQUIREMENTS.md",
+        "templates/minimal/STATUS.md"
+      ],
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
     },
     {
       "name": "standard",
@@ -260,7 +578,32 @@
       "version": "1.0.0",
       "path": "templates/standard",
       "purpose": "standard project documentation profile",
-      "status": "installed"
+      "status": "installed",
+      "files": [
+        "templates/standard/AGENTS.md",
+        "templates/standard/docs/ARCHITECTURE.md",
+        "templates/standard/docs/BUSINESS_REQUIREMENTS.md",
+        "templates/standard/docs/FUNCTIONAL_REQUIREMENTS.md",
+        "templates/standard/docs/HANDOFF.md",
+        "templates/standard/docs/IMPLEMENTATION_ROADMAP.md",
+        "templates/standard/docs/MASTER_STATUS.md",
+        "templates/standard/docs/NON_FUNCTIONAL_REQUIREMENTS.md",
+        "templates/standard/docs/PRD.md",
+        "templates/standard/docs/PRODUCT_CONCEPT.md",
+        "templates/standard/docs/PROJECT_INDEX.md",
+        "templates/standard/docs/QUALITY_RUBRIC.md",
+        "templates/standard/docs/REQUIREMENTS_TRACEABILITY.md",
+        "templates/standard/docs/ROADMAP.md",
+        "templates/standard/docs/SCOPE.md",
+        "templates/standard/docs/SECURITY.md",
+        "templates/standard/docs/SRS.md",
+        "templates/standard/docs/TECH_STACK.md",
+        "templates/standard/docs/TESTING_STRATEGY.md",
+        "templates/standard/docs/UI_UX_SPEC.md"
+      ],
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
     },
     {
       "name": "claude",
@@ -268,7 +611,22 @@
       "version": "1.0.0",
       "path": "adapters/claude/README.md",
       "purpose": "Native agent adapter documentation/configuration",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
+    },
+    {
+      "name": "Claude AEC worker role",
+      "type": "agent-adapter",
+      "version": "1.0.0",
+      "path": "adapters/claude/agents/aec-worker.md",
+      "purpose": "Model-neutral native Claude worker role installed through aec agents setup",
+      "status": "installed",
+      "creation_origin": "assistant_generated",
+      "rights_scope": "generated_output",
+      "rights_review_status": "generated_output_no_license_grant",
+      "distribution_scope": "aec_repository_source"
     },
     {
       "name": "codex",
@@ -276,7 +634,22 @@
       "version": "1.0.0",
       "path": "adapters/codex/README.md",
       "purpose": "Native agent adapter documentation/configuration",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
+    },
+    {
+      "name": "Codex AEC worker role",
+      "type": "agent-adapter",
+      "version": "1.0.0",
+      "path": "adapters/codex/agents/aec-worker.toml",
+      "purpose": "Model-neutral native Codex worker role installed through aec agents setup",
+      "status": "installed",
+      "creation_origin": "assistant_generated",
+      "rights_scope": "generated_output",
+      "rights_review_status": "generated_output_no_license_grant",
+      "distribution_scope": "aec_repository_source"
     },
     {
       "name": "Installation schema",
@@ -284,7 +657,22 @@
       "version": "1.0.0",
       "path": "schemas/installation-registry.schema.json",
       "purpose": "Registry shape validation",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
+    },
+    {
+      "name": "Graphify parent registry schema",
+      "type": "schema",
+      "version": "1.0.0",
+      "path": "schemas/graphify-parent-registry.schema.json",
+      "purpose": "Versioned shape for external Graphify parent root and cross-shard metadata",
+      "status": "installed",
+      "creation_origin": "assistant_generated",
+      "rights_scope": "generated_output",
+      "rights_review_status": "generated_output_no_license_grant",
+      "distribution_scope": "aec_repository_source"
     },
     {
       "name": "Integration descriptors",
@@ -292,7 +680,10 @@
       "version": "1.0.0",
       "path": "integrations/README.md",
       "purpose": "Integration evaluation and setup notes; no priority MCP server is installed",
-      "status": "documentation-only"
+      "status": "documentation-only",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
     },
     {
       "name": "GitHub connected app",
@@ -300,7 +691,10 @@
       "version": "1.0.0",
       "path": "ChatGPT GitHub connector",
       "purpose": "Authenticated read-only GitHub metadata capability",
-      "status": "host-managed"
+      "status": "host-managed",
+      "distribution_scope": "host_external",
+      "rights_scope": "unresolved",
+      "rights_review_status": "host_external_not_vendored"
     },
     {
       "name": "Context7 MCP",
@@ -308,7 +702,10 @@
       "version": "1.0.0",
       "path": "~/.codex/config.toml",
       "purpose": "Library documentation lookup",
-      "status": "not-installed"
+      "status": "not-installed",
+      "distribution_scope": "host_external",
+      "rights_scope": "unresolved",
+      "rights_review_status": "host_external_not_vendored"
     },
     {
       "name": "Playwright MCP",
@@ -316,15 +713,47 @@
       "version": "1.0.0",
       "path": "~/.codex/config.toml",
       "purpose": "Browser automation",
-      "status": "not-installed"
+      "status": "not-installed",
+      "distribution_scope": "host_external",
+      "rights_scope": "unresolved",
+      "rights_review_status": "host_external_not_vendored"
     },
     {
       "name": "Chrome DevTools MCP",
       "type": "MCP server",
       "version": "1.0.0",
       "path": "~/.codex/config.toml",
-      "purpose": "Browser DOM/console/network and performance inspection",
-      "status": "not-installed"
+      "purpose": "Optional client-managed browser DOM/console/network and performance inspection; attaching to an existing Chrome profile requires user-controlled Remote Debugging and per-session approval",
+      "status": "not-installed",
+      "distribution_scope": "host_external",
+      "rights_scope": "unresolved",
+      "rights_review_status": "host_external_not_vendored"
+    },
+    {
+      "name": "Pillow optional rendering dependency",
+      "type": "runtime dependency",
+      "version": "host-provided",
+      "path": "Python environment; scripts/render_aec_visual_guide.py and scripts/render_skill_visuals.py",
+      "purpose": "Image and text rendering for optional visual-guide utilities; not required by the AEC CLI, skill router, or chat memory",
+      "source": "https://pillow.readthedocs.io/en/stable/about.html",
+      "license": "MIT-CMU",
+      "rights_scope": "third_party",
+      "distribution_scope": "host_external",
+      "status": "optional_not_bundled",
+      "rights_review_status": "host_external_not_vendored"
+    },
+    {
+      "name": "DejaVu Sans optional host fonts",
+      "type": "runtime asset",
+      "version": "host-provided",
+      "path": "/usr/share/fonts/truetype/dejavu on the audited Linux host",
+      "purpose": "Font files used by optional visual-guide utilities; AEC does not bundle font files",
+      "source": "https://dejavu-fonts.github.io/",
+      "license": "Bitstream Vera; DejaVu changes public domain",
+      "rights_scope": "third_party",
+      "distribution_scope": "host_external",
+      "status": "optional_host_asset",
+      "rights_review_status": "host_external_not_vendored"
     },
     {
       "name": "GitHub MCP",
@@ -332,142 +761,220 @@
       "version": "1.0.0",
       "path": "~/.codex/config.toml",
       "purpose": "GitHub repository operations",
-      "status": "not-installed"
+      "status": "not-installed",
+      "distribution_scope": "host_external",
+      "rights_scope": "unresolved",
+      "rights_review_status": "host_external_not_vendored"
     },
     {
       "name": "brainstorming",
       "type": "skill",
       "version": "22f0b463e7a5",
       "path": "skills/brainstorming/SKILL.md",
-      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
       "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/brainstorming",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "local_external",
+      "rights_scope": "third_party",
+      "license": "MIT",
+      "rights_review_status": "upstream_license_retained",
+      "rights_holder": "Jesse Vincent",
+      "source_revision": "22f0b463e7a5e579904dd6211a520321035526f7"
     },
     {
       "name": "diagnosing-superpowers",
       "type": "skill",
       "version": "22f0b463e7a5",
       "path": "skills/diagnosing-superpowers/SKILL.md",
-      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
       "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/diagnosing-superpowers",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "local_external",
+      "rights_scope": "third_party",
+      "license": "MIT",
+      "rights_review_status": "upstream_license_retained",
+      "rights_holder": "Jesse Vincent",
+      "source_revision": "22f0b463e7a5e579904dd6211a520321035526f7"
     },
     {
       "name": "dispatching-parallel-agents",
       "type": "skill",
       "version": "22f0b463e7a5",
       "path": "skills/dispatching-parallel-agents/SKILL.md",
-      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
       "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/dispatching-parallel-agents",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "local_external",
+      "rights_scope": "third_party",
+      "license": "MIT",
+      "rights_review_status": "upstream_license_retained",
+      "rights_holder": "Jesse Vincent",
+      "source_revision": "22f0b463e7a5e579904dd6211a520321035526f7"
     },
     {
       "name": "executing-plans",
       "type": "skill",
       "version": "22f0b463e7a5",
       "path": "skills/executing-plans/SKILL.md",
-      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
       "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/executing-plans",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "local_external",
+      "rights_scope": "third_party",
+      "license": "MIT",
+      "rights_review_status": "upstream_license_retained",
+      "rights_holder": "Jesse Vincent",
+      "source_revision": "22f0b463e7a5e579904dd6211a520321035526f7"
     },
     {
       "name": "finishing-a-development-branch",
       "type": "skill",
       "version": "22f0b463e7a5",
       "path": "skills/finishing-a-development-branch/SKILL.md",
-      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
       "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/finishing-a-development-branch",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "local_external",
+      "rights_scope": "third_party",
+      "license": "MIT",
+      "rights_review_status": "upstream_license_retained",
+      "rights_holder": "Jesse Vincent",
+      "source_revision": "22f0b463e7a5e579904dd6211a520321035526f7"
     },
     {
       "name": "receiving-code-review",
       "type": "skill",
       "version": "22f0b463e7a5",
       "path": "skills/receiving-code-review/SKILL.md",
-      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
       "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/receiving-code-review",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "local_external",
+      "rights_scope": "third_party",
+      "license": "MIT",
+      "rights_review_status": "upstream_license_retained",
+      "rights_holder": "Jesse Vincent",
+      "source_revision": "22f0b463e7a5e579904dd6211a520321035526f7"
     },
     {
       "name": "requesting-code-review",
       "type": "skill",
       "version": "22f0b463e7a5",
       "path": "skills/requesting-code-review/SKILL.md",
-      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
       "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/requesting-code-review",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "local_external",
+      "rights_scope": "third_party",
+      "license": "MIT",
+      "rights_review_status": "upstream_license_retained",
+      "rights_holder": "Jesse Vincent",
+      "source_revision": "22f0b463e7a5e579904dd6211a520321035526f7"
     },
     {
       "name": "subagent-driven-development",
       "type": "skill",
       "version": "22f0b463e7a5",
       "path": "skills/subagent-driven-development/SKILL.md",
-      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
       "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/subagent-driven-development",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "local_external",
+      "rights_scope": "third_party",
+      "license": "MIT",
+      "rights_review_status": "upstream_license_retained",
+      "rights_holder": "Jesse Vincent",
+      "source_revision": "22f0b463e7a5e579904dd6211a520321035526f7"
     },
     {
       "name": "systematic-debugging",
       "type": "skill",
       "version": "22f0b463e7a5",
       "path": "skills/systematic-debugging/SKILL.md",
-      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
       "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/systematic-debugging",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "local_external",
+      "rights_scope": "third_party",
+      "license": "MIT",
+      "rights_review_status": "upstream_license_retained",
+      "rights_holder": "Jesse Vincent",
+      "source_revision": "22f0b463e7a5e579904dd6211a520321035526f7"
     },
     {
       "name": "test-driven-development",
       "type": "skill",
       "version": "22f0b463e7a5",
       "path": "skills/test-driven-development/SKILL.md",
-      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
       "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/test-driven-development",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "local_external",
+      "rights_scope": "third_party",
+      "license": "MIT",
+      "rights_review_status": "upstream_license_retained",
+      "rights_holder": "Jesse Vincent",
+      "source_revision": "22f0b463e7a5e579904dd6211a520321035526f7"
     },
     {
       "name": "using-git-worktrees",
       "type": "skill",
       "version": "22f0b463e7a5",
       "path": "skills/using-git-worktrees/SKILL.md",
-      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
       "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/using-git-worktrees",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "local_external",
+      "rights_scope": "third_party",
+      "license": "MIT",
+      "rights_review_status": "upstream_license_retained",
+      "rights_holder": "Jesse Vincent",
+      "source_revision": "22f0b463e7a5e579904dd6211a520321035526f7"
     },
     {
       "name": "using-superpowers",
       "type": "skill",
       "version": "22f0b463e7a5",
       "path": "skills/using-superpowers/SKILL.md",
-      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
       "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/using-superpowers",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "local_external",
+      "rights_scope": "third_party",
+      "license": "MIT",
+      "rights_review_status": "upstream_license_retained",
+      "rights_holder": "Jesse Vincent",
+      "source_revision": "22f0b463e7a5e579904dd6211a520321035526f7"
     },
     {
       "name": "verification-before-completion",
       "type": "skill",
       "version": "22f0b463e7a5",
       "path": "skills/verification-before-completion/SKILL.md",
-      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
       "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/verification-before-completion",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "local_external",
+      "rights_scope": "third_party",
+      "license": "MIT",
+      "rights_review_status": "upstream_license_retained",
+      "rights_holder": "Jesse Vincent",
+      "source_revision": "22f0b463e7a5e579904dd6211a520321035526f7"
     },
     {
       "name": "writing-plans",
       "type": "skill",
       "version": "22f0b463e7a5",
       "path": "skills/writing-plans/SKILL.md",
-      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
       "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/writing-plans",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "local_external",
+      "rights_scope": "third_party",
+      "license": "MIT",
+      "rights_review_status": "upstream_license_retained",
+      "rights_holder": "Jesse Vincent",
+      "source_revision": "22f0b463e7a5e579904dd6211a520321035526f7"
     },
     {
       "name": "writing-skills",
       "type": "skill",
       "version": "22f0b463e7a5",
       "path": "skills/writing-skills/SKILL.md",
-      "purpose": "Superpowers workflow skill; source pinned to obra/superpowers 22f0b463e7a5",
       "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/writing-skills",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "local_external",
+      "rights_scope": "third_party",
+      "license": "MIT",
+      "rights_review_status": "upstream_license_retained",
+      "rights_holder": "Jesse Vincent",
+      "source_revision": "22f0b463e7a5e579904dd6211a520321035526f7"
     },
     {
       "name": "aec-image-generation",
@@ -475,7 +982,14 @@
       "version": "1.0.0",
       "path": "skills/aec-image-generation/SKILL.md",
       "purpose": "Route project image generation through a tool exposed by the active AI client; document output and privacy boundaries",
-      "status": "installed"
+      "status": "installed",
+      "distribution_scope": "aec_local_only",
+      "rights_review_status": "generated_output_no_license_grant",
+      "files": [
+        "skills/aec-image-generation/SKILL.md"
+      ],
+      "rights_scope": "generated_output",
+      "creation_origin": "assistant_generated"
     },
     {
       "name": "image-generation-integration",
@@ -483,7 +997,10 @@
       "version": "1.0.0",
       "path": "integrations/image-generation.md",
       "purpose": "AEC image-generation runtime architecture, supported paths, output handling and trust boundaries",
-      "status": "documented"
+      "status": "documented",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
     },
     {
       "name": "AEC system architecture",
@@ -491,7 +1008,10 @@
       "version": "1.0.0",
       "path": "ARCHITECTURE.md",
       "purpose": "Installed system structure, runtime/data flow, command lifecycle and trust boundaries",
-      "status": "documented"
+      "status": "documented",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
     },
     {
       "name": "Default installation state",
@@ -499,7 +1019,344 @@
       "version": "1.0.0",
       "path": "defaults/",
       "purpose": "Clean seed configuration and empty registry for first setup",
-      "status": "installed"
+      "status": "installed",
+      "files": [
+        "defaults/config.toml",
+        "defaults/registry.json"
+      ],
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
+    },
+    {
+      "name": "Local chat memory store",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/chat_memory.py",
+      "purpose": "Private JSONL request points and compact chat archives, with content-addressed images, reports, and lifecycle state",
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
+    },
+    {
+      "name": "Codex and Claude transcript adapters",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/chat_transcripts.py",
+      "purpose": "Local transcript discovery, tolerant JSONL parsing and request-point splitting",
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
+    },
+    {
+      "name": "Resumable chat history importer",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/chat_import.py",
+      "purpose": "Bounded, idempotent local Codex and Claude Code history backfill",
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
+    },
+    {
+      "name": "Chat lifecycle hook dispatcher",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/chat_hooks.py",
+      "purpose": "Fail-open local transcript capture and untrusted, provenance-preserving recall",
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
+    },
+    {
+      "name": "User-level client hook integration",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/chat_integrations.py",
+      "purpose": "Reversible Codex and Claude Code hook registration preserving other settings",
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
+    },
+    {
+      "name": "Chat memory CLI",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/chat_memory_cli.py",
+      "purpose": "aec memory lifecycle, verified compact migration, local import/search, portable backup/restore, compact export and explicit delete controls",
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
+    },
+    {
+      "name": "Portable chat-memory backup and restore",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/chat_memory_backup.py",
+      "purpose": "Create checksum-verified complete local memory backups and restore them to a new root with optional project-path remapping",
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
+    },
+    {
+      "name": "Compact local conversation archives",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/chat_archive.py",
+      "purpose": "Normalize user and assistant messages, deduplicate embedded images, and record compact handling reports",
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
+    },
+    {
+      "name": "Verified chat-memory compaction migration",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/chat_memory_compact.py",
+      "purpose": "Transactional local conversion from raw event archives to compact messages with checksummed reports and search indexes",
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
+    },
+    {
+      "name": "Legacy chat-memory converter",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/chat_memory_migrate.py",
+      "purpose": "Verified one-time conversion from the former SQLite archive to compact chat JSONL and search indexes",
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
+    },
+    {
+      "name": "Portable local file locks",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/file_locks.py",
+      "purpose": "Cross-platform advisory locks for local AEC state and client-hook files",
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
+    },
+    {
+      "name": "antislop",
+      "type": "skill",
+      "version": "local",
+      "path": "skills/antislop/SKILL.md",
+      "status": "installed",
+      "distribution_scope": "local_external",
+      "rights_scope": "third_party",
+      "rights_holder": "Miqdad Badjuber (antislop)",
+      "license": "MIT",
+      "source": "https://github.com/miqdadbadjuber/anti-slop/tree/aff9f88931fd0b168d4d350e6a94c17cd9682c7e/skills/antislop",
+      "source_revision": "aff9f88931fd0b168d4d350e6a94c17cd9682c7e",
+      "rights_review_status": "upstream_license_retained"
+    },
+    {
+      "name": "design-taste-frontend",
+      "type": "skill",
+      "version": "local",
+      "path": "skills/design-taste-frontend/SKILL.md",
+      "status": "installed",
+      "distribution_scope": "local_external",
+      "rights_scope": "third_party",
+      "rights_holder": "Leonxlnx",
+      "license": "MIT",
+      "source": "https://github.com/Leonxlnx/taste-skill/tree/952435f63acece7d2fcb4b4d3c1786c1c43603e0/skills/taste-skill",
+      "source_revision": "952435f63acece7d2fcb4b4d3c1786c1c43603e0",
+      "rights_review_status": "upstream_license_retained"
+    },
+    {
+      "name": "mattpocock-diagnosing-bugs",
+      "type": "skill",
+      "version": "local",
+      "path": "skills/mattpocock-diagnosing-bugs/SKILL.md",
+      "status": "installed",
+      "distribution_scope": "local_external",
+      "rights_scope": "third_party",
+      "rights_holder": "Matt Pocock",
+      "license": "MIT",
+      "rights_review_status": "upstream_license_retained",
+      "source": "https://github.com/mattpocock/skills/tree/3744ea927a04433bce380acf70dcb4e7aa18c217/skills/engineering/diagnosing-bugs",
+      "source_revision": "3744ea927a04433bce380acf70dcb4e7aa18c217"
+    },
+    {
+      "name": "AEC skill prompt-routing hook",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/skill_route_hook.py",
+      "purpose": "Bounded local Codex and Claude prompt routing with skill scope and rights-review metadata",
+      "status": "installed",
+      "creation_origin": "assistant_generated",
+      "rights_scope": "generated_output",
+      "rights_review_status": "generated_output_no_license_grant",
+      "distribution_scope": "aec_repository_source"
+    },
+    {
+      "name": "AEC Windows command launcher",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/aec.cmd",
+      "purpose": "Portable Windows command entry point for the AEC Python CLI",
+      "status": "installed",
+      "rights_review_status": "source_attribution_not_asserted",
+      "rights_scope": "unresolved",
+      "distribution_scope": "aec_repository_source"
+    },
+    {
+      "name": "AEC Windows PowerShell launcher",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/aec.ps1",
+      "purpose": "Portable PowerShell entry point for the AEC Python CLI",
+      "status": "installed",
+      "rights_review_status": "source_attribution_not_asserted",
+      "rights_scope": "unresolved",
+      "distribution_scope": "aec_repository_source"
+    },
+    {
+      "name": "Recommended skill bundle builder",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/build_recommended_skill_bundle.py",
+      "purpose": "Fetch pinned third-party skill sources into a separately scoped bundle while preserving upstream notices",
+      "status": "installed",
+      "rights_review_status": "source_attribution_not_asserted",
+      "rights_scope": "unresolved",
+      "distribution_scope": "aec_repository_source"
+    },
+    {
+      "name": "AEC visual guide renderer",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/render_aec_visual_guide.py",
+      "purpose": "Optional renderer for AEC visual documentation using host-provided dependencies",
+      "status": "installed",
+      "rights_review_status": "source_attribution_not_asserted",
+      "rights_scope": "unresolved",
+      "distribution_scope": "aec_repository_source"
+    },
+    {
+      "name": "AEC skill visual renderer",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/render_skill_visuals.py",
+      "purpose": "Optional renderer for skill visual documentation using host-provided dependencies",
+      "status": "installed",
+      "rights_review_status": "source_attribution_not_asserted",
+      "rights_scope": "unresolved",
+      "distribution_scope": "aec_repository_source"
+    },
+    {
+      "name": "Browser testing integration guide",
+      "type": "integration documentation",
+      "version": "1.0.0",
+      "path": "integrations/browser-testing.md",
+      "purpose": "Document the scope and acceptance checks for an already-open Chrome bridge",
+      "status": "installed",
+      "rights_review_status": "source_attribution_not_asserted",
+      "rights_scope": "unresolved",
+      "distribution_scope": "aec_repository_source"
+    },
+    {
+      "name": "AEC publication candidate source inventory",
+      "type": "source-inventory",
+      "version": "1.0.0",
+      "path": ".",
+      "purpose": "Exact paths changed or added in the current uncommitted AEC candidate and not listed under another component; inventory does not grant a license.",
+      "status": "inventory_only",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted",
+      "files": [
+        ".github/workflows/ci.yml",
+        ".gitignore",
+        "ARCHITECTURE.md",
+        "README.md",
+        "adapters/claude/README.md",
+        "adapters/claude/agents/aec-worker.md",
+        "adapters/codex/README.md",
+        "adapters/codex/agents/aec-worker.toml",
+        "core/CONTEXT_POLICY.md",
+        "core/ENGINEERING_RULES.md",
+        "core/EXECUTION_POLICY.md",
+        "core/PROJECT_DISCOVERY.md",
+        "docs/CHAT_MEMORY.md",
+        "docs/GITHUB_REPOSITORY.md",
+        "docs/INSTALLATION.md",
+        "docs/LICENSING.md",
+        "docs/VERIFICATION_RECORD.md",
+        "docs/decisions/0001-jsonl-chat-memory.md",
+        "docs/decisions/0002-compact-chat-memory.md",
+        "docs/decisions/0003-local-browser-bridge.md",
+        "docs/decisions/0004-local-only-skill-distribution-scope.md",
+        "docs/decisions/2026-12-16-graphify-coordinated-agent-ecosystem.md",
+        "docs/decisions/2026-12-18-graphify-horizontal-resource-policy.md",
+        "docs/portability/MACOS_SMOKE_TEST.md",
+        "docs/portability/SUPPORT_MATRIX.md",
+        "docs/skill-provenance-audit.md",
+        "integrations/README.md",
+        "integrations/browser-testing.md",
+        "manifest.json",
+        "schemas/graphify-parent-registry.schema.json",
+        "scripts/aec",
+        "scripts/aec.cmd",
+        "scripts/browser_bridge.py",
+        "scripts/capability_adapters.py",
+        "scripts/chat_archive.py",
+        "scripts/chat_hooks.py",
+        "scripts/chat_import.py",
+        "scripts/chat_integrations.py",
+        "scripts/chat_memory.py",
+        "scripts/chat_memory_backup.py",
+        "scripts/chat_memory_cli.py",
+        "scripts/chat_memory_compact.py",
+        "scripts/chat_memory_migrate.py",
+        "scripts/chat_transcripts.py",
+        "scripts/client_agents.py",
+        "scripts/file_locks.py",
+        "scripts/graphify_registry.py",
+        "scripts/paths.py",
+        "scripts/render_aec_visual_guide.py",
+        "scripts/render_skill_visuals.py",
+        "scripts/skill_components.py",
+        "scripts/skill_manager.py",
+        "scripts/skill_route_hook.py",
+        "scripts/skill_router.py",
+        "scripts/subagent_models.py",
+        "scripts/test_runner.py",
+        "tests/test_aec.py",
+        "tests/test_browser_bridge.py",
+        "tests/test_capability_adapters.py",
+        "tests/test_chat_hooks.py",
+        "tests/test_chat_import.py",
+        "tests/test_chat_integrations.py",
+        "tests/test_chat_memory.py",
+        "tests/test_chat_memory_cli.py",
+        "tests/test_chat_memory_compact.py",
+        "tests/test_chat_memory_docs.py",
+        "tests/test_chat_memory_e2e.py",
+        "tests/test_chat_memory_migrate.py",
+        "tests/test_chat_transcripts.py",
+        "tests/test_graphify_registry.py",
+        "tests/test_skill_route_hook.py",
+        "tests/test_skill_router.py",
+        "tests/test_subagent_model_cli.py",
+        "tests/test_templates.py",
+        "tests/test_test_runner.py",
+        "tests/test_windows_launchers.py"
+      ]
     }
   ]
 }

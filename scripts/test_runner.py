@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from datetime import datetime, timezone
@@ -22,6 +23,8 @@ CHROME_NAMES = {
     "google-chrome-beta", "google-chrome-dev", "chromium",
     "chromium-browser",
 }
+PROC_ROOT = Path("/proc")
+MAX_OUTPUT_LOG_BYTES = 8 * 1024 * 1024
 
 
 class TestRunError(ValueError):
@@ -54,6 +57,59 @@ def _write_record(path, record):
         except OSError:
             pass
         raise
+
+
+def _open_run_log(path):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    return os.fdopen(fd, "wb")
+
+
+def _capture_output_stream(source, path, max_bytes=MAX_OUTPUT_LOG_BYTES):
+    """Drain a child pipe to a private log, capping stored bytes but counting all output."""
+    total_bytes = 0
+    stored_bytes = 0
+    error = None
+    stream = None
+    try:
+        stream = open(path, "ab", buffering=0)
+    except OSError as exc:
+        error = str(exc)
+    try:
+        while True:
+            chunk = source.read(64 * 1024)
+            if not chunk:
+                break
+            total_bytes += len(chunk)
+            remaining = max(0, max_bytes - stored_bytes)
+            if stream is not None and remaining:
+                try:
+                    stored_bytes += stream.write(chunk[:remaining])
+                except OSError as exc:
+                    error = str(exc)
+                    try:
+                        stream.close()
+                    except OSError:
+                        pass
+                    stream = None
+    except (OSError, ValueError) as exc:
+        error = str(exc)
+    finally:
+        if stream is not None:
+            try:
+                stream.flush()
+                stream.close()
+            except OSError as exc:
+                error = str(exc)
+        try:
+            source.close()
+        except OSError:
+            pass
+    return {
+        "total_bytes": total_bytes,
+        "stored_bytes": stored_bytes,
+        "truncated": total_bytes > stored_bytes,
+        "error": error,
+    }
 
 
 def _runtime_directory(state_root):
@@ -102,6 +158,37 @@ def _prepare_command(command, browser_profile):
     return args, True
 
 
+def _linux_group_has_live_processes(group_id, proc_root=None):
+    """Return whether a Linux process group has live members, or None if unknown."""
+    if proc_root is None:
+        proc_root = PROC_ROOT
+    try:
+        entries = tuple(proc_root.iterdir())
+    except OSError:
+        return None
+
+    for entry in entries:
+        if not entry.name.isdecimal():
+            continue
+        try:
+            stat = (entry / "stat").read_text(encoding="ascii")
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return None
+
+        # comm is parenthesized but may itself contain spaces or parentheses.
+        try:
+            fields = stat.rsplit(")", 1)[1].split()
+            state = fields[0]
+            process_group = int(fields[2])
+        except (IndexError, ValueError):
+            return None
+        if process_group == group_id and state not in {"Z", "X"}:
+            return True
+    return False
+
+
 def _group_exists(group_id):
     try:
         os.killpg(group_id, 0)
@@ -109,6 +196,10 @@ def _group_exists(group_id):
         return False
     except PermissionError:
         return True
+    if sys.platform.startswith("linux"):
+        has_live_processes = _linux_group_has_live_processes(group_id)
+        if has_live_processes is not None:
+            return has_live_processes
     return True
 
 
@@ -281,7 +372,7 @@ class _WindowsJob:
         return self.close() and no_processes
 
 
-def _windows_worker(command, cwd, env):
+def _windows_worker(command, cwd, env, stdout=None, stderr=None):
     creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     worker_script = str(Path(__file__).resolve())
     job = _WindowsJob()
@@ -292,6 +383,8 @@ def _windows_worker(command, cwd, env):
             cwd=str(cwd),
             env=env,
             stdin=subprocess.PIPE,
+            stdout=stdout,
+            stderr=stderr,
             creationflags=creationflags,
         )
         job.assign(worker)
@@ -374,12 +467,27 @@ def run_test(command, cwd, state_root, timeout=None):
             "direct_chrome_isolated": direct_chrome,
         },
         "cleanup": {"status": "pending", "browser_profile_removed": False},
+        "output": {
+            "stdout_log": str(run_dir / "stdout.log"),
+            "stderr_log": str(run_dir / "stderr.log"),
+            "stdout_bytes": 0,
+            "stderr_bytes": 0,
+            "stdout_total_bytes": 0,
+            "stderr_total_bytes": 0,
+            "max_bytes_per_stream": MAX_OUTPUT_LOG_BYTES,
+            "truncated": False,
+            "status": "pending",
+            "permissions": "0600",
+        },
     }
     try:
+        for log_path in (run_dir / "stdout.log", run_dir / "stderr.log"):
+            stream = _open_run_log(log_path)
+            stream.close()
         _write_record(record_path, record)
     except OSError as exc:
         shutil.rmtree(run_dir, ignore_errors=True)
-        raise TestRunError("cannot create the AEC test-run record: " + str(exc)) from exc
+        raise TestRunError("cannot create the AEC test-run record or private output logs: " + str(exc)) from exc
     print("AEC test run " + run_id + " started; owned resources are isolated.", flush=True)
 
     env = os.environ.copy()
@@ -396,6 +504,8 @@ def run_test(command, cwd, state_root, timeout=None):
     exit_code = 2
     cleanup_ok = True
     previous_term = None
+    capture_threads = []
+    capture_results = {}
 
     def handle_term(signum, frame):
         raise _RunInterrupted(signum)
@@ -404,16 +514,32 @@ def run_test(command, cwd, state_root, timeout=None):
         if hasattr(signal, "SIGTERM"):
             previous_term = signal.signal(signal.SIGTERM, handle_term)
         if os.name == "nt":
-            process, job, process_scope = _windows_worker(prepared_command, cwd, env)
+            process, job, process_scope = _windows_worker(
+                prepared_command, cwd, env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
         else:
             process = subprocess.Popen(
                 prepared_command,
                 cwd=str(cwd),
                 env=env,
                 stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 start_new_session=True,
             )
             group_id = process.pid
+        for name, pipe in (("stdout", process.stdout), ("stderr", process.stderr)):
+            if pipe is None:
+                continue
+            thread = threading.Thread(
+                target=lambda key=name, stream=pipe: capture_results.__setitem__(
+                    key, _capture_output_stream(stream, run_dir / f"{key}.log")
+                ),
+                name=f"aec-test-log-{name}",
+                daemon=True,
+            )
+            capture_threads.append(thread)
+            thread.start()
 
         record["status"] = "running"
         record["resources"].update({
@@ -472,6 +598,26 @@ def run_test(command, cwd, state_root, timeout=None):
         except (ValueError, OSError):
             pass
 
+        for thread in capture_threads:
+            thread.join(timeout=5)
+        output_ok = (
+            all(not thread.is_alive() for thread in capture_threads)
+            and len(capture_results) == len(capture_threads)
+        )
+        for name in ("stdout", "stderr"):
+            captured = capture_results.get(name, {
+                "total_bytes": 0, "stored_bytes": 0, "truncated": False, "error": None,
+            })
+            record["output"][name + "_bytes"] = captured["stored_bytes"]
+            record["output"][name + "_total_bytes"] = captured["total_bytes"]
+            record["output"]["truncated"] = record["output"]["truncated"] or captured["truncated"]
+            if captured["error"]:
+                output_ok = False
+                record["output"][name + "_error"] = captured["error"][:300]
+        record["output"]["status"] = (
+            "FAILED" if not output_ok else "TRUNCATED" if record["output"]["truncated"] else "COMPLETE"
+        )
+
         profile_removed = False
         if cleanup_ok:
             try:
@@ -501,13 +647,20 @@ def run_test(command, cwd, state_root, timeout=None):
     print(
         "AEC test run " + run_id + " finished: status=" + status
         + " exit_code=" + str(exit_code)
-        + " cleanup=" + ("complete" if cleanup_ok else "FAILED"),
+        + " cleanup=" + ("complete" if cleanup_ok else "FAILED")
+        + " stdout_log=" + str(record["output"]["stdout_log"])
+        + " (" + str(record["output"]["stdout_bytes"]) + "/"
+        + str(record["output"]["stdout_total_bytes"]) + " B)"
+        + " stderr_log=" + str(record["output"]["stderr_log"])
+        + " (" + str(record["output"]["stderr_bytes"]) + "/"
+        + str(record["output"]["stderr_total_bytes"]) + " B)"
+        + " output=" + str(record["output"]["status"]),
         flush=True,
     )
     if not cleanup_ok:
         print("AEC test run cleanup failed; inspect " + str(record_path), file=sys.stderr)
         return 3
-    return exit_code
+    return 3 if not output_ok else exit_code
 
 
 if __name__ == "__main__" and sys.argv[1:] == ["--_aec-test-worker"]:

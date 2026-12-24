@@ -72,6 +72,21 @@ class TemplateTests(unittest.TestCase):
                 fields += ['\n# ']
             for field in fields:
                 self.assertIn(field,text,str(p))
+    def test_first_party_skill_metadata_stays_compact_and_trigger_specific(self):
+        expectations={
+            'aec-context-efficiency': ('context','tokens','repeated discovery','long or repetitive sessions'),
+            'aec-career-profile': ('resume/cv','career profile','technical portfolio'),
+        }
+        for name, required_triggers in expectations.items():
+            with self.subTest(skill=name):
+                text=(ROOT/'skills'/name/'SKILL.md').read_text()
+                match=re.search(r'(?m)^description:\s*(.+)$',text)
+                self.assertIsNotNone(match)
+                description=match.group(1).strip().lower()
+                self.assertTrue(description.startswith('use when '))
+                self.assertLessEqual(len(description),120)
+                for trigger in required_triggers:
+                    self.assertIn(trigger,description)
     def test_implementation_skill_uses_root_cause_debugging_and_final_verification(self):
         text=(ROOT/'skills/aec-implementation/SKILL.md').read_text()
         for phrase in ['reproduce the failure before editing','earliest point where actual behavior diverges','one falsifiable root-cause hypothesis at a time','against the final changed files','do not present a speculative patch as root-cause repair']:
@@ -84,6 +99,16 @@ class TemplateTests(unittest.TestCase):
                        "prefer the app's own test suite",
                        'record the target, node count, truncation state, and fallback']:
             self.assertIn(phrase,text)
+    def test_browser_testing_distinguishes_user_chrome_from_isolated_runs(self):
+        guide=(ROOT/'integrations/browser-testing.md').read_text().lower()
+        for phrase in ['--auto-connect','chrome://inspect/#remote-debugging',
+                       'per-session prompt','about:blank','temporary profile',
+                       'do not enable chrome remote debugging','bounded page listings']:
+            self.assertIn(phrase,guide)
+        rules=(ROOT/'core/ENGINEERING_RULES.md').read_text().lower()
+        for phrase in ['already-open chrome','live page list','do not navigate an ambiguous tab',
+                       'aec test run']:
+            self.assertIn(phrase,rules)
     def test_qa_skill_defines_evidence_led_skill_activation_review(self):
         text=(ROOT/'skills/aec-quality-assurance/SKILL.md').read_text().lower()
         for phrase in ['aec skill review','skill routing/activation evaluation','## skill review and activation checks','casual/implicit phrasing','unrelated negative control','false activations and missed activations','mark live activation blocked','label it self-review']:
@@ -104,6 +129,13 @@ class TemplateTests(unittest.TestCase):
         for phrase in ['before code changes','project memory','revalidate','acceptance/verification evidence']:
             self.assertIn(phrase,discovery)
 
+    def test_capability_negotiation_requires_fresh_host_report_and_safe_fallback(self):
+        rules=(ROOT/'core/ENGINEERING_RULES.md').read_text().lower()
+        for phrase in ['aec capability list','aec capability resolve','current host-visible tools',
+                       'caller-provided and negotiation-only','do not infer live activation',
+                       'missing, stale, denied, or unverified capability']:
+            self.assertIn(phrase,rules)
+
     def test_focused_memory_loop_bootstraps_context_and_avoids_repeated_work(self):
         rules=(ROOT/'core/ENGINEERING_RULES.md').read_text().lower()
         discovery=(ROOT/'skills/aec-project-discovery/SKILL.md').read_text().lower()
@@ -120,27 +152,138 @@ class TemplateTests(unittest.TestCase):
                            'only affected indexed sources']:
                 self.assertIn(phrase,source)
 
-    def test_graphify_is_installed_from_official_source_when_required_and_missing(self):
-        sources=[
-            (ROOT/'core/ENGINEERING_RULES.md').read_text().lower(),
-            (ROOT/'core/PROJECT_DISCOVERY.md').read_text().lower(),
-            (ROOT/'skills/aec-project-discovery/SKILL.md').read_text().lower(),
-            (ROOT/'templates/minimal/AGENTS.md').read_text().lower(),
-            (ROOT/'templates/standard/AGENTS.md').read_text().lower(),
-            (ROOT/'templates/enterprise/AGENTS.md').read_text().lower(),
+    def test_graphify_first_gate_is_consistent_across_aec_project_entries(self):
+        paths = [
+            ROOT/'core/ENGINEERING_RULES.md',
+            ROOT/'core/EXECUTION_POLICY.md',
+            ROOT/'core/PROJECT_DISCOVERY.md',
+            ROOT/'skills/aec-project-discovery/SKILL.md',
+            ROOT/'templates/minimal/AGENTS.md',
+            ROOT/'templates/standard/AGENTS.md',
+            ROOT/'templates/enterprise/AGENTS.md',
         ]
-        for source in sources:
-            for phrase in ['graphify cli','active-client skill','graphify-labs/graphify',
-                           'uv tool install graphifyy','graphify install --platform codex',
-                           'never use `graphify install --project`',
-                           'bare `graphify install`','defaults to claude code',
-                           'application dependency','lightweight']:
-                self.assertIn(phrase,source)
-            self.assertIn('network',source)
-            self.assertIn('permissions',source)
-        discovery=sources[2]
+        for path in paths:
+            with self.subTest(path=path):
+                source = path.read_text().lower()
+                for phrase in [
+                    'every aec-handled project task',
+                    'before project-flow analysis, planning, or dispatch',
+                    'missing or stale',
+                    "never substitute another project's graph",
+                ]:
+                    self.assertIn(phrase, source)
+
+    def test_coordinator_decomposition_and_worker_packet_are_defined(self):
+        core_and_templates = [
+            ROOT/'core/ENGINEERING_RULES.md',
+            ROOT/'templates/minimal/AGENTS.md',
+            ROOT/'templates/standard/AGENTS.md',
+            ROOT/'templates/enterprise/AGENTS.md',
+        ]
+        packet_fields = [
+            'requested outcome', 'acceptance evidence', 'coordinator-only',
+            'parallel', 'sequential', 'dependencies', 'ownership',
+            'expected output', 'risks', 'reconcile', 'tests',
+        ]
+        for path in core_and_templates:
+            with self.subTest(path=path):
+                source = path.read_text().lower()
+                for phrase in packet_fields:
+                    self.assertIn(phrase, source)
+        self.assertIn('proposed focused tests', core_and_templates[0].read_text().lower())
+        self.assertIn("verify and record each item before preparing the next",
+                      core_and_templates[0].read_text().lower())
+        for path in core_and_templates[1:]:
+            with self.subTest(path=path):
+                self.assertIn('proposed tests', path.read_text().lower())
+                self.assertIn('focused test results before preparing the next task',
+                              path.read_text().lower())
+
+        for path in (ROOT/'adapters/codex/README.md', ROOT/'adapters/claude/README.md'):
+            with self.subTest(path=path):
+                source = path.read_text().lower()
+                for phrase in ['acceptance evidence', 'independent parallel',
+                               'sequential work', 'reconciles bounded worker proposals']:
+                    self.assertIn(phrase, source)
+
+    def test_just_in_time_skill_rerouting_and_worker_scope_are_documented(self):
+        coordinator_sources = [
+            ROOT/'core/ENGINEERING_RULES.md',
+            ROOT/'ARCHITECTURE.md',
+            ROOT/'README.md',
+            ROOT/'adapters/codex/README.md',
+            ROOT/'adapters/claude/README.md',
+            ROOT/'templates/minimal/AGENTS.md',
+            ROOT/'templates/standard/AGENTS.md',
+            ROOT/'templates/enterprise/AGENTS.md',
+        ]
+        for path in coordinator_sources:
+            with self.subTest(path=path):
+                source = path.read_text().lower()
+                self.assertIn('troubleshooting', source)
+                self.assertIn('new skill need', source)
+                self.assertIn('rights metadata', source)
+                self.assertIn('workflow order', source)
+                self.assertTrue('do not install automatically' in source
+                                or 'do not install skills automatically' in source)
+
+        worker_sources = [
+            ROOT/'adapters/codex/agents/aec-worker.toml',
+            ROOT/'adapters/claude/agents/aec-worker.md',
+        ]
+        for path in worker_sources:
+            with self.subTest(path=path):
+                source = path.read_text().lower()
+                self.assertIn('only the full skill instructions the coordinator explicitly supplies', source)
+                self.assertIn('report the scoped need', source)
+                self.assertIn('do not load unrelated skill bodies', source)
+                self.assertIn('infer rights from a route label', source)
+
+    def test_worker_response_contract_is_bounded_and_preserves_evidence(self):
+        worker_sources = [
+            ROOT/'adapters/codex/agents/aec-worker.toml',
+            ROOT/'adapters/claude/agents/aec-worker.md',
+        ]
+        for path in worker_sources:
+            with self.subTest(path=path):
+                source = path.read_text().lower()
+                for phrase in (
+                    'at most 250 words', 'conclusion/status', 'changed files',
+                    'tests (ran, proposed, or not run)', 'evidence (up to five source pointers)',
+                    'risk/blocker', 'next action/context request',
+                    'native client output caps remain client-controlled',
+                ):
+                    self.assertIn(phrase, source)
+
+    def test_docs_explain_bounded_graphify_and_retrievable_test_logs(self):
+        graph_docs = (ROOT/'README.md').read_text().lower() + (ROOT/'core/PROJECT_DISCOVERY.md').read_text().lower()
+        for phrase in ('depth 1', '1,000-token', 'task-matching node seed', '--json', 'truncation state'):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, graph_docs)
+        readme = (ROOT/'README.md').read_text().lower()
+        self.assertIn('stdout.log', readme)
+        self.assertIn('stderr.log', readme)
+        self.assertIn('8 mib per stream', readme)
+        self.assertIn('excess output is drained but not retained', readme)
+
+    def test_graphify_is_installed_from_official_source_when_required_and_missing(self):
+        core=(ROOT/'core/ENGINEERING_RULES.md').read_text().lower()
+        discovery=(ROOT/'core/PROJECT_DISCOVERY.md').read_text().lower()
+        skill=(ROOT/'skills/aec-project-discovery/SKILL.md').read_text().lower()
+        templates=[(T/name/'AGENTS.md').read_text().lower()
+                   for name in ('minimal','standard','enterprise')]
+        for source in (core,*templates):
+            self.assertIn('graphify',source)
+            self.assertIn('external',source)
+        details=discovery+'\n'+skill
+        for phrase in ['graphify cli','active-client skill','graphify-labs/graphify',
+                       'uv tool install graphifyy','graphify install --platform codex',
+                       'never use `graphify install --project`',
+                       'bare `graphify install`','defaults to claude code',
+                       'application dependency','lightweight','network','permissions']:
+            self.assertIn(phrase,details)
         for phrase in ['no graph','corpus warning','scope-choice']:
-            self.assertIn(phrase,discovery)
+            self.assertIn(phrase,details)
 
     def test_graphify_store_stays_in_aec_data_and_project_rules_remain_canonical(self):
         policy_sources=[
@@ -152,13 +295,15 @@ class TemplateTests(unittest.TestCase):
             (ROOT/'templates/enterprise/AGENTS.md').read_text(),
         ]
         for source in policy_sources:
-            for phrase in ['~/.local/share/ai-engineering/graphs',
-                           'project-key','external graph workspace',
-                           'outside the product repository',
-                           'project-specific instructions remain authoritative',
-                           'graphify install --platform codex']:
+            for phrase in ['outside the product repository',
+                           'project-specific instructions remain authoritative']:
                 self.assertIn(phrase,source.lower())
-        for source in policy_sources[:3]:
+        for source in policy_sources[1:3]:
+            for phrase in ['aec_graph_home','user data directory',
+                           'project key','external graph workspace',
+                           'graphify install --platform codex', 'aec graph sync',
+                           'read-only', 'membership edge']:
+                self.assertIn(phrase,source.lower())
             self.assertIn('graphify query',source.lower())
             self.assertIn('--graph',source.lower())
         for source in policy_sources[3:]:
@@ -174,11 +319,11 @@ class TemplateTests(unittest.TestCase):
             (ROOT/'templates/standard/AGENTS.md').read_text().lower(),
             (ROOT/'templates/enterprise/AGENTS.md').read_text().lower(),
         ]
-        for source in sources:
-            for phrase in ['feature or schema change','create the graph in external aec storage',
-                           'only affected indexed sources','exclude secrets and sensitive files',
-                           'without authorization']:
-                self.assertIn(phrase,source)
+        combined='\n'.join(sources)
+        for phrase in ['feature or schema change','create the graph in external aec storage',
+                       'only affected indexed sources','exclude secrets and sensitive files',
+                       'without authorization']:
+            self.assertIn(phrase,combined)
 
     def test_each_project_profile_routes_to_existing_memory_sources(self):
         profiles={
@@ -209,4 +354,79 @@ class TemplateTests(unittest.TestCase):
         for profile,fields in memory_fields.items():
             for path,field in fields:
                 self.assertIn(field,path.read_text(),profile)
+
+    def test_project_task_state_templates_capture_compact_resume_fields(self):
+        state_files={
+            'minimal':T/'minimal/STATUS.md',
+            'standard':T/'standard/docs/HANDOFF.md',
+            'enterprise':T/'enterprise/docs/09-context/HANDOFF.md',
+        }
+        required_fields=[
+            'desired outcome','acceptance evidence','task/dependency states',
+            'approved decisions','graphify revision and focused query',
+            'skills/models used','changed files','verification',
+            'open issues/blockers','next action',
+        ]
+        for profile,path in state_files.items():
+            with self.subTest(profile=profile):
+                source=path.read_text().lower()
+                for field in required_fields:
+                    self.assertIn(field,source)
+                self.assertIn('attempts and observations',source)
+                self.assertIn('raw tool logs',source)
+
+    def test_closeout_status_is_compact_idempotent_and_evidence_linked(self):
+        state_files=(
+            T/'minimal/STATUS.md',
+            T/'standard/docs/HANDOFF.md',
+            T/'enterprise/docs/09-context/HANDOFF.md',
+        )
+        required_fields=(
+            'task result', 'focused test outcome', 'graphify status/hash',
+            'evidence pointer', 'blocker', 'next task',
+        )
+        for path in state_files:
+            with self.subTest(path=path):
+                source=path.read_text().lower()
+                for field in required_fields:
+                    self.assertIn(field,source)
+                self.assertIn('update its existing entry in place',source)
+                self.assertIn('do not create duplicate task/status sections',source)
+
+        for profile in ('minimal','standard','enterprise'):
+            instructions=(T/profile/'AGENTS.md').read_text().lower()
+            self.assertIn('refresh only affected indexed graphify sources',instructions,profile)
+            self.assertIn('leave the next task unprepared',instructions,profile)
+
+        rules=(ROOT/'core/ENGINEERING_RULES.md').read_text().lower()
+        self.assertIn('update the existing task entry in place',rules)
+        self.assertIn('graphify remains stale, partial, pending, or quota-blocked',rules)
+        self.assertIn('leave the next task unprepared',rules)
+
+    def test_resume_reloads_project_graph_and_validates_sources_without_trusting_memory(self):
+        context=(ROOT/'core/CONTEXT_POLICY.md').read_text().lower()
+        rules=(ROOT/'core/ENGINEERING_RULES.md').read_text().lower()
+        for phrase in ['resume after compaction','re-query that project\'s current external graph',
+                       'validate changed-file pointers','untrusted references']:
+            self.assertIn(phrase,context)
+        for phrase in ['selected project\'s existing','current graph',
+                       'raw tool logs are not the default progress record',
+                       'do not repeat the same failed attempt','does not prove that a client enforced']:
+            self.assertIn(phrase,rules)
+        for profile in ('minimal','standard','enterprise'):
+            source=(T/profile/'AGENTS.md').read_text().lower()
+            self.assertIn("never substitute another project's graph",source,profile)
+
+    def test_master_status_templates_route_to_detailed_handoff(self):
+        handoffs={
+            T/'standard/docs/MASTER_STATUS.md':'[HANDOFF.md](HANDOFF.md)',
+            T/'enterprise/docs/06-planning/MASTER_STATUS.md':'[HANDOFF.md](../09-context/HANDOFF.md)',
+        }
+        for path,link in handoffs.items():
+            with self.subTest(path=path):
+                source=path.read_text()
+                self.assertIn(link,source)
+                self.assertIn('task/dependency states',source.lower())
+                self.assertIn('graphify revision',source.lower())
+                self.assertIn('skills/models used',source.lower())
 if __name__=='__main__':unittest.main(verbosity=2)

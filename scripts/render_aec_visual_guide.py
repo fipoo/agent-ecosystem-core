@@ -187,21 +187,23 @@ def render_system():
     im, d = base("Peta struktur AEC", "Siapa yang menjalankan, memberi panduan, menyimpan memori, dan mengendalikan akses?", 1)
     boxes = [
         (95, 260, 500, 425, "Pengguna", ["Memberi tujuan, masalah, dan hasil yang diharapkan.", "Menentukan persetujuan bila tindakan memerlukannya."], PALETTE[2]),
-        (685, 260, 500, 425, "Client aktif", ["Contoh: VS Code + Codex atau Codex CLI.", "Memuat instruksi dan skill, menjalankan model, alat, izin, serta eksekusi."], PALETTE[0]),
-        (1275, 260, 500, 425, "AEC framework", ["core/: kebijakan dan batas kerja.", "skills/: alur kerja sesuai kebutuhan.", "scripts/aec + runner: cleanup tes terisolasi."], PALETTE[1]),
+        (685, 260, 500, 425, "Client aktif", ["Contoh: Codex CLI/VS Code atau Claude CLI.", "Coordinator pakai model sesi; client mengatur worker, alat, dan izin."], PALETTE[0]),
+        (1275, 260, 500, 425, "AEC framework", ["core/: kebijakan.", "skills/: workflow.", "scripts/aec: CLI dan integrasi.", "Role native Codex/Claude + test runner."], PALETTE[1]),
         (1865, 260, 440, 425, "Proyek terpilih", ["AGENTS.md/CLAUDE.md dan Markdown kanonis.", "Kode, skema, dokumentasi, serta tes."], PALETTE[4]),
-        (95, 850, 690, 420, "Alat opsional milik client", ["MCP, browser, desktop, image tools, atau agent.", "Hanya tersedia jika client dan izin benar-benar menyediakannya."], PALETTE[5]),
-        (855, 850, 690, 420, "State AEC lokal", ["Konfigurasi, registry, laporan, backup, dan ledger test-run.", "File-based; test-run cleanup hanya hidup selama proses tes."], PALETTE[6]),
+        (95, 850, 690, 420, "Tool + agent milik client", ["MCP, browser, desktop, image tools, atau worker native.", "User memilih model worker; izin tetap dari sesi client."], PALETTE[5]),
+        (855, 850, 690, 420, "State AEC lokal", ["Config, registry, laporan, backup, dan ledger test-run.", "Chat memory memakai JSONL + transcript gzip lokal.", "Import berjalan sebagai worker sekali jalan."], PALETTE[6]),
         (1615, 850, 690, 420, "Graphify per proyek", ["Graph berada di storage eksternal AEC.", "Dibangun dari sumber terpilih; dipakai sebagai peta hubungan."], PALETTE[3]),
     ]
     for i, (x, y, w, h, head, body, fill) in enumerate(boxes):
         card(d, x, y, w, h, head, body, fill, badge=i + 1)
     arrow(d, (595, 470), (685, 470), "prompt")
-    arrow(d, (1275, 470), (1185, 470), "aturan/skill")
+    arrow(d, (1275, 470), (1185, 470))
+    arrow(d, (1185, 600), (1275, 600), "hook", color=MUTED)
+    arrow(d, (1275, 640), (1185, 640), "recall", color=TEAL)
     arrow(d, (1775, 470), (1865, 470), "konteks")
     arrow(d, (1950, 685), (1500, 850), "baca sumber terpilih", color=TEAL)
     arrow(d, (780, 590), (450, 850), "jika tersedia", color=MUTED)
-    arrow(d, (1350, 685), (1200, 850), "catatan AEC", color=MUTED)
+    arrow(d, (1350, 685), (1200, 850), "AEC state", color=MUTED)
     footer(d, "AEC memberi workflow dan perintah. Client/OS yang aktif menentukan kemampuan, izin, tool, dan apakah skill benar-benar dimuat.")
     return im
 
@@ -209,13 +211,13 @@ def render_system():
 def render_prompt():
     steps = [
         ("Pahami permintaan", ["Apa masalahnya?", "Apa hasil yang diinginkan?", "Apa bukti selesai?"], PALETTE[0]),
-        ("Baca konteks", ["Pilih proyek dan domain.", "Baca AGENTS.md/CLAUDE.md.", "Baca memori kanonis."], PALETTE[1]),
+        ("Pilih proyek + Graphify", ["Tentukan root; baca aturan kontrol.", "Query graph proyek sebelum analisis.", "Verifikasi temuan dengan sumber."], PALETTE[1]),
         ("Siapkan memori", ["Jika proyek besar dan memori hilang: buat baseline terverifikasi.", "Jika read-only: simpan konteks di sesi."], PALETTE[2]),
-        ("Pilih skill", ["Cocokkan skill proses dan domain.", "Ikuti urutan yang diwajibkan."], PALETTE[3]),
+        ("Route skill lokal", ["Baca instruksi dan memori kanonis sesudah Graphify.", "Pilih skill relevan sesuai intent dan urutan workflow."], PALETTE[3]),
         ("Preflight", ["Pastikan cakupan, bukti, izin, dan hal yang belum diketahui.", "Tanya hanya bila jawabannya mengubah tindakan."], PALETTE[4]),
-        ("Kerjakan", ["Cari akar masalah.", "Lakukan perubahan terkecil yang memenuhi tujuan.", "Hindari mengulang langkah gagal tanpa bukti baru."], PALETTE[0]),
-        ("Verifikasi", ["Cek hasil terhadap tujuan dan bukti penerimaan.", "Jika gagal, gunakan bukti baru untuk memperbaiki."], PALETTE[1]),
-        ("Ingat & laporkan", ["Setelah fitur/skema terverifikasi: update memori dan graf AEC.", "Laporkan bukti dan batas yang tersisa."], PALETTE[2]),
+        ("Koordinator membagi task", ["Coordinator pakai model sesi; user pilih model worker.", "Pilih solo, paralel independen, atau urutan dependency."], PALETTE[4]),
+        ("Worker native", ["Maksimal tiga worker independen; scope dan izin tetap terbatas.", "Worker mengembalikan breakdown, usulan test, risiko, dan evidence."], PALETTE[0]),
+        ("Test, sinkronkan, laporkan", ["Selesaikan task; jalankan focused test; fix/retest jika gagal.", "Update docs + Graphify; siapkan next task setelah lulus."], PALETTE[1]),
     ]
     im, d = base("Satu prompt sampai selesai", "Alur kerja menjaga fokus tujuan, memeriksa hasil, lalu menyimpan pengetahuan yang berguna.", 2)
     margin, gap, cw, ch, y1 = 95, 35, 525, 435, 255
@@ -239,7 +241,7 @@ def render_prompt():
 
 def render_skills():
     cards = [
-        ("Mulai dari pemicu", ["Pahami prompt dan aturan proyek.", "Pilih hanya skill yang benar-benar cocok."], PALETTE[0]),
+        ("Project + intent", ["Pahami prompt dan aturan proyek.", "Route lokal memberi maksimum lima kandidat; client mengonfirmasi."], PALETTE[0]),
         ("Skill proses", ["Discovery/design/planning sebelum implementasi bila berlaku.", "Debugging atau TDD sebelum perbaikan bila diwajibkan."], PALETTE[2]),
         ("Skill domain AEC", ["Requirements, architecture, implementation.", "Security/performance, UI, desktop, atau image bila relevan."], PALETTE[1]),
         ("Satu koordinator", ["Menjaga tujuan, cakupan, persetujuan, dan integrasi.", "Delegasi hanya untuk bagian independen dan bila client mendukung."], PALETTE[3]),
@@ -263,20 +265,26 @@ def render_skills():
 
 
 def render_memory():
-    im, d = base("Memori proyek dan lokasi graph", "Tiga jenis pengetahuan punya tempat dan peran yang berbeda.", 4)
-    card(d, 95, 285, 660, 900, "1 · Memori proyek", [
+    im, d = base("Memori proyek, chat lokal, dan graph", "Empat jenis pengetahuan punya tempat dan peran yang berbeda.", 4)
+    card(d, 75, 285, 540, 900, "1 · Memori proyek", [
         "Lokasi: di repo proyek, mengikuti kebiasaan tim.",
         "Contoh: AGENTS.md / CLAUDE.md, PROJECT.md, STATUS.md, atau docs/PROJECT_INDEX.md.",
         "Menyimpan aturan pengguna, tujuan, keputusan, status, dan catatan handoff.",
         "Ini sumber kebenaran untuk proyek; AEC menjaga blok yang dikelolanya saja saat adopt."
     ], PALETTE[0], badge="P")
-    card(d, 870, 285, 660, 900, "2 · AEC global", [
+    card(d, 645, 285, 540, 900, "2 · AEC global", [
         "Lokasi: profil AEC/client pengguna.",
         "core/: kebijakan umum.",
         "skills/: workflow yang dibagikan antar proyek.",
         "registry/, installation/, reports/, backups/: state AEC berbasis file."
     ], PALETTE[1], badge="A")
-    card(d, 1645, 285, 660, 900, "3 · Graphify per proyek", [
+    card(d, 1215, 285, 540, 900, "3 · Chat memory lokal", [
+        "Opsional: arsip transkrip Codex dan Claude Code.",
+        "JSONL + transcript gzip di data pengguna OS atau AEC_MEMORY_HOME.",
+        "Keyword recall menyuntikkan konteks terbatas sebagai data tak tepercaya.",
+        "Native compaction tetap dikendalikan oleh client."
+    ], PALETTE[2], badge="C")
+    card(d, 1785, 285, 540, 900, "4 · Graphify per proyek", [
         "Lokasi default: ~/.local/share/ai-engineering/graphs/",
         "Dengan XDG_DATA_HOME: <data-home>/ai-engineering/graphs/",
         "Setiap graf: <project-key>/graphify-out/.",
@@ -284,7 +292,7 @@ def render_memory():
         "Graphify membaca sumber terpilih, lalu --out menulis graf ke storage AEC.",
         "Graf adalah indeks hubungan, bukan pengganti aturan atau dokumentasi proyek."
     ], PALETTE[3], badge="G")
-    footer(d, "Folder produk tetap berisi aturan dan memori yang memang milik proyek. Artefak Graphify tidak ditulis ke folder produk. Jika storage AEC gagal, laporkan blocker.")
+    footer(d, "Folder produk berisi memori proyek. Chat archive dan Graphify disimpan lokal di luar folder produk; Graphify tetap indeks, bukan sumber kebenaran.")
     return im
 
 
@@ -319,9 +327,9 @@ def render_sync():
 def render_boundaries():
     cards = [
         ("AEC memberi panduan", ["Policy, skill, template, dan perintah lokal.", "Tidak otomatis menjadi daemon atau hook eksekusi."], PALETTE[0]),
-        ("Client + OS memberi izin", ["Sandbox, workspace trust, tool yang tersedia, login, dan persetujuan.", "Mereka menentukan apa yang bisa dibaca atau diubah."], PALETTE[2]),
+        ("Client + OS memberi izin", ["Model/worker dipilih di kontrol native client.", "Sandbox, tools, login, dan approval tetap milik sesi."], PALETTE[2]),
         ("Proyek memberi aturan", ["AGENTS.md/CLAUDE.md dan dokumen kanonis punya prioritas proyek.", "Aturan khusus tidak boleh diam-diam diganti kebijakan global."], PALETTE[1]),
-        ("Tool opsional", ["Browser, desktop, MCP, image, dan agent hanya jika tersedia.", "Ketersediaan tidak dijamin oleh instalasi AEC."], PALETTE[3]),
+        ("Tool + native agent", ["Hanya jika client menyediakan dan mengizinkannya.", "Model berbeda tidak menambah tool atau izin worker."], PALETTE[3]),
         ("Data graph", ["Graf disimpan di sisi AEC, terpisah per proyek.", "Sumber dibatasi; output tidak masuk ke repo produk."], PALETTE[4]),
         ("Privasi", ["Jangan indeks secret/sensitive files.", "Tidak mengirim konten ke model/API lain tanpa otorisasi."], PALETTE[5]),
     ]
@@ -330,7 +338,7 @@ def render_boundaries():
 
 def render_cli():
     cards = [
-        ("Setup & cek", ["setup / sync: kelola berkas AEC pada client.", "doctor / status: diagnosis konfigurasi dan link."], PALETTE[0]),
+        ("Setup & cek", ["setup / sync: instruksi, link, native worker roles.", "agents status/setup/remove: cek dan kelola role."], PALETTE[0]),
         ("Kenali proyek", ["scan PATH: baca terbatas, tidak menulis.", "init PATH: buat proyek baru dari template."], PALETTE[1]),
         ("Adopsi proyek", ["adopt PATH: tambah/refresh template terpilih.", "read-only / dry-run: tidak mengubah proyek."], PALETTE[2]),
         ("Kelola skill", ["skill add/update/remove: sumber, link, registry, backup.", "Skill eksternal divalidasi dan dibatasi pada folder terpilih."], PALETTE[3]),

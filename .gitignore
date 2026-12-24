@@ -6,12 +6,19 @@
 /registry/
 /reports/
 /logs/
+/runtime/
+/sessions/
+/state.json
+/format.json
+/migration.json
 /PROJECT.md
 /STATUS.md
 /docs/superpowers/
 
-# Only AEC-maintained skills ship with this repository. Third-party skills are
-# installed and managed locally; review their licenses before adding them.
+# Public identity: Agent Ecosystem Core (AEC). Only AEC-managed skill source is
+# eligible for this repository. Third-party installs stay local and ignored;
+# never force-add them. Any intentional upstream bundle must be isolated,
+# pinned, inventoried, and carry its own license/NOTICE outside the bridge grant.
 /skills/*
 !/skills/aec-*/
 !/skills/aec-*/**
@@ -32,6 +39,17 @@ Thumbs.db
 *.log
 *.sqlite
 *.sqlite3
+*.sqlite3-*
+*.transcript
+*.transcript.gz
+chat.jsonl.gz
+report.json.gz
+search.json.gz
+points.jsonl
+sources.jsonl
+client-hooks.lock
+import-worker.lock
+import-worker.pid
 
 # Credentials and local environment files.
 .env

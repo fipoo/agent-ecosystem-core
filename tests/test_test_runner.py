@@ -1,5 +1,6 @@
 """Regression tests for AEC-owned test process cleanup."""
 
+import io
 import json
 import os
 from pathlib import Path
@@ -8,11 +9,12 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 AEC = ROOT / "scripts" / "aec"
 sys.path.insert(0, str(ROOT / "scripts"))
-from test_runner import TestRunError, _prepare_command, _runtime_directory
+from test_runner import TestRunError, _capture_output_stream, _group_exists, _prepare_command, _runtime_directory
 
 
 def _process_is_running(pid):
@@ -84,11 +86,29 @@ class AECTestRunTests(unittest.TestCase):
         root = self.state / "runtime" / "test-runs"
         return [json.loads(path.read_text()) for path in root.glob("*/session.json")]
 
+    def test_linux_process_group_cleanup_ignores_zombies_but_waits_for_live_members(self):
+        proc_root = self.root / "proc"
+        zombie = proc_root / "101"
+        unrelated = proc_root / "202"
+        zombie.mkdir(parents=True)
+        unrelated.mkdir()
+        (zombie / "stat").write_text("101 (python worker (child)) Z 1 456 1 0 0 0\n")
+        (unrelated / "stat").write_text("202 (other process) S 1 999 1 0 0 0\n")
+
+        with patch("test_runner.PROC_ROOT", proc_root), patch("test_runner.sys.platform", "linux"):
+            with patch("test_runner.os.killpg", create=True):
+                self.assertFalse(_group_exists(456))
+                (zombie / "stat").write_text("101 (python worker (child)) S 1 456 1 0 0 0\n")
+                self.assertTrue(_group_exists(456))
+
     def test_run_records_ownership_and_preserves_test_exit_code_without_logging_arguments(self):
-        secret = "private-test-argument-should-not-be-persisted"
-        result = self.run_aec([sys.executable, "-c", "pass", secret])
+        marker_arg = "private-test-argument-should-not-be-persisted"
+        result = self.run_aec([sys.executable, "-c", "pass", marker_arg])
 
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(marker_arg, result.stdout)
+        self.assertNotIn(marker_arg, result.stderr)
+        self.assertIn('finished: status=completed exit_code=0 cleanup=complete', result.stdout)
         rows = self.records()
         self.assertEqual(len(rows), 1)
         record = rows[0]
@@ -99,8 +119,43 @@ class AECTestRunTests(unittest.TestCase):
         self.assertEqual(record["resources"]["ownership"], "aec_test_run")
         self.assertIn(record["resources"]["process_scope"], {"posix_process_group", "windows_job_object"})
         serialized = json.dumps(record)
-        self.assertNotIn(secret, serialized)
+        self.assertNotIn(marker_arg, serialized)
         self.assertNotIn("pass", serialized)
+
+    def test_large_test_output_is_retrievable_from_private_logs_without_filling_cli_output(self):
+        output_size = 131_072
+        code = (
+            "import sys; "
+            f"sys.stdout.write('O'*{output_size}); "
+            f"sys.stderr.write('E'*{output_size})"
+        )
+        result = self.run_aec([sys.executable, "-c", code])
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLess(len(result.stdout.encode("utf-8")), 1200)
+        self.assertIn("stdout_log=", result.stdout)
+        self.assertIn("stderr_log=", result.stdout)
+        record = self.records()[0]
+        output = record["output"]
+        stdout_log = Path(output["stdout_log"])
+        stderr_log = Path(output["stderr_log"])
+        self.assertEqual(stdout_log.stat().st_size, output_size)
+        self.assertEqual(stderr_log.stat().st_size, output_size)
+        self.assertEqual(stdout_log.read_text(encoding="ascii"), "O" * output_size)
+        self.assertEqual(stderr_log.read_text(encoding="ascii"), "E" * output_size)
+        if os.name != "nt":
+            self.assertEqual(stdout_log.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(stderr_log.stat().st_mode & 0o777, 0o600)
+
+    def test_output_log_cap_drains_full_pipe_and_reports_dropped_bytes(self):
+        path = self.root / "capped.log"
+        result = _capture_output_stream(io.BytesIO(b"abcdefghij"), path, max_bytes=4)
+
+        self.assertEqual(path.read_bytes(), b"abcd")
+        self.assertEqual(result["total_bytes"], 10)
+        self.assertEqual(result["stored_bytes"], 4)
+        self.assertTrue(result["truncated"])
+        self.assertIsNone(result["error"])
 
     def test_test_failure_exit_code_is_preserved_after_cleanup(self):
         result = self.run_aec([sys.executable, "-c", "raise SystemExit(7)"])

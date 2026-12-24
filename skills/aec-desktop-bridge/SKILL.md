@@ -7,7 +7,7 @@ description: Use when checking or operating desktop applications through an avai
 
 ## Activation conditions
 
-Use when the task concerns the AEC desktop MCP bridge, local application discovery, desktop screenshots, or user-requested interaction with an application. Do not use for ordinary browser automation when a browser-specific skill and browser tool are the right fit.
+Use when the task concerns the AEC desktop MCP bridge, local application discovery, desktop screenshots, user-requested interaction with an application, or setup/use of AEC's persistent local Chrome bridge. For browser work, use the browser tool exposed by the active client; use `aec-uiux-browser` as support for UI implementation or visual/accessibility review.
 
 ## Required inputs
 
@@ -18,6 +18,17 @@ The active client and its exposed tools, operating system/session type when obse
 A skill describes a workflow; it does not grant OS privileges, activate MCP servers, cross a sandbox, unlock an app, or guarantee access to every installed application. Use only capabilities exposed and permitted in the current session. Never infer successful operation from a configuration file, package installation, or tool name alone.
 
 ## Procedure
+
+### AEC browser bridge
+
+1. For a setup, removal, or status request, use `aec browser status` first. Setup is explicit and per device: `aec browser setup --client codex|claude|all`. Use `--dry-run` to preview config changes. Do not install Node.js, Chrome, or client software automatically.
+2. The AEC bridge is named `aec-browser` and launches a separate, persistent Chrome profile under AEC's local state directory (or the absolute `AEC_BROWSER_PROFILE` override). It never attaches to the user's everyday Chrome profile and never enables a remote-debugging port. The active AI client opens it only when a browser tool is called.
+3. On first use, the user must sign into sites in the AEC Chrome window. The profile is local to this device, shared by Codex and Claude, and excluded from Git. Closing Chrome after 10 minutes idle preserves cookies/login state. Each device needs its own setup and sign-in. Do not promise Telegram Secret Chats or other device-bound sessions will transfer to Telegram Web.
+4. Use only `aec-browser` for this isolated AEC profile. Do not use another auto-connect MCP entry unless the user explicitly asks to inspect their everyday Chrome. Do not run Codex and Claude browser sessions against the same profile simultaneously; the Chrome profile can be locked by one browser process.
+5. Before interaction, inspect the live page list and confirm the intended site/tab. Perform only actions covered by the user's task. Ask for immediate confirmation before consequential actions such as sending messages, deleting, purchasing, or publishing. After the task, close only task-created tabs/pages where supported; the MCP's idle timeout closes its Chrome process after inactivity. AEC has no per-turn client hook to remove the MCP configuration automatically.
+6. If the current client does not expose `aec-browser`, report that setup may require a client reload and do not claim control. `aec browser status` proves configuration only; it does not prove live attachment or an action succeeded.
+
+The browser setup supports Linux, macOS, and Windows when Python 3.11+, Google Chrome, Codex and/or Claude Code, and Node/npm (`npx`) with Node v20.19+, v22.12+, or v23+ are installed. It covers Chrome browser tasks. It does not provide universal native-app control, screen capture, video editing, or remote access to another computer; those require a separately exposed and permitted desktop backend.
 
 1. Inspect the active session's actual tool inventory. If a desktop MCP doctor or capability probe exists, call it read-only and record its reported backend and limitations.
 2. Start with read-only discovery. Enumerate windows and identify the intended target using observable title/process metadata; do not focus or activate a window unless the user asks.

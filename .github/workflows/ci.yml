@@ -36,10 +36,19 @@ jobs:
         run: python -m compileall -q scripts tests
       - name: Check CLI version
         run: python scripts/aec version
-      - name: Check PowerShell launcher
+      - name: Check Windows launchers and exit propagation
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/aec.ps1 version
+        run: |
+          pwsh -NoProfile -File ./scripts/aec.ps1 version
+          if ($LASTEXITCODE -ne 0) { throw "PowerShell launcher failed its version command with exit $LASTEXITCODE" }
+          pwsh -NoProfile -File ./scripts/aec.ps1 __aec_invalid_command__ *> $null
+          if ($LASTEXITCODE -eq 0) { throw "PowerShell launcher swallowed the expected CLI failure" }
+
+          ./scripts/aec.cmd version
+          if ($LASTEXITCODE -ne 0) { throw "CMD launcher failed its version command with exit $LASTEXITCODE" }
+          ./scripts/aec.cmd __aec_invalid_command__ *> $null
+          if ($LASTEXITCODE -eq 0) { throw "CMD launcher swallowed the expected CLI failure" }
 
   linux-distributions:
     name: Linux · ${{ matrix.name }}

@@ -1,6 +1,6 @@
 ---
 name: aec-career-profile
-description: Use automatically when a user or project asks whether a resume/CV is good, requests a resume review, score, critique, suggestions, rewrite, improvement, job tailoring, career profile, or technical portfolio review. Return evidence-based reviewer advice by default; save edits only after the user confirms the proposed changes.
+description: Use when reviewing, scoring, critiquing, rewriting, or tailoring a resume/CV, career profile, or technical portfolio.
 ---
 
 # AEC career profile and resume reviewer

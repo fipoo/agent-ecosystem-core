@@ -1,5 +1,6 @@
 """Isolated unit/integration tests for AEC CLI behavior."""
 import json
+import hashlib
 import os
 from pathlib import Path
 import subprocess
@@ -10,7 +11,7 @@ import shutil
 
 AEC = Path(__file__).resolve().parents[1] / 'scripts' / 'aec'
 
-def run(home: Path, *args, aec_home=None, codex_home=None, state_home=None):
+def run(home: Path, *args, aec_home=None, codex_home=None, claude_config_dir=None, state_home=None):
     env = os.environ.copy()
     env['HOME'] = str(home)
     env['USERPROFILE'] = str(home)
@@ -20,6 +21,7 @@ def run(home: Path, *args, aec_home=None, codex_home=None, state_home=None):
         env.pop('AEC_HOME', None)
     if codex_home is not None:
         env['CODEX_HOME'] = str(codex_home)
+    env['CLAUDE_CONFIG_DIR'] = str(claude_config_dir or (home / '.claude'))
     if state_home is not None:
         env['AEC_STATE_HOME'] = str(state_home)
     else:
@@ -47,14 +49,330 @@ class AECTests(unittest.TestCase):
         shutil.copy2(source_root/'README.md',self.root/'README.md')
         shutil.copy2(source_root/'VERSION',self.root/'VERSION')
         shutil.copy2(source_root/'manifest.json',self.root/'manifest.json')
+
+    def mark_bundle_rights_verified_for_test(self, root):
+        manifest_path = root / 'manifest.json'
+        manifest = json.loads(manifest_path.read_text())
+        for component in manifest['components']:
+            if component.get('type') != 'skill' or component.get('distribution_scope') not in {'aec_bundle', 'aec_local_only'}:
+                continue
+            component['distribution_scope'] = 'aec_bundle'
+            skill_root = component['path'].rsplit('/', 1)[0]
+            license_path = skill_root + '/LICENSE'
+            (root / license_path).write_text('Test-only license evidence for synthetic AEC release.\n')
+            rights_scope = ('generated_output' if component.get('creation_origin') == 'assistant_generated'
+                            else 'user_authored' if component['name'] == 'aec-career-profile'
+                            else 'aec_authored')
+            if component.get('creation_origin') == 'project_created_for_aec':
+                component['creation_origin'] = rights_scope
+            component.update({
+                'rights_scope': rights_scope,
+                'rights_review_status': rights_scope + '_license_verified',
+                'rights_holder': 'Synthetic Test Rights Holder',
+                'license': 'TEST-ONLY',
+                'license_file': license_path,
+                'files': sorted(set(component['files'] + [license_path])),
+            })
+        manifest_path.write_text(json.dumps(manifest, indent=2) + '\n')
     def test_setup_seeds_clean_state_when_mutable_files_are_absent(self):
         state = self.home / 'new-state'
         result = run(self.home, 'setup', state_home=state)
         self.assertEqual(result.returncode, 0, result.stderr)
+        setup_payload = json.loads(result.stdout)
         self.assertEqual((state / 'config.toml').read_text(), (self.root / 'defaults/config.toml').read_text())
         self.assertEqual(json.loads((state / 'installation/registry.json').read_text()),
                          json.loads((self.root / 'defaults/registry.json').read_text()))
         self.assertEqual(json.loads((state / 'installation/registry.json').read_text())['requirements'], [])
+        self.assertEqual(setup_payload['graphify_parent']['action'], 'REGISTERED')
+        graph_store = self.home / '.local/share/ai-engineering/graphs'
+        parent_registry = json.loads((graph_store / 'parent/registry.json').read_text())
+        self.assertEqual([row['root_path'] for row in parent_registry['roots']], [str(self.root.resolve())])
+        parent_graph = json.loads((graph_store / 'parent/graphify-out/graph.json').read_text())
+        self.assertEqual(len(parent_graph['nodes']), 2)
+        self.assertEqual(len(parent_graph['links']), 1)
+        self.assertFalse((self.root / 'graphify-out').exists())
+        global_instructions = (self.codex / 'AGENTS.md').read_text()
+        self.assertIn('Graphify storage independently writable outside source roots', global_instructions)
+        self.assertIn('aec graph sync', global_instructions)
+        self.assertIn('aec capability resolve', global_instructions)
+        self.assertIn('caller-provided and negotiation-only', global_instructions)
+
+    def test_setup_dry_run_does_not_create_external_graph_parent(self):
+        result = run(self.home, 'setup', '--dry-run')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload['graphify_parent']['status'], 'DRY_RUN')
+        self.assertTrue(payload['graphify_parent']['would_register'])
+        self.assertFalse((self.home / '.local/share/ai-engineering/graphs').exists())
+
+    def test_setup_and_router_exclude_unregistered_local_skill(self):
+        unknown = self.root / 'skills/unregistered-local-skill'
+        unknown.mkdir()
+        (unknown / 'SKILL.md').write_text(
+            '---\nname: unregistered-local-skill\ndescription: A local skill outside the AEC component inventory.\n---\n\n# External\n')
+
+        setup = run(self.home, 'setup')
+
+        self.assertEqual(setup.returncode, 0, setup.stderr)
+        result = json.loads(setup.stdout)
+        self.assertIn('unregistered-local-skill', result['excluded_unregistered_skills'])
+        self.assertTrue((unknown / 'SKILL.md').is_file())
+        self.assertFalse((self.codex / 'skills/unregistered-local-skill').exists())
+        self.assertFalse((self.agents_skills / 'unregistered-local-skill').exists())
+
+        stale_link = self.agents_skills / 'unregistered-local-skill'
+        stale_link.symlink_to(unknown, target_is_directory=True)
+
+        routed = run(self.home, 'skill', 'route', '--project', str(self.root),
+                     '--task', 'Use unregistered-local-skill', '--catalog')
+        self.assertEqual(routed.returncode, 0, routed.stderr)
+        catalog = json.loads(routed.stdout)
+        self.assertNotIn('unregistered-local-skill',
+                         {item['name'] for item in catalog.get('skill_catalog', [])})
+        blocked_sync = run(self.home, 'sync')
+        self.assertEqual(blocked_sync.returncode, 3)
+        self.assertEqual(json.loads(blocked_sync.stdout)['status'], 'BLOCKED')
+        self.assertTrue(stale_link.is_symlink())
+
+    def test_update_refuses_unresolved_aec_bundle_rights_even_with_force(self):
+        self.assertEqual(run(self.home, 'setup').returncode, 0)
+        source = self.home / 'release-candidate-with-unresolved-rights'
+        shutil.copytree(self.root, source)
+        manifest_path = source / 'manifest.json'
+        manifest = json.loads(manifest_path.read_text())
+        component = next(row for row in manifest['components']
+                         if row.get('name') == 'aec-architecture' and row.get('type') == 'skill')
+        component['distribution_scope'] = 'aec_bundle'
+        manifest_path.write_text(json.dumps(manifest, indent=2) + '\n')
+        original = (self.root / 'skills/aec-architecture/SKILL.md').read_bytes()
+        backups = set((self.root / 'backups').iterdir()) if (self.root / 'backups').is_dir() else set()
+
+        updated = run(self.home, 'update', '--source', str(source), '--force')
+
+        self.assertEqual(updated.returncode, 2, updated.stderr)
+        self.assertIn('AEC bundle skill ', updated.stderr)
+        self.assertIn('not explicitly verified for distribution', updated.stderr)
+        self.assertEqual((self.root / 'skills/aec-architecture/SKILL.md').read_bytes(), original)
+        self.assertEqual(set((self.root / 'backups').iterdir()) if (self.root / 'backups').is_dir() else set(), backups)
+
+    def test_local_only_skill_scope_keeps_no_license_state_out_of_release_pending(self):
+        setup = run(self.home, 'setup')
+        self.assertEqual(setup.returncode, 0, setup.stderr)
+        skill = 'aec-architecture'
+        self.assertTrue((self.codex / 'skills' / skill).is_symlink())
+        self.assertTrue((self.agents_skills / skill).is_symlink())
+        managed = json.loads((self.root / 'installation/managed-files.json').read_text())
+        self.assertFalse(any(path.startswith('skills/' + skill + '/') for path in managed['files']))
+        self.assertFalse(any(path.startswith('skills/brainstorming/') for path in managed['files']))
+
+        routed = run(self.home, 'skill', 'route', '--project', str(self.root),
+                     '--task', 'Use aec-architecture to review system design.')
+        self.assertEqual(routed.returncode, 0, routed.stderr)
+        recommendation = next(item for item in json.loads(routed.stdout)['recommendations']
+                              if item['name'] == skill)
+        self.assertEqual(recommendation['component_scope'], 'aec_local_only')
+        self.assertEqual(recommendation['rights_review_status'], 'generated_output_no_license_grant')
+
+        checked = run(self.home, 'skill', 'check')
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+        rights = json.loads(checked.stdout)['rights_review']
+        self.assertEqual(rights['status'], 'NO_DISTRIBUTION_BLOCKERS')
+        self.assertEqual(rights['blocker_count'], 0)
+        self.assertEqual(rights['pending_count'], 0)
+        self.assertEqual(rights['pending'], [])
+        local_only_outside_scope = {item['name'] for item in rights['out_of_distribution_scope']
+                                    if item.get('distribution_scope') == 'aec_local_only'}
+        expected = {item['name'] for item in json.loads((self.root / 'manifest.json').read_text())['components']
+                    if item.get('type') == 'skill' and item.get('distribution_scope') == 'aec_local_only'}
+        self.assertEqual(local_only_outside_scope, expected)
+
+    def test_update_transition_to_local_only_preserves_existing_skill_payload(self):
+        self.assertEqual(run(self.home, 'setup').returncode, 0)
+        source = self.home / 'local-only-release'
+        shutil.copytree(self.root, source)
+        skill_path = self.root / 'skills/aec-architecture/SKILL.md'
+        original = skill_path.read_bytes()
+
+        # Simulate an installation whose previous release baseline managed this skill.
+        manifest_path = self.root / 'manifest.json'
+        manifest = json.loads(manifest_path.read_text())
+        component = next(row for row in manifest['components']
+                         if row.get('type') == 'skill' and row.get('name') == 'aec-architecture')
+        component['distribution_scope'] = 'aec_bundle'
+        manifest_path.write_text(json.dumps(manifest, indent=2) + '\n')
+        baseline_path = self.root / 'installation/managed-files.json'
+        baseline = json.loads(baseline_path.read_text())
+        baseline['files']['skills/aec-architecture/SKILL.md'] = hashlib.sha256(original).hexdigest()
+        baseline['files']['manifest.json'] = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+        baseline_path.write_text(json.dumps(baseline, indent=2) + '\n')
+
+        updated = run(self.home, 'update', '--source', str(source), '--force')
+
+        self.assertEqual(updated.returncode, 0, updated.stderr)
+        self.assertEqual(skill_path.read_bytes(), original)
+        new_baseline = json.loads(baseline_path.read_text())
+        self.assertFalse(any(path.startswith('skills/aec-architecture/') for path in new_baseline['files']))
+
+    def test_update_refuses_aec_authored_skill_with_license_still_pending(self):
+        self.assertEqual(run(self.home, 'setup').returncode, 0)
+        source = self.home / 'release-candidate-with-pending-license'
+        shutil.copytree(self.root, source)
+        self.mark_bundle_rights_verified_for_test(source)
+        manifest_path = source / 'manifest.json'
+        manifest = json.loads(manifest_path.read_text())
+        component = next(row for row in manifest['components']
+                         if row.get('name') == 'aec-architecture' and row.get('type') == 'skill')
+        component['rights_review_status'] = 'aec_authored_license_pending'
+        manifest_path.write_text(json.dumps(manifest, indent=2) + '\n')
+
+        updated = run(self.home, 'update', '--source', str(source), '--force')
+
+        self.assertEqual(updated.returncode, 2, updated.stderr)
+        self.assertIn('not explicitly verified for distribution', updated.stderr)
+
+    def test_update_refuses_assistant_generated_output_until_license_is_verified(self):
+        self.assertEqual(run(self.home, 'setup').returncode, 0)
+        source = self.home / 'release-candidate-with-ai-output-rights-pending'
+        shutil.copytree(self.root, source)
+        self.mark_bundle_rights_verified_for_test(source)
+        manifest_path = source / 'manifest.json'
+        manifest = json.loads(manifest_path.read_text())
+        component = next(row for row in manifest['components']
+                         if row.get('name') == 'aec-architecture' and row.get('type') == 'skill')
+        component.update({
+            'creation_origin': 'assistant_generated',
+            'rights_scope': 'generated_output',
+            'rights_review_status': 'generated_output_license_pending',
+        })
+        manifest_path.write_text(json.dumps(manifest, indent=2) + '\n')
+
+        updated = run(self.home, 'update', '--source', str(source), '--force')
+
+        self.assertEqual(updated.returncode, 2, updated.stderr)
+        self.assertIn('not explicitly verified for distribution', updated.stderr)
+
+    def test_update_requires_each_bundled_skill_license_in_its_inventory(self):
+        self.assertEqual(run(self.home, 'setup').returncode, 0)
+        source = self.home / 'release-candidate-without-license-record'
+        shutil.copytree(self.root, source)
+        self.mark_bundle_rights_verified_for_test(source)
+        manifest_path = source / 'manifest.json'
+        manifest = json.loads(manifest_path.read_text())
+        component = next(row for row in manifest['components']
+                         if row.get('name') == 'aec-architecture' and row.get('type') == 'skill')
+        component.pop('license_file')
+        manifest_path.write_text(json.dumps(manifest, indent=2) + '\n')
+
+        updated = run(self.home, 'update', '--source', str(source), '--force')
+
+        self.assertEqual(updated.returncode, 2, updated.stderr)
+        self.assertIn('must list its own license_file in its files inventory', updated.stderr)
+
+    def test_update_never_copies_local_external_or_unregistered_skill_payloads(self):
+        self.assertEqual(run(self.home, 'setup').returncode, 0)
+        preserved = self.root / 'skills/brainstorming/SKILL.md'
+        original = preserved.read_bytes()
+        source = self.home / 'release-candidate'
+        shutil.copytree(self.root, source)
+        self.mark_bundle_rights_verified_for_test(source)
+        (source / 'skills/brainstorming/SKILL.md').write_text('third-party payload must stay local\n')
+        unknown = source / 'skills/unregistered-release-skill'
+        unknown.mkdir()
+        (unknown / 'SKILL.md').write_text(
+            '---\nname: unregistered-release-skill\ndescription: Never include this in an AEC release.\n---\n\n# External\n')
+
+        updated = run(self.home, 'update', '--source', str(source), '--force')
+
+        self.assertEqual(updated.returncode, 0, updated.stderr)
+        self.assertEqual(preserved.read_bytes(), original)
+        self.assertFalse((self.root / 'skills/unregistered-release-skill').exists())
+        managed = json.loads((self.root / 'installation/managed-files.json').read_text())
+        self.assertFalse(any(path.startswith('skills/brainstorming/') for path in managed['files']))
+        self.assertFalse(any(path.startswith('skills/unregistered-release-skill/') for path in managed['files']))
+
+    def test_update_rejects_third_party_skill_mislabeled_as_aec_bundle_even_with_force(self):
+        self.assertEqual(run(self.home, 'setup').returncode, 0)
+        preserved = self.root / 'skills/brainstorming/SKILL.md'
+        original = preserved.read_bytes()
+        source = self.home / 'release-candidate-with-conflicting-rights'
+        shutil.copytree(self.root, source)
+        manifest_path = source / 'manifest.json'
+        manifest = json.loads(manifest_path.read_text())
+        component = next(row for row in manifest['components']
+                         if row.get('name') == 'brainstorming' and row.get('type') == 'skill')
+        component['distribution_scope'] = 'aec_bundle'
+        manifest_path.write_text(json.dumps(manifest, indent=2) + '\n')
+        (source / 'skills/brainstorming/SKILL.md').write_text('unlicensed third-party payload\n')
+
+        updated = run(self.home, 'update', '--source', str(source), '--force')
+
+        self.assertEqual(updated.returncode, 2, updated.stderr)
+        self.assertIn('third-party skill brainstorming must use local_external', updated.stderr)
+        self.assertEqual(preserved.read_bytes(), original)
+        managed = json.loads((self.root / 'installation/managed-files.json').read_text())
+        self.assertFalse(any(path.startswith('skills/brainstorming/') for path in managed['files']))
+
+    def test_update_rejects_unregistered_release_file_even_with_force(self):
+        self.assertEqual(run(self.home, 'setup').returncode, 0)
+        source = self.home / 'release-candidate-with-unregistered-code'
+        shutil.copytree(self.root, source)
+        external_code = source / 'scripts' / 'unregistered-helper.py'
+        external_code.write_text('# unregistered component; must not enter the AEC package\n')
+
+        updated = run(self.home, 'update', '--source', str(source), '--force')
+
+        self.assertEqual(updated.returncode, 2, updated.stderr)
+        self.assertIn('unregistered release payload file', updated.stderr)
+        self.assertFalse((self.root / 'scripts' / 'unregistered-helper.py').exists())
+
+    def test_update_rejects_unregistered_file_inside_registered_directories(self):
+        self.assertEqual(run(self.home, 'setup').returncode, 0)
+        for relative in ('templates/standard/vendor-helper.md',
+                         'skills/aec-architecture/vendor-helper.md'):
+            with self.subTest(relative=relative):
+                source = self.home / ('candidate-' + relative.split('/')[0])
+                if source.exists():
+                    shutil.rmtree(source)
+                shutil.copytree(self.root, source)
+                if relative.startswith('skills/'):
+                    manifest_path = source / 'manifest.json'
+                    manifest = json.loads(manifest_path.read_text())
+                    component = next(row for row in manifest['components']
+                                     if row.get('type') == 'skill' and row.get('name') == 'aec-architecture')
+                    component['distribution_scope'] = 'aec_bundle'
+                    manifest_path.write_text(json.dumps(manifest, indent=2) + '\n')
+                extra = source / relative
+                extra.parent.mkdir(parents=True, exist_ok=True)
+                extra.write_text('# unregistered component file\n')
+
+                updated = run(self.home, 'update', '--source', str(source), '--force')
+
+                self.assertEqual(updated.returncode, 2, updated.stderr)
+                self.assertIn('unregistered release payload file', updated.stderr)
+                self.assertFalse((self.root / relative).exists())
+
+    def test_skill_inventory_rejects_conflicting_third_party_bundle_metadata(self):
+        manifest_path = self.root / 'manifest.json'
+        manifest = json.loads(manifest_path.read_text())
+        component = next(row for row in manifest['components']
+                         if row.get('name') == 'brainstorming' and row.get('type') == 'skill')
+        component['distribution_scope'] = 'aec_bundle'
+        manifest_path.write_text(json.dumps(manifest, indent=2) + '\n')
+
+        result = run(self.home, 'skill', 'list')
+
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn('third-party skill brainstorming must use local_external', result.stderr)
+
+    def test_release_manifest_does_not_embed_third_party_skill_purpose_text(self):
+        manifest = json.loads((self.root / 'manifest.json').read_text())
+        external_skills = [row for row in manifest['components']
+                           if row.get('type') == 'skill' and row.get('distribution_scope') == 'local_external']
+
+        self.assertTrue(external_skills)
+        for component in external_skills:
+            with self.subTest(skill=component['name']):
+                self.assertNotIn('purpose', component)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -123,6 +441,226 @@ class AECTests(unittest.TestCase):
         self.assertEqual(text.count('<!-- AEC BEGIN -->'), 1)
         managed=json.loads((self.root/'installation/managed-files.json').read_text())
         self.assertIn('manifest.json',managed['files'])
+
+    def test_setup_installs_native_worker_profiles_without_overriding_models_or_authority(self):
+        codex_config = self.codex / 'config.toml'
+        codex_config.write_text('model = "user-coordinator-model"\n[agents]\ndefault_subagent_model = "user-worker-model"\n')
+        claude_root = self.home / '.claude'
+        claude_config = claude_root / 'settings.json'
+        claude_config.parent.mkdir(parents=True, exist_ok=True)
+        claude_config.write_text('{"env":{"CLAUDE_CODE_SUBAGENT_MODEL":"user-worker-model"}}\n')
+        codex_before = codex_config.read_bytes()
+        claude_before = claude_config.read_bytes()
+
+        result = run(self.home, 'setup')
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report['agent_profiles']['status'], 'CONFIGURED')
+        codex_profile = self.codex / 'agents/aec-worker.toml'
+        claude_profile = claude_root / 'agents/aec-worker.md'
+        self.assertTrue(codex_profile.is_file())
+        self.assertTrue(claude_profile.is_file())
+        import tomllib
+        codex_agent = tomllib.loads(codex_profile.read_text())
+        self.assertEqual(codex_agent['name'], 'aec-worker')
+        self.assertNotIn('model', codex_agent)
+        self.assertNotIn('model_reasoning_effort', codex_agent)
+        self.assertNotIn('model_provider', codex_agent)
+        self.assertNotIn('tools', codex_agent)
+        self.assertNotIn('approval_policy', codex_agent)
+        self.assertNotIn('sandbox_mode', codex_agent)
+        frontmatter = claude_profile.read_text().split('---', 2)[1]
+        self.assertIn('name: aec-worker', frontmatter)
+        self.assertNotIn('\nmodel:', frontmatter)
+        self.assertNotIn('\neffort:', frontmatter)
+        self.assertNotIn('permissionMode:', frontmatter)
+        self.assertNotIn('tools:', frontmatter)
+        self.assertNotIn('disallowedTools:', frontmatter)
+        for instructions in (codex_agent['developer_instructions'], claude_profile.read_text()):
+            for phrase in (
+                'project root', 'writable scope', 'evidence', 'request additional context',
+                'return at most 250 words', 'conclusion/status', 'changed files',
+                'tests (ran, proposed, or not run)', 'evidence (up to five source pointers)',
+                'risk/blocker', 'next action/context request',
+                'native client output caps remain client-controlled',
+            ):
+                self.assertIn(phrase, instructions.lower())
+        self.assertEqual(codex_config.read_bytes(), codex_before)
+        # `aec setup` may add its existing prompt-hook registration; preserve
+        # the user's worker-model preference instead of requiring byte identity.
+        self.assertEqual(json.loads(claude_config.read_text())['env'],
+                         json.loads(claude_before)['env'])
+
+    def test_setup_emits_complete_packet_and_worker_return_contract(self):
+        result = run(self.home, 'setup')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        coordinator = (self.codex / 'AGENTS.md').read_text().lower()
+        packet_fields = (
+            'task goal and acceptance evidence',
+            'relevant graphify query/revision and source-verified findings with source pointers',
+            'authorized scope and explicit boundaries',
+            'one-writer file/component ownership',
+            'inputs and dependencies',
+            'expected output',
+            'risks and open questions',
+            'applicable skill instructions',
+            'proposed focused tests',
+        )
+        for field in packet_fields:
+            with self.subTest(field=field):
+                self.assertIn(field, coordinator)
+
+        profiles = (
+            (self.codex / 'agents/aec-worker.toml').read_text(),
+            (self.home / '.claude/agents/aec-worker.md').read_text(),
+        )
+        return_fields = (
+            'exact assignment packet', 'graphify findings', 'source pointers', 'owned files',
+            'return at most 250 words', 'conclusion/status', 'changed files',
+            'tests (ran, proposed, or not run)', 'evidence (up to five source pointers)',
+            'risk/blocker', 'next action/context request',
+            'native client output caps remain client-controlled',
+        )
+        for profile in profiles:
+            for field in return_fields:
+                with self.subTest(profile=profile[:40], field=field):
+                    self.assertIn(field, profile.lower())
+
+    def test_agent_profile_setup_respects_client_path_overrides_and_unmanaged_conflicts(self):
+        custom_codex = self.home / 'portable-codex'
+        custom_claude = self.home / 'portable-claude'
+        conflict = custom_codex / 'agents/aec-worker.toml'
+        conflict.parent.mkdir(parents=True)
+        conflict.write_text('name = "my-worker"\ndescription = "User-owned profile"\n')
+        before = conflict.read_bytes()
+
+        result = run(self.home, 'agents', 'setup', '--client', 'codex',
+                     codex_home=custom_codex, claude_config_dir=custom_claude)
+
+        self.assertEqual(result.returncode, 3, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report['status'], 'BLOCKED')
+        self.assertEqual(conflict.read_bytes(), before)
+        self.assertFalse((custom_claude / 'agents/aec-worker.md').exists())
+
+        dry = run(self.home, 'agents', 'setup', '--client', 'claude', '--dry-run',
+                  codex_home=custom_codex, claude_config_dir=custom_claude)
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertEqual(json.loads(dry.stdout)['status'], 'DRY_RUN')
+        self.assertFalse((custom_claude / 'agents/aec-worker.md').exists())
+
+        installed = run(self.home, 'agents', 'setup', '--client', 'claude',
+                        codex_home=custom_codex, claude_config_dir=custom_claude)
+        self.assertEqual(installed.returncode, 0, installed.stderr)
+        self.assertTrue((custom_claude / 'agents/aec-worker.md').is_file())
+        self.assertFalse((self.home / '.claude/agents/aec-worker.md').exists())
+
+    def test_agent_profile_setup_blocks_symlinked_paths_outside_client_roots(self):
+        custom_codex = self.home / 'codex-profile'
+        outside = self.home / 'outside-profile-target'
+        outside.mkdir()
+        custom_codex.mkdir()
+        (custom_codex / 'agents').symlink_to(outside, target_is_directory=True)
+
+        escaped_directory = run(self.home, 'agents', 'setup', '--client', 'codex', codex_home=custom_codex)
+
+        self.assertEqual(escaped_directory.returncode, 3, escaped_directory.stderr)
+        self.assertEqual(json.loads(escaped_directory.stdout)['status'], 'BLOCKED')
+        self.assertFalse((outside / 'aec-worker.toml').exists())
+
+        custom_claude = self.home / 'claude-profile'
+        agents_dir = custom_claude / 'agents'
+        agents_dir.mkdir(parents=True)
+        outside_profile = outside / 'user-owned.md'
+        outside_profile.write_text('user-owned profile\n')
+        (agents_dir / 'aec-worker.md').symlink_to(outside_profile)
+        before = outside_profile.read_bytes()
+
+        escaped_file = run(self.home, 'agents', 'setup', '--client', 'claude',
+                           claude_config_dir=custom_claude)
+
+        self.assertEqual(escaped_file.returncode, 3, escaped_file.stderr)
+        self.assertEqual(json.loads(escaped_file.stdout)['status'], 'BLOCKED')
+        self.assertEqual(outside_profile.read_bytes(), before)
+
+    def test_agent_profile_refresh_preserves_user_worker_model_override(self):
+        first = run(self.home, 'agents', 'setup', '--client', 'codex')
+        self.assertEqual(first.returncode, 0, first.stderr)
+        profile = self.codex / 'agents/aec-worker.toml'
+        profile.write_text(profile.read_text() + '\nmodel = "user-worker-model"\n')
+
+        refreshed = run(self.home, 'agents', 'setup', '--client', 'codex')
+
+        self.assertEqual(refreshed.returncode, 0, refreshed.stderr)
+        import tomllib
+        self.assertEqual(tomllib.loads(profile.read_text())['model'], 'user-worker-model')
+        self.assertIn('AEC MANAGED BEGIN', profile.read_text())
+
+        claude_first = run(self.home, 'agents', 'setup', '--client', 'claude')
+        self.assertEqual(claude_first.returncode, 0, claude_first.stderr)
+        claude_profile = self.home / '.claude/agents/aec-worker.md'
+        claude_text = claude_profile.read_text().replace(
+            '# AEC MANAGED FRONTMATTER END\n---',
+            '# AEC MANAGED FRONTMATTER END\nmodel: user-worker-model\n---')
+        claude_profile.write_text(claude_text)
+
+        claude_refreshed = run(self.home, 'agents', 'setup', '--client', 'claude')
+        self.assertEqual(claude_refreshed.returncode, 0, claude_refreshed.stderr)
+        self.assertIn('model: user-worker-model', claude_profile.read_text())
+
+    def test_agent_profile_remove_deletes_only_unchanged_managed_profiles(self):
+        setup = run(self.home, 'agents', 'setup', '--client', 'all')
+        self.assertEqual(setup.returncode, 0, setup.stderr)
+        codex_profile = self.codex / 'agents/aec-worker.toml'
+        claude_profile = self.home / '.claude/agents/aec-worker.md'
+        codex_profile.write_text(codex_profile.read_text() + '\nmodel = "user-worker-model"\n')
+        customized = codex_profile.read_bytes()
+
+        removed = run(self.home, 'agents', 'remove', '--client', 'all')
+
+        self.assertEqual(removed.returncode, 3, removed.stderr)
+        self.assertEqual(json.loads(removed.stdout)['status'], 'BLOCKED')
+        self.assertEqual(codex_profile.read_bytes(), customized)
+        self.assertTrue(claude_profile.is_file())  # all-client removal preflights before changing either profile
+
+        removed_claude = run(self.home, 'agents', 'remove', '--client', 'claude')
+        self.assertEqual(removed_claude.returncode, 0, removed_claude.stderr)
+        self.assertFalse(claude_profile.exists())
+        self.assertTrue(codex_profile.is_file())
+
+    def test_setup_refreshes_stale_managed_global_instructions(self):
+        agents = self.codex / 'AGENTS.md'
+        agents.write_text(
+            '# User heading\nKeep this text.\n'
+            '<!-- AEC BEGIN -->\nOld AEC instructions.\n<!-- AEC END -->\n'
+            'Keep this footer.\n'
+        )
+
+        result = run(self.home, 'setup')
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        updated = agents.read_text()
+        self.assertIn('# User heading\nKeep this text.\n', updated)
+        self.assertIn('Keep this footer.\n', updated)
+        self.assertNotIn('Old AEC instructions.', updated)
+        self.assertIn('coordinator-first', updated.lower())
+        self.assertIn('Graphify', updated)
+        self.assertIn('active CLI/IDE session', updated)
+        self.assertIn('native worker profiles', updated)
+        self.assertIn('effective model', updated)
+        for phrase in ('acceptance evidence', 'independent bounded tasks',
+                       'owned files', 'proposed tests',
+                       'task-list item an owner, dependencies, output, acceptance evidence, and focused test',
+                       'verify and record each item before preparing its successor',
+                       'final integration tests, repair failures, and rerun affected tests',
+                       'Graphify query text in English',
+                       'refresh only affected indexed Graphify sources',
+                       'leave the next task unprepared'):
+            self.assertIn(phrase, updated)
+        self.assertEqual(updated.count('<!-- AEC BEGIN -->'), 1)
+        self.assertEqual(updated.count('<!-- AEC END -->'), 1)
 
     def test_scan_is_read_only_and_excludes_dependencies_and_named_secrets(self):
         p = self.home / 'repo'; p.mkdir()
@@ -439,23 +977,254 @@ class AECTests(unittest.TestCase):
         self.assertTrue((self.agents_skills/'aec-mobile-review').is_symlink())
         listing=json.loads(run(self.home,'skill','list').stdout)
         row=next(x for x in listing['skills'] if x['name']=='aec-mobile-review')
-        self.assertEqual(row['owner'],'AEC')
+        self.assertEqual(row['management_scope'],'aec_source_tree')
+        self.assertNotIn('owner',row)
         self.assertTrue(row['managed_lifecycle'])
-        self.assertEqual(row['rights_handling'],'third_party_handling')
+        self.assertEqual(row['rights_handling'],'authorship_unresolved')
         self.assertEqual(row['agents_link'],'linked')
         self.assertEqual((self.root/'skills/aec-mobile-review/references/notes.md').read_text(),'supporting content\n')
         catalog=(self.root/'reports/SKILLS_CATALOG.md').read_text()
         self.assertIn('aec-mobile-review',catalog)
         self.assertIn('| Rights handling |',catalog)
-        self.assertIn('| third party handling |',catalog)
+        self.assertIn('| authorship unresolved |',catalog)
 
-    def test_skill_inventory_separates_aec_focus_from_third_party_handling(self):
+    def test_global_skill_lifecycle_integrates_claude_native_path_override(self):
+        claude_home=self.home/'Claude Config With Spaces'
+        source=self.make_skill_source('aec-claude-review')
+        added=run(self.home,'skill','add','aec-claude-review',str(source),
+                  claude_config_dir=claude_home)
+        self.assertEqual(added.returncode,0,added.stderr)
+        self.assertEqual(os.readlink(claude_home/'skills/aec-claude-review'),
+                         str((self.root/'skills/aec-claude-review').resolve()))
+        payload=json.loads(added.stdout)
+        self.assertIn('.claude/skills',payload['integrated_clients'])
+        listing=json.loads(run(self.home,'skill','list',claude_config_dir=claude_home).stdout)
+        row=next(item for item in listing['skills'] if item['name']=='aec-claude-review')
+        self.assertEqual(row['claude_link'],'linked')
+        self.assertEqual(row['activation'],'not_checked')
+        updated_source=self.make_skill_source('aec-claude-review',body='Updated Claude workflow.')
+        updated=run(self.home,'skill','update','aec-claude-review',str(updated_source),
+                    claude_config_dir=claude_home)
+        self.assertEqual(updated.returncode,0,updated.stderr)
+        self.assertEqual((claude_home/'skills/aec-claude-review/SKILL.md').read_text(),
+                         (self.root/'skills/aec-claude-review/SKILL.md').read_text())
+        removed=run(self.home,'skill','remove','aec-claude-review',claude_config_dir=claude_home)
+        self.assertEqual(removed.returncode,0,removed.stderr)
+        self.assertFalse((claude_home/'skills/aec-claude-review').exists())
+
+    def test_global_skill_add_preserves_unmanaged_claude_skill_conflict(self):
+        claude_home=self.home/'custom-claude-config'
+        existing=claude_home/'skills/aec-conflict-review'
+        existing.mkdir(parents=True)
+        (existing/'SKILL.md').write_text('User-managed skill stays untouched.\n')
+        source=self.make_skill_source('aec-conflict-review')
+        added=run(self.home,'skill','add','aec-conflict-review',str(source),
+                  claude_config_dir=claude_home)
+        self.assertEqual(added.returncode,2)
+        self.assertIn('global skill path belongs to another skill',added.stderr)
+        self.assertEqual((existing/'SKILL.md').read_text(),'User-managed skill stays untouched.\n')
+        self.assertFalse((self.root/'skills/aec-conflict-review').exists())
+
+    def test_claude_only_skill_is_visible_with_unverified_client_activation(self):
+        claude_home=self.home/'custom-claude-config'
+        external=claude_home/'skills/claude-only-review'
+        external.mkdir(parents=True)
+        (external/'SKILL.md').write_text(
+            '---\nname: claude-only-review\ndescription: A personal Claude Code skill.\n---\n\nReview safely.\n')
+        listing=json.loads(run(self.home,'skill','list',claude_config_dir=claude_home).stdout)
+        row=next(item for item in listing['skills'] if item['name']=='claude-only-review')
+        self.assertEqual(row['management_scope'],'client_external')
+        self.assertIn(str(external.resolve()),row['source'])
+        self.assertEqual(row['claude_link'],'present')
+        self.assertEqual(row['activation'],'not_checked')
+
+    def test_disable_skill_only_suppresses_aec_recommendations_and_enable_restores_them(self):
+        self.assertEqual(run(self.home,'setup').returncode,0)
+        disabled=run(self.home,'skill','disable','aec-implementation')
+        self.assertEqual(disabled.returncode,0,disabled.stderr)
+        disabled_payload=json.loads(disabled.stdout)
+        self.assertEqual(disabled_payload['status'],'DISABLED')
+        self.assertEqual(disabled_payload['native_client_activation'],'client controlled and unchanged')
+        route=json.loads(run(self.home,'skill','route','--project',str(self.home),
+                             '--task','Implement a feature.').stdout)
+        self.assertNotIn('aec-implementation',[item['name'] for item in route['recommendations']])
+        explicit=json.loads(run(self.home,'skill','route','--project',str(self.home),
+                                 '--task','Use aec-implementation.').stdout)
+        self.assertEqual(explicit['status'],'ASK_CLIENT')
+        self.assertIn('aec-implementation',explicit['disabled_requested_skills'])
         listing=json.loads(run(self.home,'skill','list').stdout)
-        first_party={row['name'] for row in listing['skills']
-                     if row['rights_handling']=='aec_first_party_focus'}
-        self.assertEqual(first_party,{'aec-career-profile','aec-context-efficiency'})
-        self.assertTrue(all(row['rights_handling']=='third_party_handling'
-                            for row in listing['skills'] if row['name'] not in first_party))
+        row=next(item for item in listing['skills'] if item['name']=='aec-implementation')
+        self.assertEqual(row['aec_routing_status'],'DISABLED')
+        self.assertEqual(row['activation'],'not_checked')
+        checked=json.loads(run(self.home,'skill','check').stdout)
+        self.assertIn('client-controlled',checked['routing_control'])
+        self.assertIn('not performed',checked['activation_checks'])
+        enabled=run(self.home,'skill','enable','aec-implementation')
+        self.assertEqual(enabled.returncode,0,enabled.stderr)
+        restored=json.loads(run(self.home,'skill','route','--project',str(self.home),
+                                 '--task','Implement a feature.').stdout)
+        self.assertIn('aec-implementation',[item['name'] for item in restored['recommendations']])
+
+    def test_setup_installs_builtin_skills_into_claude_native_path(self):
+        result=run(self.home,'setup')
+        self.assertEqual(result.returncode,0,result.stderr)
+        payload=json.loads(result.stdout)
+        claude_skills=self.home/'.claude/skills'
+        link=claude_skills/'aec-implementation'
+        self.assertEqual(os.readlink(link),str((self.root/'skills/aec-implementation').resolve()))
+        self.assertEqual(payload['claude_skill_links'],payload['skill_count'])
+        status=json.loads(run(self.home,'skill','check').stdout)
+        row=next(item for item in status['skills'] if item['name']=='aec-implementation')
+        self.assertEqual(row['claude_link'],'linked')
+
+    def test_skill_inventory_separates_authorship_from_upstream_license_evidence(self):
+        listing=json.loads(run(self.home,'skill','list').stdout)
+        rows={row['name']:row for row in listing['skills']}
+        project_created={name for name,row in rows.items()
+                         if row['rights_handling']=='project_created_rights_pending'}
+        self.assertEqual(project_created,set())
+        for name in {'aec-career-profile','aec-context-efficiency'}:
+            self.assertEqual(rows[name]['rights_scope'],'generated_output')
+            self.assertEqual(rows[name]['creation_origin'],'assistant_generated')
+            self.assertEqual(rows[name]['rights_handling'],'generated_output_no_license_grant')
+        self.assertEqual(rows['aec-architecture']['rights_handling'],'generated_output_no_license_grant')
+        self.assertEqual(rows['aec-architecture']['distribution_scope'],'aec_local_only')
+        self.assertEqual(rows['aec-desktop-bridge']['rights_handling'],'generated_output_no_license_grant')
+        self.assertEqual(rows['aec-desktop-bridge']['distribution_scope'],'aec_local_only')
+        self.assertEqual(rows['brainstorming']['rights_handling'],'license_file_source_unverified')
+        self.assertTrue((self.root/'skills/brainstorming/LICENSE').is_file())
+
+        external=self.codex/'skills'/'graphify'
+        external.mkdir(parents=True)
+        (external/'SKILL.md').write_text('---\nname: graphify\ndescription: Test skill.\n---\n')
+        listing=json.loads(run(self.home,'skill','list').stdout)
+        graphify=next(row for row in listing['skills'] if row['name']=='graphify')
+        self.assertEqual(graphify['rights_handling'],'upstream_license_unresolved')
+
+    def test_assistant_generated_skill_cannot_be_reclassified_without_rights_evidence(self):
+        manifest_path=self.root/'manifest.json'
+        manifest=json.loads(manifest_path.read_text())
+        component=next(row for row in manifest['components']
+                       if row.get('name')=='aec-context-efficiency' and row.get('type')=='skill')
+        component['rights_scope']='aec_authored'
+        manifest_path.write_text(json.dumps(manifest,indent=2)+'\n')
+
+        listing=run(self.home,'skill','list')
+
+        self.assertEqual(listing.returncode,2)
+        self.assertIn('assistant-generated skill aec-context-efficiency must declare generated_output rights_scope',
+                      listing.stderr)
+
+    def test_skill_inventory_reports_assistant_generated_output_without_claiming_an_owner(self):
+        generated_names = {
+            'aec-architecture', 'aec-desktop-bridge', 'aec-engineering-governance',
+            'aec-image-generation', 'aec-implementation', 'aec-product-requirements',
+            'aec-project-discovery', 'aec-quality-assurance', 'aec-release-readiness',
+            'aec-security-performance', 'aec-uiux-browser', 'aec-career-profile',
+            'aec-context-efficiency',
+        }
+        listing = json.loads(run(self.home, 'skill', 'list').stdout)
+        rows = {row['name']: row for row in listing['skills']}
+
+        for name in generated_names:
+            with self.subTest(skill=name):
+                self.assertEqual(rows[name]['creation_origin'], 'assistant_generated')
+                self.assertEqual(rows[name]['rights_scope'], 'generated_output')
+                self.assertEqual(rows[name]['rights_handling'], 'generated_output_no_license_grant')
+
+    def test_skill_inventory_requires_pinned_source_and_hash_matched_license_for_retained_status(self):
+        self.assertEqual(run(self.home,'setup').returncode,0)
+        source=self.make_skill_source('licensed-managed')
+        (source/'LICENSE').write_text('MIT text from a pinned upstream component.\n')
+        self.assertEqual(run(self.home,'skill','add','licensed-managed',str(source)).returncode,0)
+        registry=self.root/'installation/skills.json'
+        state=json.loads(registry.read_text())
+        entry=state['managed']['licensed-managed']
+        revision='a'*40
+        entry.update({'source':f'https://github.com/example/skills/tree/{revision}/skills/licensed-managed',
+                      'source_revision':revision,'license':'MIT'})
+        registry.write_text(json.dumps(state,indent=2)+'\n')
+
+        listing=json.loads(run(self.home,'skill','list').stdout)
+        row=next(x for x in listing['skills'] if x['name']=='licensed-managed')
+        self.assertEqual(row['rights_handling'],'upstream_license_retained')
+        self.assertEqual(row['license'],'MIT')
+        self.assertEqual(row['source_revision'],revision)
+
+        (self.root/'skills/licensed-managed/LICENSE').write_text('Changed local license text.\n')
+        listing=json.loads(run(self.home,'skill','list').stdout)
+        row=next(x for x in listing['skills'] if x['name']=='licensed-managed')
+        self.assertEqual(row['rights_handling'],'license_file_source_unverified')
+
+        license_file=self.root/'skills/licensed-managed/LICENSE'
+        original_license=self.root/'external-original-license.txt'
+        original_license.write_text('MIT text from a pinned upstream component.\n')
+        license_file.unlink()
+        try:
+            license_file.symlink_to(original_license)
+        except OSError as exc:
+            self.skipTest('symlink creation is unavailable on this platform: '+str(exc))
+        listing=json.loads(run(self.home,'skill','list').stdout)
+        row=next(x for x in listing['skills'] if x['name']=='licensed-managed')
+        self.assertEqual(row['rights_handling'],'license_file_source_unverified')
+
+    def test_skill_inventory_rejects_mutable_source_revision_for_retained_status(self):
+        self.assertEqual(run(self.home,'setup').returncode,0)
+        source=self.make_skill_source('licensed-managed')
+        (source/'LICENSE').write_text('MIT text from a pinned upstream component.\n')
+        self.assertEqual(run(self.home,'skill','add','licensed-managed',str(source)).returncode,0)
+        registry=self.root/'installation/skills.json'
+        state=json.loads(registry.read_text())
+        entry=state['managed']['licensed-managed']
+        entry.update({'source':'https://github.com/example/skills/tree/main/skills/licensed-managed',
+                      'source_revision':'main','license':'MIT'})
+        registry.write_text(json.dumps(state,indent=2)+'\n')
+
+        listing=json.loads(run(self.home,'skill','list').stdout)
+        row=next(x for x in listing['skills'] if x['name']=='licensed-managed')
+        self.assertEqual(row['rights_handling'],'license_file_source_unverified')
+        self.assertEqual(row['license'],'MIT')
+        self.assertEqual(row['source_revision'],'main')
+
+        (self.root/'skills/licensed-managed/LICENSE').write_text('Changed local license text.\n')
+        listing=json.loads(run(self.home,'skill','list').stdout)
+        row=next(x for x in listing['skills'] if x['name']=='licensed-managed')
+        self.assertEqual(row['rights_handling'],'license_file_source_unverified')
+
+    def test_skill_inventory_rejects_source_url_and_revision_mismatch(self):
+        self.assertEqual(run(self.home,'setup').returncode,0)
+        source=self.make_skill_source('licensed-managed')
+        (source/'LICENSE').write_text('MIT text from a pinned upstream component.\n')
+        self.assertEqual(run(self.home,'skill','add','licensed-managed',str(source)).returncode,0)
+        registry=self.root/'installation/skills.json'
+        state=json.loads(registry.read_text())
+        entry=state['managed']['licensed-managed']
+        url_revision='a'*40
+        recorded_revision='b'*40
+        entry.update({'source':f'https://github.com/example/skills/tree/{url_revision}/skills/licensed-managed',
+                      'source_revision':recorded_revision,'license':'MIT'})
+        registry.write_text(json.dumps(state,indent=2)+'\n')
+
+        listing=json.loads(run(self.home,'skill','list').stdout)
+        row=next(x for x in listing['skills'] if x['name']=='licensed-managed')
+        self.assertEqual(row['rights_handling'],'license_file_source_unverified')
+        self.assertEqual(row['source_revision'],recorded_revision)
+
+    def test_manifest_pins_local_external_sources_without_packaging_them(self):
+        manifest=json.loads((self.root/'manifest.json').read_text())
+        external=[row for row in manifest['components']
+                  if row.get('distribution_scope')=='local_external']
+        self.assertEqual(len(external),19)
+        for row in external:
+            with self.subTest(skill=row['name']):
+                revision=row.get('source_revision','')
+                self.assertRegex(revision,r'^[0-9a-f]{40}$')
+                self.assertIn(f'/tree/{revision}/',row.get('source',''))
+                self.assertEqual(row.get('rights_scope'),'third_party')
+                self.assertEqual(row.get('rights_review_status'),'upstream_license_retained')
+                self.assertTrue(row.get('rights_holder'))
+                self.assertTrue(row.get('license'))
+                self.assertNotIn('files',row)
 
     def test_global_skill_update_detects_local_edits_and_force_updates(self):
         self.assertEqual(run(self.home,'setup').returncode,0)
@@ -785,12 +1554,56 @@ class AECTests(unittest.TestCase):
         (external/'SKILL.md').write_text('---\nname: graphify\ndescription: Build and query a knowledge graph from a project corpus.\n---\n\n# Graphify\n')
         listing=json.loads(run(self.home,'skill','list').stdout)
         row=next(x for x in listing['skills'] if x['name']=='graphify')
-        self.assertEqual(row['owner'],'external')
+        self.assertEqual(row['management_scope'],'client_external')
+        self.assertNotIn('owner',row)
         self.assertFalse(row['managed_lifecycle'])
-        self.assertEqual(row['rights_handling'],'third_party_handling')
+        self.assertEqual(row['rights_handling'],'upstream_license_unresolved')
         refused=run(self.home,'skill','remove','graphify','--confirm')
         self.assertEqual(refused.returncode,2)
         self.assertTrue((external/'SKILL.md').is_file())
+
+    def test_global_skill_inventory_reports_verified_client_external_rights_evidence(self):
+        external=self.agents_skills/'graphify'; external.mkdir(parents=True)
+        skill_text='---\nname: graphify\ndescription: Build and query a knowledge graph from a project corpus.\n---\n\n# Graphify\n'
+        (external/'SKILL.md').write_text(skill_text)
+        revision='a'*40
+        source=f'https://github.com/Graphify-Labs/graphify/tree/{revision}/tools/skillgen/expected/graphify__skill-codex.md'
+        evidence=self.root/'installation/client-external-rights/graphify'
+        evidence.mkdir(parents=True)
+        license_text='Apache license evidence\n'
+        supplemental_license_text='Supplemental license evidence\n'
+        notice_text='Upstream notice evidence\n'
+        (evidence/'LICENSE').write_text(license_text)
+        (evidence/'LICENSE-MIT').write_text(supplemental_license_text)
+        (evidence/'NOTICE').write_text(notice_text)
+        registry=self.root/'installation/skills.json'
+        registry.write_text(json.dumps({
+            'schema_version':1,
+            'managed':{},
+            'client_external':{
+                'graphify':{
+                    'rights_scope':'third_party',
+                    'license':'Apache-2.0',
+                    'source':source,
+                    'source_revision':revision,
+                    'required_evidence_files':['LICENSE','LICENSE-MIT','NOTICE'],
+                    'verified_files':{'SKILL.md':hashlib.sha256(skill_text.encode()).hexdigest()},
+                    'evidence_files':{
+                        'LICENSE':hashlib.sha256(license_text.encode()).hexdigest(),
+                        'LICENSE-MIT':hashlib.sha256(supplemental_license_text.encode()).hexdigest(),
+                        'NOTICE':hashlib.sha256(notice_text.encode()).hexdigest(),
+                    },
+                },
+            },
+        }))
+
+        listing=json.loads(run(self.home,'skill','list').stdout)
+        row=next(item for item in listing['skills'] if item['name']=='graphify')
+        self.assertEqual(row['management_scope'],'client_external')
+        self.assertEqual(row['rights_scope'],'third_party')
+        self.assertEqual(row['rights_handling'],'upstream_license_retained')
+        self.assertEqual(row['license'],'Apache-2.0')
+        self.assertEqual(row['source_revision'],revision)
 
     def test_skill_inventory_reports_integrity_drift_and_check_fails_read_only(self):
         self.assertEqual(run(self.home,'setup').returncode,0)
@@ -911,7 +1724,43 @@ class AECTests(unittest.TestCase):
         report=json.loads(checked.stdout)
         row=next(x for x in report['skills'] if x['name']=='duplicate-external')
         self.assertTrue(row['discovery_conflict'])
-        self.assertIn('duplicate-external: client discovery paths point to different skills',report['issues'])
+        self.assertIn('duplicate-external: client discovery paths point to different skill copies',report['issues'])
+
+    def test_skill_inventory_flags_client_copy_that_conflicts_with_aec_source(self):
+        self.assertEqual(run(self.home,'setup').returncode,0)
+        client_copy=self.agents_skills/'aec-implementation'
+        self.assertTrue(client_copy.is_symlink())
+        client_copy.unlink()
+        shutil.copytree(self.root/'skills/aec-implementation',client_copy)
+
+        checked=run(self.home,'skill','check')
+
+        self.assertEqual(checked.returncode,1,checked.stderr)
+        report=json.loads(checked.stdout)
+        row=next(x for x in report['skills'] if x['name']=='aec-implementation')
+        self.assertTrue(row['discovery_conflict'])
+        self.assertEqual(row['management_scope'],'aec_source_tree')
+        self.assertEqual(row['rights_handling'],'generated_output_no_license_grant')
+        self.assertTrue(any('AEC source and client discovery paths point to different skill copies' in issue
+                            for issue in report['issues']))
+
+    def test_skill_inventory_does_not_hide_missing_aec_skill_behind_client_copy(self):
+        self.assertEqual(run(self.home,'setup').returncode,0)
+        aec_copy=self.root/'skills/aec-implementation'
+        client_copy=self.agents_skills/'aec-implementation'
+        client_copy.unlink()
+        shutil.copytree(aec_copy,client_copy)
+        shutil.rmtree(aec_copy)
+
+        checked=run(self.home,'skill','check')
+
+        self.assertEqual(checked.returncode,1,checked.stderr)
+        report=json.loads(checked.stdout)
+        row=next(x for x in report['skills'] if x['name']=='aec-implementation')
+        self.assertEqual(row['origin'],'aec_local_only')
+        self.assertEqual(row['integrity']['status'],'missing')
+        self.assertTrue(row['discovery_conflict'])
+        self.assertEqual(row['management_scope'],'aec_source_tree')
 
     def test_skill_check_reports_healthy_baseline_after_setup(self):
         self.assertEqual(run(self.home,'setup').returncode,0)
@@ -924,6 +1773,45 @@ class AECTests(unittest.TestCase):
         self.assertEqual(report['status'],'HEALTHY')
         self.assertEqual(report['summary']['format_passed'],report['count'])
         self.assertEqual(report['summary']['integrity_drift'],0)
+        self.assertEqual(report['rights_review']['status'],'NO_DISTRIBUTION_BLOCKERS')
+        self.assertEqual(report['rights_review']['blocker_count'],0)
+        self.assertTrue(any(row['name']=='aec-implementation'
+                            and row['distribution_scope']=='aec_local_only'
+                            and row['status']=='generated_output_no_license_grant'
+                            for row in report['rights_review']['out_of_distribution_scope']))
+        self.assertEqual(report['rights_review']['pending_count'], 0)
+
+    def test_skill_check_does_not_fail_for_an_unconfigured_client_profile(self):
+        self.assertEqual(run(self.home,'setup').returncode,0)
+        shutil.rmtree(self.home/'.claude')
+
+        checked=run(self.home,'skill','check')
+
+        self.assertEqual(checked.returncode,0,checked.stderr)
+        report=json.loads(checked.stdout)
+        self.assertEqual(report['status'],'HEALTHY')
+        row=next(item for item in report['skills'] if item['name']=='aec-implementation')
+        self.assertEqual(row['agents_link'],'linked')
+        self.assertEqual(row['codex_compat_link'],'linked')
+        self.assertEqual(row['claude_link'],'not_configured')
+
+    def test_skill_check_reports_external_rights_without_reclassifying_it_as_aec(self):
+        self.assertEqual(run(self.home,'setup').returncode,0)
+        external=self.codex/'skills'/'unresolved-external'
+        external.mkdir(parents=True)
+        (external/'SKILL.md').write_text(
+            '---\nname: unresolved-external\ndescription: External skill with unresolved provenance.\n---\n\nExternal content.\n')
+
+        checked=run(self.home,'skill','check')
+        self.assertEqual(checked.returncode,0,checked.stderr)
+        report=json.loads(checked.stdout)
+        row=next(item for item in report['skills'] if item['name']=='unresolved-external')
+        self.assertEqual(row['management_scope'],'client_external')
+        self.assertEqual(row['rights_handling'],'authorship_unresolved')
+        self.assertEqual(report['rights_review']['blocker_count'],0)
+        self.assertIn({'name':'unresolved-external','management_scope':'client_external',
+                       'distribution_scope':'','status':'authorship_unresolved'},
+                      report['rights_review']['out_of_distribution_scope'])
 
     def test_skill_check_accepts_legacy_windows_separators_in_release_baseline(self):
         self.assertEqual(run(self.home,'setup').returncode,0)
@@ -1097,6 +1985,8 @@ class AECTests(unittest.TestCase):
         (src/'VERSION').write_text('1.1.0\n')
         manifest=json.loads((self.root/'manifest.json').read_text()); manifest['version']='1.1.0'
         (src/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+        self.mark_bundle_rights_verified_for_test(src)
+        manifest=json.loads((src/'manifest.json').read_text())
         (src/'core/ENGINEERING_RULES.md').write_text((src/'core/ENGINEERING_RULES.md').read_text()+'\nUpdate fixture.\n')
         target=self.root/'core/ENGINEERING_RULES.md'; target.write_text(target.read_text()+'\nLocal user edit.\n')
         before=target.read_text()

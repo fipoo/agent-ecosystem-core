@@ -1,9 +1,9 @@
 @echo off
 setlocal
 where py >nul 2>nul
-if not errorlevel 1 (
-  py -3 "%~dp0aec" %*
-  exit /b %errorlevel%
-)
+if errorlevel 1 goto :use_python
+py -3 "%~dp0aec" %*
+exit /b %errorlevel%
+:use_python
 python "%~dp0aec" %*
 exit /b %errorlevel%
