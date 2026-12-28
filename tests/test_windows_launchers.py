@@ -27,6 +27,21 @@ class WindowsLauncherContractTests(unittest.TestCase):
             if stripped == ")":
                 in_parenthesized_if = False
 
+    def test_hosted_launcher_checks_clear_expected_nonzero_exit_status(self):
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        expected_failures = (
+            "pwsh -NoProfile -File ./scripts/aec.ps1 __aec_invalid_command__ *> $null",
+            "./scripts/aec.cmd __aec_invalid_command__ *> $null",
+        )
+        offset = 0
+        for command in expected_failures:
+            command_at = workflow.index(command, offset)
+            check_at = workflow.index("if ($LASTEXITCODE -eq 0) { throw", command_at)
+            reset_at = workflow.index("$LASTEXITCODE = 0", check_at)
+            self.assertLess(command_at, check_at)
+            self.assertLess(check_at, reset_at)
+            offset = reset_at + len("$LASTEXITCODE = 0")
+
 
 if __name__ == "__main__":
     unittest.main()
