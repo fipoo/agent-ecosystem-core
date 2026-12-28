@@ -2394,7 +2394,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         detect_data = {"total_files": 3, "total_words": 42}
         (graph_out / ".graphify_detect.json").write_text(json.dumps(detect_data), encoding="utf-8")
         marker = graph_out / "needs_update"
-        marker.write_text("1\n", encoding="utf-8")
+        marker.write_bytes(b"1\r\n")
         completed = subprocess.CompletedProcess(["graphify"], 0, "No relevant changes", "")
 
         def detect(root, staged_output, graphify_executable, environ):

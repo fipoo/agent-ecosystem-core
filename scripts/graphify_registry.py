@@ -1620,10 +1620,10 @@ def _validate_semantic_pending_marker(path: Path) -> None:
         return
     try:
         size = path.stat().st_size
-        contents = path.read_bytes() if size <= 2 else b""
+        contents = path.read_bytes() if size in {2, 3} else b""
     except OSError as exc:
         raise GraphifyRegistryError("Graphify pending marker is unreadable") from exc
-    if contents != b"1\n":
+    if contents not in {b"1\n", b"1\r\n"}:
         raise GraphifyRegistryError("Graphify pending marker has unrecognized contents")
 
 

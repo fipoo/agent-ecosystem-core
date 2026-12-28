@@ -45,7 +45,7 @@ class TaskCLITests(unittest.TestCase):
             item.stop()
 
     def _query(self, root, question, **kwargs):
-        self.assertEqual(Path(root), self.project)
+        self.assertTrue(Path(root).samefile(self.project))
         self.assertTrue(question.isascii())
         self.assertLessEqual(kwargs.get("budget", 0), 2400)
         self.assertEqual(kwargs.get("max_shards"), 1)
@@ -69,7 +69,7 @@ class TaskCLITests(unittest.TestCase):
 
     def test_cli_parser_exposes_all_task_lifecycle_commands(self):
         help_result = subprocess.run(
-            [str(ROOT / "scripts" / "aec"), "task", "--help"],
+            [sys.executable, str(ROOT / "scripts" / "aec"), "task", "--help"],
             cwd=ROOT, capture_output=True, text=True, check=False,
         )
         self.assertEqual(help_result.returncode, 0, help_result.stderr)
@@ -206,6 +206,27 @@ class TaskCLITests(unittest.TestCase):
         query.assert_called_once()
         self.assertEqual(query.call_args.kwargs["budget"], 1200)
         self.assertEqual(query.call_args.kwargs["seeds"], ("task-workflow",))
+
+    def test_graph_gate_accepts_alias_for_registered_project_root(self):
+        alias = self.base / "project-alias"
+        try:
+            alias.symlink_to(self.project, target_is_directory=True)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"directory symlinks are unavailable: {exc}")
+
+        ready = {
+            "status": "READY", "grounded_status": "READY", "freshness": "CURRENT",
+            "pending_indexed_sources": [], "pending_semantic_documents": [],
+            "parent_index": {"status": "CURRENT", "graph_sha256": "b" * 64},
+            "parent": {"stdout": "NODE module [src=module.py loc=L1 community=main]"},
+        }
+        with patch("skill_route_hook._select_graphify_query_seeds", return_value=("task-workflow",)), \
+             patch.object(task_cli, "query_parent_first", return_value=ready) as query:
+            result = task_cli._graph_gate(alias, "How is task evidence verified?", self.aec_home, action="list")
+
+        self.assertEqual(result["grounding_status"], "READY")
+        query.assert_called_once()
+        self.assertTrue(Path(query.call_args.args[0]).samefile(self.project))
 
     def test_packet_falls_back_to_coordinator_without_fresh_worker_evidence(self):
         created = self._execute("create", "Build compact packet", "--acceptance", "Packet tests pass")

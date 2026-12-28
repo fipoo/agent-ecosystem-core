@@ -51,8 +51,8 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(list(self.project.iterdir()), [])
         self.assertNotIn("session:opaque:1", self.store.path.read_text(encoding="utf-8"))
         self.assertEqual(task["status"], "PENDING")
-        self.assertEqual(self.store.path.stat().st_mode & 0o777, 0o600)
         if os.name == "posix":
+            self.assertEqual(self.store.path.stat().st_mode & 0o777, 0o600)
             self.assertEqual(self.store.home.stat().st_mode & 0o777, 0o700)
 
     def test_same_source_key_is_idempotent_without_revision_growth(self):
@@ -93,7 +93,7 @@ class TaskStoreTests(unittest.TestCase):
         )
         expected_state = task_store.resolve_default_state_home(home=user_home, environ={})
 
-        self.assertEqual(path, expected_state / "tasks")
+        self.assertEqual(path, (expected_state / "tasks").resolve(strict=False))
         self.assertFalse(path.is_relative_to(self.project))
         self.assertFalse(path.is_relative_to(self.aec_home))
 

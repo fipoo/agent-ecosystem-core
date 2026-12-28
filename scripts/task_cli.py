@@ -135,13 +135,26 @@ def _registered_roots(registry: Mapping[str, object]) -> list[Path]:
     return result
 
 
+def _same_filesystem_path(left: Path, right: Path) -> bool:
+    """Compare existing roots by filesystem identity, including platform aliases."""
+    try:
+        return os.path.samefile(left, right)
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def _graph_gate(project: Path, question: str, aec_home: str | Path, *, action: str = "") -> dict[str, object]:
     registry = load_registry()
     roots = _registered_roots(registry)
-    if project not in roots:
+    try:
+        selected_root = Path(project).expanduser().resolve(strict=True)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise TaskStoreError(f"selected project root cannot be resolved: {exc}") from exc
+    registered_root = next((root for root in roots if _same_filesystem_path(selected_root, root)), None)
+    if registered_root is None:
         raise TaskStoreError("selected project is not an explicitly registered Graphify root")
 
-    current = resolve_registered_root(project)
+    current = resolve_registered_root(registered_root)
     parent = parent_graph_status()
     if current.get("resolution_status") != "READY" or current.get("freshness") != "CURRENT":
         raise TaskStoreError("selected project Graphify root is missing or stale; refresh it before task operations")
@@ -150,17 +163,17 @@ def _graph_gate(project: Path, question: str, aec_home: str | Path, *, action: s
 
     from skill_route_hook import _select_graphify_query_seeds, _select_project_orientation_seed
     aec_root = Path(aec_home).expanduser().resolve(strict=True)
-    aec_internal = project == aec_root
+    aec_internal = _same_filesystem_path(registered_root, aec_root)
     seeds = ((_AEC_TASK_GRAPH_SEEDS.get(action, "scripts_task_cli_run_task_command"),) if aec_internal
-             else _select_graphify_query_seeds(project, question))
+             else _select_graphify_query_seeds(registered_root, question))
     orientation_only = not seeds
     if orientation_only:
-        orientation_seed = _select_project_orientation_seed(project)
+        orientation_seed = _select_project_orientation_seed(registered_root)
         seeds = (orientation_seed,) if orientation_seed else ()
     initial_budget = (_AEC_TASK_GRAPH_BUDGETS.get(action, 1200) if aec_internal
                       else 1200 if not orientation_only else 400)
     query = query_parent_first(
-        project, question if not orientation_only else "Identify the selected project's purpose and engineering workflow.",
+        registered_root, question if not orientation_only else "Identify the selected project's purpose and engineering workflow.",
         depth=1, budget=initial_budget,
         seeds=seeds, max_shards=1,
     )
@@ -182,7 +195,7 @@ def _graph_gate(project: Path, question: str, aec_home: str | Path, *, action: s
             if not match:
                 continue
             try:
-                pointer = _validate_source_pointer(project, f"{match.group(1)}:{match.group(2)}")
+                pointer = _validate_source_pointer(registered_root, f"{match.group(1)}:{match.group(2)}")
             except TaskStoreError:
                 continue
             if pointer not in source_pointers:
