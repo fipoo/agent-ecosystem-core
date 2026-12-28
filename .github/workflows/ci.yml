@@ -44,11 +44,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "PowerShell launcher failed its version command with exit $LASTEXITCODE" }
           pwsh -NoProfile -File ./scripts/aec.ps1 __aec_invalid_command__ *> $null
           if ($LASTEXITCODE -eq 0) { throw "PowerShell launcher swallowed the expected CLI failure" }
+          $LASTEXITCODE = 0
 
           ./scripts/aec.cmd version
           if ($LASTEXITCODE -ne 0) { throw "CMD launcher failed its version command with exit $LASTEXITCODE" }
           ./scripts/aec.cmd __aec_invalid_command__ *> $null
           if ($LASTEXITCODE -eq 0) { throw "CMD launcher swallowed the expected CLI failure" }
+          $LASTEXITCODE = 0
 
   linux-distributions:
     name: Linux · ${{ matrix.name }}
