@@ -139,7 +139,7 @@ class GraphifyRegistryCliTests(unittest.TestCase):
                 [sys.executable, str(AEC), "graph", "status", "--json"],
                 cwd=workspace, env=env, capture_output=True, text=True, timeout=10,
             )
-            self.assertEqual(status.returncode, 0, status.stderr)
+            self.assertEqual(status.returncode, 2, status.stderr)
             root_status = json.loads(status.stdout)["roots"][0]
             sys.path.insert(0, str(AEC.parent))
             registry_api = importlib.import_module("graphify_registry")
@@ -200,6 +200,57 @@ class GraphifyParentIndexTests(unittest.TestCase):
             self.assertEqual(repaired["status"], "CURRENT")
             self.assertEqual(self.registry_module.parent_graph_status(graph_root=graph_root)["status"], "CURRENT")
 
+    @unittest.skipIf(os.name == "nt", "POSIX directory mode bits are required for this read-only fixture")
+    def test_parent_only_sync_updates_external_index_without_mutating_project_roots(self):
+        with tempfile.TemporaryDirectory(prefix="aec-parent-isolation-") as temp:
+            workspace = Path(temp).resolve()
+            graph_root = workspace / "external graph store"
+            projects = [workspace / "first project", workspace / "second project"]
+            for index, project in enumerate(projects):
+                source = project / "src" / "app.py"
+                source.parent.mkdir(parents=True)
+                source.write_text(f"def app_{index}(): return {index}\n", encoding="utf-8")
+                self.graphify_shard(project, graph_root)
+                self.registry_module.register_root(project, graph_root=graph_root)
+
+            def snapshot(root):
+                paths = [root, *root.rglob("*")]
+                return {
+                    path.relative_to(root.parent).as_posix(): (
+                        "directory" if path.is_dir() else "file",
+                        stat.S_IMODE(path.stat().st_mode),
+                        None if path.is_dir() else self.registry_module._sha256_file(path),
+                    )
+                    for path in paths
+                }
+
+            modes = {
+                path: stat.S_IMODE(path.stat().st_mode)
+                for project in projects for path in [project, *project.rglob("*")]
+            }
+            parent_path = graph_root / "parent" / "graphify-out" / "graph.json"
+            parent_payload = json.loads(parent_path.read_text(encoding="utf-8"))
+            parent_payload["links"] = []
+            parent_path.write_text(json.dumps(parent_payload), encoding="utf-8")
+            self.assertEqual(self.registry_module.parent_graph_status(graph_root=graph_root)["status"], "STALE")
+
+            try:
+                for path in modes:
+                    path.chmod(0o500 if path.is_dir() else 0o400)
+                before = {project: snapshot(project) for project in projects}
+                parent = self.registry_module.sync_parent_graph(graph_root=graph_root)
+                self.assertEqual(parent["status"], "CURRENT")
+                self.assertEqual(self.registry_module.parent_graph_status(graph_root=graph_root)["status"], "CURRENT")
+                self.assertTrue(Path(parent["graph_path"]).is_relative_to(graph_root.resolve()))
+                self.assertEqual({project: snapshot(project) for project in projects}, before)
+                self.assertTrue(all(
+                    self.registry_module.resolve_registered_root(project, graph_root=graph_root)["resolution_status"] == "READY"
+                    for project in projects
+                ))
+            finally:
+                for path, mode in modes.items():
+                    path.chmod(mode)
+
     def test_setup_bootstrap_is_dry_run_safe_and_registers_only_selected_root(self):
         with tempfile.TemporaryDirectory(prefix="aec-parent-bootstrap-") as temp:
             workspace = Path(temp).resolve()
@@ -233,16 +284,26 @@ class GraphifyParentIndexTests(unittest.TestCase):
                 self.graphify_shard(root, graph_root)
                 self.registry_module.register_root(root, graph_root=graph_root)
             calls = []
+            events = []
 
             def refresh(root, **kwargs):
                 calls.append(Path(root))
+                events.append(("child", Path(root)))
                 return {"status": "CURRENT", "code_refresh": "INCREMENTAL", "semantic_documents_pending": False}
 
-            with patch.object(self.registry_module, "refresh_registered_root", side_effect=refresh):
+            sync_parent = self.registry_module.sync_parent_graph
+
+            def reconcile_parent(**kwargs):
+                events.append(("parent", None))
+                return sync_parent(**kwargs)
+
+            with patch.object(self.registry_module, "refresh_registered_root", side_effect=refresh), \
+                 patch.object(self.registry_module, "sync_parent_graph", side_effect=reconcile_parent):
                 result = self.registry_module.sync_registered_graphs(graph_root=graph_root)
             self.assertEqual(result["status"], "CURRENT")
             self.assertEqual(set(calls), set(roots[:2]))
             self.assertEqual(calls, sorted(roots[:2], key=self.registry_module.project_id_for_root))
+            self.assertEqual(events, [("child", root) for root in calls] + [("parent", None)])
             self.assertEqual(result["processed_roots"], 2)
             self.assertEqual(result["parent_index"]["status"], "CURRENT")
             self.assertFalse((roots[2] / "graphify-out").exists())
@@ -263,7 +324,7 @@ class GraphifyParentIndexTests(unittest.TestCase):
                 ),
             ) as refresh:
                 result = self.registry_module.sync_registered_graphs(graph_root=graph_root)
-            self.assertEqual(result["status"], "PARTIAL")
+            self.assertEqual(result["status"], "BLOCKED")
             statuses = {Path(row["root"]).name: row["status"] for row in result["roots"]}
             self.assertEqual(statuses, {"missing shard": "MISSING_SHARD", "stale shard": "BLOCKED"})
             refresh.assert_called_once_with(
@@ -321,7 +382,7 @@ class GraphifyParentIndexTests(unittest.TestCase):
                 "status": "CURRENT", "code_refresh": "INCREMENTAL", "semantic_documents_pending": False,
             }):
                 result = self.registry_module.sync_registered_graphs(graph_root=graph_root)
-        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["status"], "BLOCKED")
         self.assertEqual(len(result["cross_shard_links"]), 1)
         self.assertEqual(result["cross_shard_links"][0]["freshness_status"], "UNVERIFIED_SOURCE")
 
@@ -431,7 +492,7 @@ class GraphifyParentIndexTests(unittest.TestCase):
                 text=True,
                 timeout=10,
             )
-            self.assertEqual(stale.returncode, 0, stale.stderr)
+            self.assertEqual(stale.returncode, 2, stale.stderr)
             stale_payload = json.loads(stale.stdout)
             self.assertIsNotNone(stale_payload.get("roots"), stale_payload)
             self.assertEqual(stale_payload["roots"][0]["resolution_status"], "STALE")
@@ -446,7 +507,7 @@ class GraphifyParentIndexTests(unittest.TestCase):
                 text=True,
                 timeout=10,
             )
-            self.assertEqual(missing.returncode, 0, missing.stderr)
+            self.assertEqual(missing.returncode, 2, missing.stderr)
             missing_payload = json.loads(missing.stdout)
             self.assertIsNotNone(missing_payload.get("roots"), missing_payload)
             self.assertEqual(missing_payload["roots"][0]["resolution_status"], "MISSING_ROOT")
@@ -493,7 +554,15 @@ class GraphifyParentIndexTests(unittest.TestCase):
                 "nodes": [{"id": "entry-node", "label": "entry module", "source_file": "src/entry.py"}],
                 "links": [],
             }), encoding="utf-8")
-            api.register_root(selected_root, graph_root=graph_store)
+            source = selected_root / "src" / "entry.py"
+            digest = hashlib.md5(source.read_bytes(), usedforsecurity=False).hexdigest()
+            (graph.parent / "manifest.json").write_text(json.dumps({
+                "src/entry.py": {"ast_hash": digest, "semantic_hash": ""},
+            }), encoding="utf-8")
+            (graph.parent / ".graphify_detect.json").write_text(
+                json.dumps({"total_files": 1, "total_words": 5}), encoding="utf-8",
+            )
+            api.register_root(selected_root, graph_root=graph_store, source_observed_at=api._timestamp())
 
             fake_bin = workspace / "bin"
             fake_bin.mkdir()
@@ -523,6 +592,16 @@ class GraphifyParentIndexTests(unittest.TestCase):
                 "QUERY_ARGS_FILE": str(workspace / "query-args.txt"),
                 "PATH": str(fake_bin) + os.pathsep + env.get("PATH", ""),
             })
+            status = subprocess.run(
+                [sys.executable, str(AEC), "graph", "status", "--json"],
+                cwd=workspace, env=env, capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(status.returncode, 0, status.stderr)
+            status_payload = json.loads(status.stdout)
+            self.assertEqual(status_payload["status"], "READY")
+            self.assertEqual(status_payload["roots"][0]["readiness"], "READY")
+            self.assertEqual(status_payload["roots"][0]["status"], "READY")
+            self.assertEqual(status_payload["roots"][0]["resolution_status"], "READY")
             result = subprocess.run(
                 [sys.executable, str(AEC), "graph", "query", str(selected_root), "entry", "--depth", "2", "--budget", "1000", "--seed", "entry-node", "--json"],
                 cwd=workspace,
@@ -531,14 +610,14 @@ class GraphifyParentIndexTests(unittest.TestCase):
                 text=True,
                 timeout=10,
             )
-            self.assertEqual(result.returncode, 3, result.stderr)
+            self.assertEqual(result.returncode, 0, result.stderr)
             response = json.loads(result.stdout)
             self.assertEqual(response["status"], "READY")
             self.assertEqual(response["project_id"], project_id)
             self.assertEqual(response["parent"]["returncode"], 0)
             self.assertEqual(response["siblings"], [])
-            self.assertEqual(response["freshness"], "UNKNOWN")
-            self.assertEqual(response["grounded_status"], "BLOCKED")
+            self.assertEqual(response["freshness"], "CURRENT")
+            self.assertEqual(response["grounded_status"], "READY")
             forwarded_args = (workspace / "query-args.txt").read_text(encoding="utf-8").splitlines()
             self.assertIn("--seed", forwarded_args)
             self.assertEqual(forwarded_args[forwarded_args.index("--seed") + 1], "entry-node")
@@ -547,19 +626,19 @@ class GraphifyParentIndexTests(unittest.TestCase):
                 [sys.executable, str(AEC), "graph", "query", str(selected_root), "entry", "--seed", "entry-node"],
                 cwd=workspace, env=env, capture_output=True, text=True, timeout=10,
             )
-            self.assertEqual(summary.returncode, 3, summary.stderr)
-            self.assertIn("Graphify query: status=READY; grounded_status=BLOCKED; depth=1; budget=1000", summary.stdout)
+            self.assertEqual(summary.returncode, 0, summary.stderr)
+            self.assertIn("Graphify query: status=READY; grounded_status=READY; depth=1; budget=10000", summary.stdout)
             self.assertIn("NODE entry [src=src/entry.py", summary.stdout)
             self.assertNotIn('"parent"', summary.stdout)
             forwarded_args = (workspace / "query-args.txt").read_text(encoding="utf-8").splitlines()
             self.assertEqual(forwarded_args[forwarded_args.index("--depth") + 1], "1")
-            self.assertEqual(forwarded_args[forwarded_args.index("--budget") + 1], "1000")
+            self.assertEqual(forwarded_args[forwarded_args.index("--budget") + 1], "10000")
 
             seeded = subprocess.run(
                 [sys.executable, str(AEC), "graph", "query", str(selected_root), "entry module"],
                 cwd=workspace, env=env, capture_output=True, text=True, timeout=10,
             )
-            self.assertEqual(seeded.returncode, 3, seeded.stderr)
+            self.assertEqual(seeded.returncode, 0, seeded.stderr)
             self.assertIn("Task seeds: entry-node.", seeded.stdout)
             forwarded_args = (workspace / "query-args.txt").read_text(encoding="utf-8").splitlines()
             self.assertIn("--seed", forwarded_args)
@@ -587,8 +666,24 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         except ImportError as exc:
             self.fail(f"external Graphify registry API is unavailable: {exc}")
 
+    def test_storage_fallback_ignores_directory_metadata_without_block_counts(self):
+        api = self.api()
+        directory_stat = type("Stat", (), {
+            "st_blocks": 0, "st_mode": stat.S_IFDIR | 0o755, "st_size": 4096,
+        })()
+        file_stat = type("Stat", (), {
+            "st_blocks": 0, "st_mode": stat.S_IFREG | 0o600, "st_size": 37,
+        })()
+
+        self.assertEqual(api._allocated_stat_bytes(directory_stat), 0)
+        self.assertEqual(api._allocated_stat_bytes(file_stat), 37)
+
     def graph_file(self, project, *, label="A", source_file="src/a.py", node_id="node-a"):
         api = self.api()
+        source = project / source_file
+        if not source.is_file():
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text("# Graphify fixture source\n", encoding="utf-8")
         project_id = api.project_id_for_root(project)
         graph_dir = self.graph_store / project_id / "graphify-out"
         graph_dir.mkdir(parents=True, exist_ok=True)
@@ -601,6 +696,19 @@ class GraphifyRegistryApiTests(unittest.TestCase):
             "links": [],
             "hyperedges": [],
         }), encoding="utf-8")
+        digest = hashlib.md5(source.read_bytes(), usedforsecurity=False).hexdigest()
+        semantic = source.suffix.lower() in api._SEMANTIC_SUFFIXES
+        (graph_dir / "manifest.json").write_text(json.dumps({
+            source_file: {
+                "mtime": int(source.stat().st_mtime),
+                "ast_hash": "" if semantic else digest,
+                "semantic_hash": digest if semantic else "",
+            },
+        }), encoding="utf-8")
+        (graph_dir / ".graphify_detect.json").write_text(
+            json.dumps({"total_files": 1, "total_words": len(source.read_text(encoding="utf-8").split())}),
+            encoding="utf-8",
+        )
         return path
 
     def source_file(self, project, relative, content):
@@ -609,10 +717,30 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         path.write_text(content, encoding="utf-8")
         return path
 
-    def register(self, project=None):
+    def write_fixture_manifest(self, project, graph_out):
+        api = self.api()
+        graph_data = json.loads((graph_out / "graph.json").read_text(encoding="utf-8"))
+        manifest = {}
+        for node in graph_data.get("nodes", []):
+            relative = node.get("source_file") if isinstance(node, dict) else None
+            if not isinstance(relative, str) or not relative:
+                continue
+            source = project / relative
+            digest = hashlib.md5(source.read_bytes(), usedforsecurity=False).hexdigest()
+            semantic = source.suffix.lower() in api._SEMANTIC_SUFFIXES
+            manifest[relative] = {
+                "mtime": int(source.stat().st_mtime),
+                "ast_hash": "" if semantic else digest,
+                "semantic_hash": digest if semantic else "",
+            }
+        (graph_out / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        return manifest
+
+    def register(self, project=None, *, source_current=False):
         api = self.api()
         return api.register_root(
             project or self.project,
+            source_observed_at=api._timestamp() if source_current else None,
             registry_path=self.registry_path,
             graph_root=self.graph_store,
         )
@@ -681,7 +809,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
             self.project, "entry", registry_path=self.registry_path,
             graph_root=self.graph_store,
         )
-        self.assertEqual(missing_query["status"], "MISSING_SHARD")
+        self.assertEqual(missing_query["status"], "BLOCKED")
         self.assertEqual(missing_query["grounded_status"], "BLOCKED")
         graph_path = self.graph_file(self.project)
         first = api.register_root(self.project, registry_path=self.registry_path, graph_root=self.graph_store)
@@ -704,7 +832,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
             self.project, "entry", registry_path=self.registry_path,
             graph_root=self.graph_store,
         )
-        self.assertEqual(stale_query["status"], "STALE")
+        self.assertEqual(stale_query["status"], "BLOCKED")
         self.assertEqual(stale_query["grounded_status"], "BLOCKED")
 
     def test_existing_shard_metadata_and_quota_are_recorded_without_copying_graph_nodes(self):
@@ -732,7 +860,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         api = self.api()
         graph_path = self.graph_file(self.project)
         graph_out = graph_path.parent
-        (graph_out / "manifest.json").write_text("{}", encoding="utf-8")
+        self.write_fixture_manifest(self.project, graph_out)
         (graph_out / ".graphify_detect.json").write_text(
             json.dumps({"total_files": 1, "total_words": 42}), encoding="utf-8",
         )
@@ -893,8 +1021,8 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         self.source_file(self.other_project, "lib/b.py", "def helper():\n    return 1\n")
         self.graph_file(self.project, label="public_entry", source_file="src/a.py", node_id="node-a")
         self.graph_file(self.other_project, label="helper", source_file="lib/b.py", node_id="node-b")
-        source = self.register(self.project)
-        target = self.register(self.other_project)
+        source = self.register(self.project, source_current=True)
+        target = self.register(self.other_project, source_current=True)
         link = api.add_cross_shard_link(
             self.project, "node-a", "src/a.py", self.other_project, "node-b", "lib/b.py",
             "calls", confidence, status, "L2",
@@ -935,9 +1063,11 @@ class GraphifyRegistryApiTests(unittest.TestCase):
     def test_parent_query_runs_first_and_only_queries_relevant_fresh_sibling(self):
         api, source, target, link = self.registered_link()
         calls = []
+        query_seeds = []
 
-        def query(executable, root, graph_path, question, depth, budget):
+        def query(executable, root, graph_path, question, depth, budget, **kwargs):
             calls.append((Path(root), Path(graph_path), depth, budget))
+            query_seeds.append(kwargs.get("seeds"))
             if Path(root) == self.project:
                 return {"returncode": 0, "stdout": "NODE public_entry [src=src/a.py loc=L1 community=A]\n", "stderr": ""}
             return {"returncode": 0, "stdout": "NODE helper [src=lib/b.py loc=L1 community=B]\n", "stderr": ""}
@@ -952,6 +1082,8 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         self.assertEqual([call[0] for call in calls], [self.project, self.other_project])
         self.assertEqual(calls[0][2:], (2, 500))
         self.assertEqual(calls[1][2:], (1, 500))
+        self.assertEqual(query_seeds, [None, ["node-b"]])
+        self.assertEqual(result["siblings"][0]["seeds"], ["node-b"])
         self.assertEqual(result["budget_assigned"], 1000)
         self.assertEqual(result["siblings"][0]["links"][0]["link_status"], "USER_VERIFIED")
         self.assertEqual(result["siblings"][0]["links"][0]["source_location"], link["source_location"])
@@ -960,11 +1092,40 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         self.assertIs(result["parent"].get("truncated"), False)
         self.assertIs(result["siblings"][0]["query"].get("truncated"), False)
 
-    def test_query_defaults_to_shallow_budget_and_summary_keeps_partial_visible(self):
+    def test_parent_query_uses_verified_neighbor_seed_to_keep_sibling_output_bounded(self):
         api, _, _, _ = self.registered_link()
         calls = []
 
-        def query(executable, root, graph_path, question, depth, budget):
+        def query(executable, root, graph_path, question, depth, budget, **kwargs):
+            seeds = kwargs.get("seeds")
+            calls.append((Path(root), seeds, budget))
+            if Path(root) == self.project:
+                return {"returncode": 0, "stdout": "NODE public_entry [src=src/a.py loc=L1 community=A]\n", "stderr": ""}
+            if seeds == ["node-b"]:
+                return {"returncode": 0, "stdout": "NODE helper [src=lib/b.py loc=L1 community=B]\n", "stderr": ""}
+            return {
+                "returncode": 0,
+                "stdout": "[i] Complete answer over budget: 700 tokens > 500-token budget.\n",
+                "stderr": "",
+            }
+
+        with patch.object(api, "_query_shard", side_effect=query):
+            result = api.query_parent_first(
+                self.project, "public_entry", depth=2, budget=1000,
+                graphify_executable="fake-graphify",
+                registry_path=self.registry_path, graph_root=self.graph_store,
+            )
+
+        self.assertEqual(calls, [(self.project, None, 500), (self.other_project, ["node-b"], 500)])
+        self.assertEqual(result["status"], "READY")
+        self.assertEqual(result["grounded_status"], "READY")
+        self.assertEqual(result["siblings"][0]["seeds"], ["node-b"])
+
+    def test_query_defaults_to_shallow_budget_and_summary_surfaces_blocked(self):
+        api, _, _, _ = self.registered_link()
+        calls = []
+
+        def query(executable, root, graph_path, question, depth, budget, **kwargs):
             calls.append((depth, budget))
             output = "".join(
                 f"NODE node-{index} [src=src/a.py loc=L{index} community=A]\n"
@@ -979,16 +1140,41 @@ class GraphifyRegistryApiTests(unittest.TestCase):
                 registry_path=self.registry_path, graph_root=self.graph_store,
             )
 
-        self.assertEqual(calls, [(1, 1000)])
+        self.assertEqual(calls, [(1, 10000), (1, 20000)])
         summary = api.render_query_summary(result)
-        self.assertIn("status=PARTIAL", summary)
+        self.assertIn("status=BLOCKED", summary)
         self.assertIn("grounded_status=BLOCKED", summary)
         self.assertIn("truncated=true", summary)
+        self.assertIn("Automatic query recovery: attempted; resolved=false", summary)
+        self.assertIn("budget_steps=10000->20000", summary)
+        self.assertIn("root-cause review required", summary)
         self.assertIn("src=src/a.py", summary)
         self.assertEqual(summary.count("- NODE "), 8)
         self.assertLessEqual(len(summary), 2800)
 
-    def test_query_seeds_are_limited_to_the_selected_parent_shard(self):
+    def test_query_blocks_when_an_indexed_source_changed_since_refresh(self):
+        api, _, _, _ = self.registered_link()
+        source = self.project / "src" / "a.py"
+        graph_out = self.graph_store / api.project_id_for_root(self.project) / "graphify-out"
+        digest = hashlib.md5(source.read_bytes(), usedforsecurity=False).hexdigest()
+        (graph_out / "manifest.json").write_text(json.dumps({
+            "src/a.py": {"ast_hash": digest, "semantic_hash": ""},
+        }), encoding="utf-8")
+        source.write_text("def public_entry(): return changed()\n", encoding="utf-8")
+
+        with patch.object(api, "_query_shard") as query:
+            result = api.query_parent_first(
+                self.project, "public_entry", depth=1, budget=500,
+                graphify_executable="fake-graphify",
+                registry_path=self.registry_path, graph_root=self.graph_store,
+            )
+
+        query.assert_not_called()
+        self.assertEqual(result["status"], "BLOCKED")
+        self.assertEqual(result["pending_indexed_sources"], ["src/a.py"])
+        self.assertEqual(result["grounded_status"], "BLOCKED")
+
+    def test_query_uses_user_seed_for_parent_and_verified_endpoint_seed_for_sibling(self):
         api, _, _, _ = self.registered_link()
         calls = []
 
@@ -1005,7 +1191,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
             )
 
         self.assertEqual(result["status"], "READY")
-        self.assertEqual(calls, [(self.project, ["parent-node"]), (self.other_project, None)])
+        self.assertEqual(calls, [(self.project, ["parent-node"]), (self.other_project, ["node-b"])])
 
     def test_query_rejects_empty_and_excessive_seed_lists(self):
         api, _, _, _ = self.registered_link()
@@ -1014,7 +1200,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         with self.assertRaisesRegex(api.GraphifyRegistryError, "20 node IDs"):
             api.query_parent_first(self.project, "query", seeds=tuple(f"node-{i}" for i in range(21)))
 
-    def test_parent_query_marks_truncated_parent_output_partial_and_ungrounded(self):
+    def test_parent_query_blocks_truncated_parent_output(self):
         api, _, _, _ = self.registered_link()
         with patch.object(api, "_query_shard", return_value={
             "returncode": 0,
@@ -1027,13 +1213,13 @@ class GraphifyRegistryApiTests(unittest.TestCase):
                 registry_path=self.registry_path, graph_root=self.graph_store,
             )
 
-        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["status"], "BLOCKED")
         self.assertIs(result.get("truncated"), True)
         self.assertIs(result["parent"].get("truncated"), True)
         self.assertEqual(result["grounded_status"], "BLOCKED")
         self.assertTrue(any("truncated" in reason.lower() for reason in result["grounded_reasons"]))
 
-    def test_parent_query_marks_complete_over_budget_output_partial_and_stops_routing(self):
+    def test_parent_query_stops_broad_recovery_after_three_retries(self):
         api, _, _, _ = self.registered_link()
         output = (
             "[i] Complete answer over budget: 900 tokens > 500-token budget. Showing all 40 nodes.\n"
@@ -1048,18 +1234,226 @@ class GraphifyRegistryApiTests(unittest.TestCase):
                 registry_path=self.registry_path, graph_root=self.graph_store,
             )
 
-        query.assert_called_once()
-        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual([call.args[4:6] for call in query.call_args_list], [
+            (2, 500), (1, 500), (1, 1100), (1, 2200),
+        ])
+        self.assertEqual(result["status"], "BLOCKED")
         self.assertIs(result.get("truncated"), False)
         self.assertIs(result.get("budget_exceeded"), True)
+        self.assertEqual(result["budget_limit"], 2700)
+        self.assertEqual(result["budget_assigned"], 2200)
+        self.assertEqual(result["siblings"], [])
         self.assertIs(result["parent"].get("budget_exceeded"), True)
+        self.assertTrue(result["recovery"]["attempted"])
+        self.assertFalse(result["recovery"]["resolved"])
+        recovery_attempt = result["recovery"]["attempts"][0]
+        self.assertEqual(recovery_attempt["attempts"][0]["retry_budget"], 500)
+        self.assertEqual(recovery_attempt["attempts"][0]["strategy"], "reduce_depth")
+        self.assertEqual(recovery_attempt["attempts"][-1]["retry_budget"], 2200)
+        self.assertEqual(recovery_attempt["attempts"][-1]["strategy"], "bounded_budget_increase")
+        self.assertFalse(recovery_attempt["attempts"][-1]["resolved"])
+        self.assertTrue(recovery_attempt["attempts"][-1]["retry_budget_exceeded"])
+        self.assertEqual(recovery_attempt["attempts"][-1]["retry_returncode"], 0)
+        self.assertFalse(recovery_attempt["attempts"][-1]["retry_truncated"])
+        self.assertEqual(recovery_attempt["reason"], "retry_attempt_limit_reached")
+        self.assertTrue(recovery_attempt["diagnostic_required"])
+        self.assertEqual(recovery_attempt["diagnostic"]["retry_count"], 3)
+        self.assertEqual(recovery_attempt["diagnostic"]["failure_class"], "budget_exceeded")
         self.assertEqual(result["grounded_status"], "BLOCKED")
         self.assertTrue(any("budget" in reason.lower() for reason in result["grounded_reasons"]))
+
+    def test_parent_query_recovers_from_over_budget_by_reducing_depth(self):
+        api, _, _, _ = self.registered_link()
+        calls = []
+
+        def query(executable, root, graph_path, question, depth, budget, **kwargs):
+            calls.append((Path(root), depth, budget))
+            if Path(root) == self.project and depth == 2:
+                return {
+                    "returncode": 0,
+                    "stdout": "[i] Complete answer over budget: 900 tokens > 500-token budget.\n",
+                    "stderr": "",
+                }
+            if Path(root) == self.project:
+                return {
+                    "returncode": 0,
+                    "stdout": "NODE public_entry [src=src/a.py loc=L1 community=A]\n",
+                    "stderr": "",
+                }
+            return {
+                "returncode": 0,
+                "stdout": "NODE helper [src=lib/b.py loc=L1 community=B]\n",
+                "stderr": "",
+            }
+
+        with patch.object(api, "_query_shard", side_effect=query):
+            result = api.query_parent_first(
+                self.project, "public_entry", depth=2, budget=1000,
+                graphify_executable="fake-graphify",
+                registry_path=self.registry_path, graph_root=self.graph_store,
+            )
+
+        self.assertEqual(calls, [(self.project, 2, 500), (self.project, 1, 500), (self.other_project, 1, 500)])
+        self.assertEqual(result["status"], "READY")
+        self.assertEqual(result["grounded_status"], "READY")
+        self.assertTrue(result["recovery"]["resolved"])
+        self.assertEqual(result["recovery"]["attempts"][0]["strategy"], "reduce_depth")
+
+    def test_parent_query_recovers_from_depth_one_over_budget_with_bounded_budget(self):
+        api, _, _, _ = self.registered_link()
+        output = "[i] Complete answer over budget: 900 tokens > 500-token budget.\n"
+        with patch.object(api, "_query_shard", side_effect=[
+            {"returncode": 0, "stdout": output, "stderr": ""},
+            {"returncode": 0, "stdout": "NODE public_entry [src=src/a.py loc=L1 community=A]\n", "stderr": ""},
+        ]) as query:
+            result = api.query_parent_first(
+                self.project, "public_entry", depth=1, budget=500,
+                graphify_executable="fake-graphify",
+                registry_path=self.registry_path, graph_root=self.graph_store,
+            )
+
+        self.assertEqual(query.call_count, 2)
+        self.assertEqual(query.call_args_list[0].args[4:6], (1, 500))
+        self.assertEqual(query.call_args_list[1].args[4:6], (1, 1100))
+        self.assertEqual(result["status"], "READY")
+        self.assertEqual(result["grounded_status"], "READY")
+        self.assertEqual(result["recovery"]["attempts"][0]["strategy"], "bounded_budget_increase")
+
+    def test_parent_query_keeps_raising_budget_until_query_is_complete(self):
+        api, _, _, _ = self.registered_link()
+        output = "[i] Complete answer over budget: answer exceeds token budget.\n"
+        calls = []
+
+        def query(executable, root, graph_path, question, depth, budget, **kwargs):
+            calls.append((depth, budget))
+            if budget < 4400:
+                return {"returncode": 0, "stdout": output, "stderr": ""}
+            return {"returncode": 0, "stdout": "NODE public_entry [src=src/a.py loc=L1 community=A]\n", "stderr": ""}
+
+        with patch.object(api, "_query_shard", side_effect=query):
+            result = api.query_parent_first(
+                self.project, "public_entry", depth=1, budget=500,
+                graphify_executable="fake-graphify",
+                registry_path=self.registry_path, graph_root=self.graph_store,
+            )
+
+        self.assertEqual(calls, [(1, 500), (1, 1100), (1, 2200), (1, 4400)])
+        self.assertEqual(result["status"], "READY")
+        self.assertTrue(result["recovery"]["resolved"])
+        self.assertEqual(
+            [attempt["retry_budget"] for attempt in result["recovery"]["attempts"][0]["attempts"]],
+            [1100, 2200, 4400],
+        )
+
+    def test_parent_query_recovers_when_second_retry_succeeds(self):
+        api, _, _, _ = self.registered_link()
+        output = "[i] Complete answer over budget: answer exceeds token budget.\n"
+        calls = []
+
+        def query(executable, root, graph_path, question, depth, budget, **kwargs):
+            calls.append((depth, budget))
+            if len(calls) < 3:
+                return {"returncode": 0, "stdout": output, "stderr": ""}
+            return {
+                "returncode": 0,
+                "stdout": "NODE public_entry [src=src/a.py loc=L1 community=A]\n",
+                "stderr": "",
+            }
+
+        with patch.object(api, "_query_shard", side_effect=query):
+            result = api.query_parent_first(
+                self.project, "public_entry", depth=1, budget=500,
+                graphify_executable="fake-graphify",
+                registry_path=self.registry_path, graph_root=self.graph_store,
+            )
+
+        self.assertEqual(calls, [(1, 500), (1, 1100), (1, 2200)])
+        self.assertEqual(result["status"], "READY")
+        self.assertTrue(result["recovery"]["resolved"])
+        recovery = result["recovery"]["attempts"][0]
+        self.assertEqual(len(recovery["attempts"]), 2)
+        self.assertFalse(recovery.get("diagnostic_required", False))
+
+    def test_recovery_stops_after_three_retries_and_requests_root_cause_review(self):
+        api, _, _, _ = self.registered_link()
+        calls = []
+        output = "[i] Complete answer over budget: answer exceeds token budget.\n"
+
+        def query(executable, root, graph_path, question, depth, budget, **kwargs):
+            calls.append((depth, budget))
+            return {
+                "returncode": 0,
+                "stdout": output + "NODE public_entry [src=src/a.py loc=L1 community=A]\n",
+                "stderr": "",
+            }
+
+        with patch.object(api, "_query_shard", side_effect=query):
+            result = api.query_parent_first(
+                self.project, "public_entry", depth=6, budget=1,
+                graphify_executable="fake-graphify",
+                registry_path=self.registry_path, graph_root=self.graph_store,
+            )
+
+        self.assertEqual(calls, [(6, 1), (1, 1), (1, 601), (1, 1202)])
+        self.assertEqual(result["status"], "BLOCKED")
+        self.assertEqual(result["budget_limit"], 1202)
+        recovery = result["recovery"]["attempts"][0]
+        self.assertEqual(len(recovery["attempts"]), 3)
+        self.assertEqual(recovery["reason"], "retry_attempt_limit_reached")
+        self.assertTrue(recovery["diagnostic_required"])
+        self.assertEqual(recovery["diagnostic"]["status"], "ROOT_CAUSE_REVIEW_REQUIRED")
+        self.assertEqual(recovery["diagnostic"]["retry_count"], 3)
+        self.assertEqual(recovery["diagnostic"]["retry_limit"], 3)
+        self.assertEqual(recovery["diagnostic"]["failure_class"], "budget_exceeded")
+        self.assertEqual(recovery["diagnostic"]["last_depth"], 1)
+        self.assertEqual(recovery["diagnostic"]["last_budget"], 1202)
+        self.assertIn("Inspect", recovery["diagnostic"]["next_action"])
+
+    def test_parent_recovery_budget_is_reallocated_before_sibling_query(self):
+        api, _, _, _ = self.registered_link()
+        calls = []
+        output = "[i] Complete answer over budget: 900 tokens > 500-token budget.\n"
+
+        def query(executable, root, graph_path, question, depth, budget, **kwargs):
+            calls.append((Path(root), depth, budget))
+            if Path(root) == self.project:
+                if budget < 1100:
+                    return {"returncode": 0, "stdout": output, "stderr": ""}
+                return {
+                    "returncode": 0,
+                    "stdout": "NODE public_entry [src=src/a.py loc=L1 community=A]\n",
+                    "stderr": "",
+                }
+            return {
+                "returncode": 0,
+                "stdout": "NODE helper [src=lib/b.py loc=L1 community=B]\n",
+                "stderr": "",
+            }
+
+        with patch.object(api, "_query_shard", side_effect=query):
+            result = api.query_parent_first(
+                self.project, "public_entry", depth=2, budget=1000,
+                graphify_executable="fake-graphify",
+                registry_path=self.registry_path, graph_root=self.graph_store,
+            )
+
+        self.assertEqual(calls, [
+            (self.project, 2, 500),
+            (self.project, 1, 500),
+            (self.project, 1, 1100),
+            (self.other_project, 1, 500),
+        ])
+        self.assertEqual(result["status"], "READY")
+        self.assertEqual(result["budget"], 1000)
+        self.assertEqual(result["budget_limit"], 1600)
+        self.assertEqual(result["budget_assigned"], 1600)
+        self.assertEqual(result["parent"]["effective_budget"], 1100)
+        self.assertEqual(result["siblings"][0]["budget"], 500)
 
     def test_parent_query_propagates_over_budget_sibling_output(self):
         api, _, _, _ = self.registered_link()
 
-        def query(executable, root, graph_path, question, depth, budget):
+        def query(executable, root, graph_path, question, depth, budget, **kwargs):
             if Path(root) == self.project:
                 return {"returncode": 0, "stdout": "NODE public_entry [src=src/a.py loc=L1 community=A]\n", "stderr": ""}
             return {
@@ -1075,7 +1469,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
                 registry_path=self.registry_path, graph_root=self.graph_store,
             )
 
-        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["status"], "BLOCKED")
         self.assertIs(result.get("budget_exceeded"), True)
         self.assertIs(result["siblings"][0]["query"].get("budget_exceeded"), True)
         self.assertEqual(result["grounded_status"], "BLOCKED")
@@ -1113,16 +1507,16 @@ class GraphifyRegistryApiTests(unittest.TestCase):
                 graphify_executable="/fake/graphify", registry_path=self.registry_path, graph_root=self.graph_store,
             )
 
-        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["status"], "BLOCKED")
         self.assertIs(result.get("budget_exceeded"), True)
         self.assertIs(result["temporary_view"]["query"].get("budget_exceeded"), True)
         self.assertEqual(result["grounded_status"], "BLOCKED")
         self.assertTrue(any("budget" in reason.lower() for reason in result["grounded_reasons"]))
 
-    def test_parent_query_marks_truncated_sibling_output_partial_and_ungrounded(self):
+    def test_parent_query_blocks_truncated_sibling_output(self):
         api, _, _, _ = self.registered_link()
 
-        def query(executable, root, graph_path, question, depth, budget):
+        def query(executable, root, graph_path, question, depth, budget, **kwargs):
             if Path(root) == self.project:
                 return {"returncode": 0, "stdout": "NODE public_entry [src=src/a.py loc=L1 community=A]\n", "stderr": ""}
             return {
@@ -1138,13 +1532,13 @@ class GraphifyRegistryApiTests(unittest.TestCase):
                 registry_path=self.registry_path, graph_root=self.graph_store,
             )
 
-        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["status"], "BLOCKED")
         self.assertIs(result.get("truncated"), True)
         self.assertIs(result["siblings"][0]["query"].get("truncated"), True)
         self.assertEqual(result["grounded_status"], "BLOCKED")
         self.assertTrue(any("truncated" in reason.lower() for reason in result["grounded_reasons"]))
 
-    def test_parent_query_marks_truncated_temporary_view_output_partial_and_ungrounded(self):
+    def test_parent_query_blocks_truncated_temporary_view_output(self):
         api, _, _, _ = self.registered_link()
         query_paths = []
 
@@ -1172,26 +1566,32 @@ class GraphifyRegistryApiTests(unittest.TestCase):
                 graphify_executable="/fake/graphify", registry_path=self.registry_path, graph_root=self.graph_store,
             )
 
-        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["status"], "BLOCKED")
         self.assertIs(result.get("truncated"), True)
         self.assertIs(result["temporary_view"]["query"].get("truncated"), True)
         self.assertEqual(result["grounded_status"], "BLOCKED")
         self.assertTrue(any("truncated" in reason.lower() for reason in result["grounded_reasons"]))
 
     def test_parent_query_exposes_unknown_source_freshness_and_blocks_grounded_status(self):
-        api, _, _, _ = self.registered_link()
+        api, source_record, _, _ = self.registered_link()
+        registry = api.load_registry(self.registry_path, graph_root=self.graph_store)
+        row = next(item for item in registry["roots"] if item["project_id"] == source_record["project_id"])
+        row["freshness"] = "UNKNOWN"
+        row["coverage"]["observed_at"] = None
+        api.save_registry(registry, self.registry_path, graph_root=self.graph_store)
         with patch.object(api, "_query_shard", return_value={
             "returncode": 0,
             "stdout": "NODE public_entry [src=src/a.py loc=L1 community=A]\\n",
             "stderr": "",
-        }):
+        }) as query:
             result = api.query_parent_first(
                 self.project, "public_entry", depth=1, budget=300,
                 graphify_executable="fake-graphify",
                 registry_path=self.registry_path, graph_root=self.graph_store,
             )
 
-        self.assertEqual(result["status"], "READY")
+        query.assert_not_called()
+        self.assertEqual(result["status"], "BLOCKED")
         self.assertEqual(result["freshness"], "UNKNOWN")
         self.assertEqual(result["coverage"]["observed_at"], None)
         self.assertEqual(result["grounded_status"], "BLOCKED")
@@ -1213,8 +1613,8 @@ class GraphifyRegistryApiTests(unittest.TestCase):
                 registry_path=self.registry_path, graph_root=self.graph_store,
             )
 
-        query.assert_called_once()
-        self.assertEqual(result["status"], "PARTIAL")
+        query.assert_not_called()
+        self.assertEqual(result["status"], "BLOCKED")
         self.assertEqual(result["membership"], "UNREGISTERED")
         self.assertEqual(result["siblings"], [])
         self.assertEqual(result["grounded_status"], "BLOCKED")
@@ -1223,7 +1623,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
     def test_successful_native_refresh_records_a_current_source_observation(self):
         api, record, _, _ = self.registered_link()
         graph_out = self.graph_store / record["project_id"] / "graphify-out"
-        (graph_out / "manifest.json").write_text("{}", encoding="utf-8")
+        self.write_fixture_manifest(self.project, graph_out)
         (graph_out / ".graphify_detect.json").write_text(
             json.dumps({"total_files": 2, "total_words": 35}), encoding="utf-8",
         )
@@ -1263,7 +1663,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
     def test_refresh_populates_missing_coverage_metadata_in_external_storage(self):
         api, record, _, _ = self.registered_link()
         graph_out = self.graph_store / record["project_id"] / "graphify-out"
-        (graph_out / "manifest.json").write_text("{}", encoding="utf-8")
+        self.write_fixture_manifest(self.project, graph_out)
         detect_path = graph_out / ".graphify_detect.json"
         detect_path.unlink(missing_ok=True)
         completed = subprocess.CompletedProcess(["/fake/graphify"], 0, "No relevant changes", "")
@@ -1309,8 +1709,9 @@ class GraphifyRegistryApiTests(unittest.TestCase):
     def test_refresh_keeps_unknown_coverage_blocked_when_detector_fails(self):
         api, record, _, _ = self.registered_link()
         graph_out = self.graph_store / record["project_id"] / "graphify-out"
-        (graph_out / "manifest.json").write_text("{}", encoding="utf-8")
+        self.write_fixture_manifest(self.project, graph_out)
         detect_path = graph_out / ".graphify_detect.json"
+        detect_path.unlink(missing_ok=True)
         completed = subprocess.CompletedProcess(["/fake/graphify"], 0, "No relevant changes", "")
 
         def run(command, **kwargs):
@@ -1325,8 +1726,8 @@ class GraphifyRegistryApiTests(unittest.TestCase):
                 self.project, registry_path=self.registry_path, graph_root=self.graph_store,
             )
 
-        self.assertEqual(result["status"], "PARTIAL")
-        self.assertEqual(result["coverage_refresh"], "UNKNOWN")
+        self.assertEqual(result["status"], "BLOCKED")
+        self.assertEqual(result["coverage_refresh"], "BLOCKED")
         self.assertTrue(result["coverage_blocker"])
         self.assertIsNone(result["root"]["coverage"]["file_count"])
         self.assertIsNone(result["root"]["coverage"]["word_count"])
@@ -1394,7 +1795,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
                 self.project, "public_entry", depth=2, budget=1000, temporary_view=True,
                 graphify_executable="/fake/graphify", registry_path=self.registry_path, graph_root=self.graph_store,
             )
-        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["status"], "BLOCKED")
         self.assertEqual(result["temporary_view"]["query"]["returncode"], 1)
         self.assertEqual(result["siblings"][0]["project_id"], target["project_id"])
         self.assertFalse(view_outputs[0].exists())
@@ -1442,11 +1843,11 @@ class GraphifyRegistryApiTests(unittest.TestCase):
                 self.project, "public_entry", depth=2, budget=1000, graphify_executable="fake-graphify",
                 registry_path=self.registry_path, graph_root=self.graph_store,
             )
-        self.assertEqual(calls, [self.project])
-        self.assertEqual(result["status"], "PARTIAL")
-        self.assertEqual(result["skipped_links"][0]["status"], "STALE")
+        self.assertEqual(calls, [])
+        self.assertEqual(result["status"], "BLOCKED")
+        self.assertEqual(result["pending_indexed_sources"], ["src/a.py"])
 
-    def test_unrelated_stale_link_does_not_pollute_parent_query_status(self):
+    def test_changed_parent_source_blocks_even_an_unrelated_query(self):
         api, _, _, _ = self.registered_link()
         (self.project / "src/a.py").write_text("def public_entry(): return changed()\n", encoding="utf-8")
         with patch.object(api, "_query_shard", return_value={
@@ -1458,9 +1859,9 @@ class GraphifyRegistryApiTests(unittest.TestCase):
                 self.project, "unrelated", depth=2, budget=1000, graphify_executable="fake-graphify",
                 registry_path=self.registry_path, graph_root=self.graph_store,
             )
-        query.assert_called_once()
-        self.assertEqual(result["status"], "READY")
-        self.assertEqual(result["skipped_links"], [])
+        query.assert_not_called()
+        self.assertEqual(result["status"], "BLOCKED")
+        self.assertEqual(result["pending_indexed_sources"], ["src/a.py"])
         self.assertEqual(result["siblings"], [])
 
     def test_refresh_preserves_link_evidence_status_and_reports_stale_hash(self):
@@ -1469,7 +1870,10 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         graph_data = json.loads(graph_path.read_text(encoding="utf-8"))
         graph_data["metadata_note"] = "source graph changed"
         graph_path.write_text(json.dumps(graph_data), encoding="utf-8")
-        api.register_root(self.project, registry_path=self.registry_path, graph_root=self.graph_store)
+        api.register_root(
+            self.project, source_observed_at=api._timestamp(),
+            registry_path=self.registry_path, graph_root=self.graph_store,
+        )
         registry = api.load_registry(self.registry_path, graph_root=self.graph_store)
         self.assertEqual(registry["cross_shard_links"][0]["status"], "INFERRED")
 
@@ -1486,7 +1890,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
                 registry_path=self.registry_path, graph_root=self.graph_store,
             )
         self.assertEqual(calls, [self.project])
-        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["status"], "BLOCKED")
         self.assertEqual(result["skipped_links"][0]["status"], "STALE")
         self.assertEqual(link["status"], "INFERRED")
 
@@ -1502,7 +1906,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
                 registry_path=self.registry_path, graph_root=self.graph_store,
             )
         query.assert_called_once()
-        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["status"], "BLOCKED")
         self.assertEqual(result["skipped_links"][0]["status"], "LOW_CONFIDENCE")
         self.assertEqual(result["siblings"], [])
 
@@ -1518,7 +1922,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
                 registry_path=self.registry_path, graph_root=self.graph_store,
             )
         query.assert_called_once()
-        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["status"], "BLOCKED")
         self.assertEqual(result["skipped_links"][0]["status"], "AMBIGUOUS")
         self.assertEqual(result["siblings"], [])
 
@@ -1538,13 +1942,18 @@ class GraphifyRegistryApiTests(unittest.TestCase):
                 registry_path=self.registry_path, graph_root=self.graph_store,
             )
         self.assertEqual(calls, [self.project])
-        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["status"], "BLOCKED")
         self.assertEqual(result["grounded_status"], "BLOCKED")
         self.assertEqual(result["skipped_links"][0]["status"], "MISSING_SHARD")
 
     def test_refresh_uses_native_incremental_cli_and_strips_semantic_api_keys(self):
         api, record, _, _ = self.registered_link()
         completed = subprocess.CompletedProcess(["graphify"], 0, "No relevant changes", "")
+        def detect(root, staged_output, graphify_executable, environ):
+            (staged_output / ".graphify_detect.json").write_text(
+                json.dumps({"total_files": 1, "total_words": 4}), encoding="utf-8",
+            )
+            return None
         with patch.object(api.shutil, "which", return_value="/fake/graphify"), patch.object(api.subprocess, "run", return_value=completed) as run:
             with patch.dict(os.environ, {
                 "GEMINI_API_KEY": "must-not-propagate",
@@ -1553,13 +1962,14 @@ class GraphifyRegistryApiTests(unittest.TestCase):
                 "ANTHROPIC_API_KEY": "must-not-propagate",
                 "CUSTOM_PROVIDER_API_TOKEN": "must-not-propagate",
             }):
-                result = api.refresh_registered_root(
-                    self.project, registry_path=self.registry_path, graph_root=self.graph_store,
-                )
-        self.assertEqual(result["status"], "PARTIAL")
+                with patch.object(api, "_run_graphify_detect", side_effect=detect):
+                    result = api.refresh_registered_root(
+                        self.project, registry_path=self.registry_path, graph_root=self.graph_store,
+                    )
+        self.assertEqual(result["status"], "CURRENT", result)
         self.assertEqual(result["code_refresh"], "INCREMENTAL")
-        self.assertTrue(result["semantic_documents_pending"])
-        self.assertEqual(result["pending_semantic_documents"], ["UNVERIFIED_MANIFEST"])
+        self.assertFalse(result["semantic_documents_pending"])
+        self.assertEqual(result["pending_semantic_documents"], [])
         update_call = next(call for call in run.call_args_list if call.args[0][1:2] == ["update"])
         args, kwargs = update_call
         self.assertEqual(args[0], ["/fake/graphify", "update", str(self.project.resolve())])
@@ -1581,10 +1991,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         (active_output / ".graphify_detect.json").write_text(
             json.dumps({"total_files": 2, "total_words": 35}), encoding="utf-8",
         )
-        (active_output / "manifest.json").write_text(
-            json.dumps({"src/a.py": {"mtime": 1, "ast_hash": "fixture", "semantic_hash": ""}}),
-            encoding="utf-8",
-        )
+        self.write_fixture_manifest(self.project, active_output)
         trusted, snapshot_id, snapshot_dir = self.snapshot_current_graph(self.project)
         self.assertEqual(trusted["graph_sha256"], record["graph_sha256"])
         active_graph = active_output / "graph.json"
@@ -1674,8 +2081,14 @@ class GraphifyRegistryApiTests(unittest.TestCase):
             return updated
 
         completed = subprocess.CompletedProcess(["graphify"], 0, "No relevant changes", "")
+        def detect(root, staged_output, graphify_executable, environ):
+            (staged_output / ".graphify_detect.json").write_text(
+                json.dumps({"total_files": 2, "total_words": 35}), encoding="utf-8",
+            )
+            return None
         with patch.object(api.shutil, "which", return_value="/fake/graphify"), \
              patch.object(api.subprocess, "run", return_value=completed), \
+             patch.object(api, "_run_graphify_detect", side_effect=detect), \
              patch.object(api, "register_root", side_effect=register_with_interleaving), \
              patch.object(api, "_write_latest_snapshot", side_effect=OSError("injected pointer failure")):
             with self.assertRaisesRegex(OSError, "injected pointer failure"):
@@ -1707,14 +2120,19 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         def update_staged_graph(command, **kwargs):
             staged = Path(kwargs["env"]["GRAPHIFY_OUT"]) / "graph.json"
             data = json.loads(staged.read_text(encoding="utf-8"))
-            data["nodes"].append({
-                "id": "changed-node", "label": "changed", "source_file": "src/changed.py",
-            })
+            data["nodes"][0]["label"] = "changed"
             staged.write_text(json.dumps(data), encoding="utf-8")
             return subprocess.CompletedProcess(command, 0, "updated", "")
 
+        def detect(root, staged_output, graphify_executable, environ):
+            (staged_output / ".graphify_detect.json").write_text(
+                json.dumps({"total_files": 1, "total_words": 4}), encoding="utf-8",
+            )
+            return None
+
         with patch.object(api.shutil, "which", return_value="/fake/graphify"), \
              patch.object(api.subprocess, "run", side_effect=update_staged_graph), \
+             patch.object(api, "_run_graphify_detect", side_effect=detect), \
              patch.object(api, "_write_latest_snapshot", side_effect=OSError("injected pointer failure")):
             with self.assertRaisesRegex(OSError, "injected pointer failure"):
                 api.refresh_registered_root(
@@ -1767,7 +2185,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
                 result = api.refresh_registered_root(
                     self.project, registry_path=self.registry_path, graph_root=self.graph_store,
                 )
-            self.assertIn(result["status"], {"CURRENT", "PARTIAL"})
+            self.assertIn(result["status"], {"CURRENT", "BLOCKED"})
             staged_output = Path(run.call_args.kwargs["env"]["GRAPHIFY_OUT"])
             self.assertTrue(staged_output.is_relative_to(self.graph_store.resolve()))
             after = {
@@ -1784,6 +2202,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         api, record, _, _ = self.registered_link()
         (self.project / "README.md").write_text("# Current docs\n", encoding="utf-8")
         graph_out = self.graph_store / record["project_id"] / "graphify-out"
+        graph_before = (graph_out / "graph.json").read_bytes()
         (graph_out / "manifest.json").write_text(
             json.dumps({"README.md": {"mtime": 1, "ast_hash": "", "semantic_hash": ""}}),
             encoding="utf-8",
@@ -1793,9 +2212,231 @@ class GraphifyRegistryApiTests(unittest.TestCase):
             result = api.refresh_registered_root(
                 self.project, registry_path=self.registry_path, graph_root=self.graph_store,
             )
-        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["status"], "BLOCKED")
+        self.assertFalse(result["published"])
         self.assertEqual(result["pending_semantic_documents"], ["README.md"])
+        self.assertEqual((graph_out / "graph.json").read_bytes(), graph_before)
         self.assertTrue((graph_out / "needs_update").is_file())
+        self.assertFalse(list((self.graph_store / record["project_id"]).glob(".aec-staging-*")))
+
+    def test_refresh_restores_verified_semantic_cache_after_native_update_clears_stage_cache(self):
+        api, record, _, _ = self.registered_link()
+        source = self.source_file(self.project, "README.md", "# Current docs\n")
+        graph_out = self.graph_store / record["project_id"] / "graphify-out"
+        manifest = self.write_fixture_manifest(self.project, graph_out)
+        manifest["README.md"] = {"mtime": 1, "ast_hash": "", "semantic_hash": ""}
+        (graph_out / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        (graph_out / "cache" / "semantic").mkdir(parents=True)
+        calls = []
+        completed = subprocess.CompletedProcess(["graphify"], 0, "updated", "")
+
+        def preserve_cache(root, staged_output, snapshot_path, pending, executable, environ, *, action):
+            calls.append(action)
+            if action == "capture":
+                return {"status": "CAPTURED", "source_count": 1, "source_cache_layout": "legacy_nested"}
+            cache_dir = staged_output / "cache" / "semantic"
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            (cache_dir / "restored-cache-entry.json").write_text("{}\n", encoding="utf-8")
+            return {"status": "RESTORED", "source_count": 1, "source_cache_layout": "legacy_nested"}
+
+        def native_run(args, *, env, **kwargs):
+            if args[1] == "update":
+                calls.append("update")
+                cache_dir = Path(env["GRAPHIFY_OUT"]) / "cache" / "semantic"
+                shutil.rmtree(cache_dir, ignore_errors=True)
+            elif args[1] == "cluster-only":
+                calls.append("cluster")
+            return completed
+
+        def merge_cached(root, staged_output, pending, executable, environ):
+            calls.append("merge")
+            self.assertEqual(pending, ["README.md"])
+            self.assertTrue((staged_output / "cache" / "semantic" / "restored-cache-entry.json").is_file())
+            current = json.loads((staged_output / "manifest.json").read_text(encoding="utf-8"))
+            current["README.md"] = {
+                "mtime": source.stat().st_mtime,
+                "ast_hash": "",
+                "semantic_hash": hashlib.md5(source.read_bytes(), usedforsecurity=False).hexdigest(),
+            }
+            (staged_output / "manifest.json").write_text(json.dumps(current), encoding="utf-8")
+            return {"status": "MERGED", "merged_sources": ["README.md"]}
+
+        def detect(root, staged_output, graphify_executable, environ):
+            (staged_output / ".graphify_detect.json").write_text(
+                json.dumps({"total_files": 2, "total_words": 12}), encoding="utf-8",
+            )
+            return None
+
+        with patch.object(api.shutil, "which", return_value="/fake/graphify"), \
+             patch.object(api, "_preserve_semantic_cache_for_refresh", side_effect=preserve_cache), \
+             patch.object(api, "_merge_cached_semantic_documents", side_effect=merge_cached), \
+             patch.object(api.subprocess, "run", side_effect=native_run), \
+             patch.object(api, "_run_graphify_detect", side_effect=detect):
+            result = api.refresh_registered_root(
+                self.project, registry_path=self.registry_path, graph_root=self.graph_store,
+            )
+
+        self.assertEqual(result["status"], "CURRENT", result)
+        self.assertEqual(calls, ["capture", "update", "restore", "merge", "cluster"])
+        self.assertEqual(result["semantic_cache_refresh"]["cache_snapshot"]["status"], "CAPTURED")
+        self.assertEqual(result["semantic_cache_refresh"]["cache_restore"]["status"], "RESTORED")
+        self.assertEqual(result["semantic_cache_refresh"]["cache_snapshot"]["source_cache_layout"], "legacy_nested")
+        self.assertEqual(result["pending_semantic_documents"], [])
+        self.assertFalse(list((self.graph_store / record["project_id"]).glob(".aec-staging-*")))
+
+    def test_semantic_cache_merge_blocks_when_external_cache_is_missing(self):
+        api = self.api()
+        staged_output = self.base / "semantic-cache-stage"
+        staged_output.mkdir()
+
+        result = api._merge_cached_semantic_documents(
+            self.project,
+            staged_output,
+            ["README.md"],
+            "/fake/graphify",
+            {},
+        )
+
+        self.assertEqual(result["status"], "BLOCKED")
+        self.assertEqual(result["missing_sources"], ["README.md"])
+        self.assertIn("semantic cache is unavailable", result["reason"])
+
+    def test_semantic_cache_merge_imports_registry_from_aec_not_project_root(self):
+        api = self.api()
+        staged_output = self.base / "semantic-cache-stage"
+        staged_output.mkdir()
+        (staged_output / "cache" / "semantic").mkdir(parents=True)
+        completed = subprocess.CompletedProcess(
+            [sys.executable], 0,
+            json.dumps({"status": "BLOCKED", "reason": "current semantic cache entries are missing"}),
+            "",
+        )
+
+        with patch.object(api, "_graphify_python_candidates", return_value=[sys.executable]), \
+             patch.object(api.subprocess, "run", return_value=completed) as run:
+            api._merge_cached_semantic_documents(
+                self.project,
+                staged_output,
+                ["README.md"],
+                "/fake/graphify",
+                {},
+            )
+
+        command = run.call_args.args[0]
+        aec_scripts = Path(api.__file__).resolve().parent
+        self.assertEqual(Path(command[7]).resolve(), aec_scripts)
+        self.assertFalse((self.project / "scripts" / "graphify_registry.py").exists())
+        self.assertIn("aec_scripts = Path(sys.argv[5]).resolve(strict=True)", command[2])
+        self.assertIn("sys.path.insert(0, str(aec_scripts))", command[2])
+        self.assertNotIn("sys.path.insert(0, str(root / \"scripts\"))", command[2])
+
+    def test_semantic_refresh_replaces_only_semantic_links_for_changed_sources(self):
+        api = self.api()
+        existing = [
+            {
+                "source": "old-readme",
+                "target": "shared",
+                "relation": "references",
+                "source_file": "README.md",
+                "source_location": None,
+            },
+            {
+                "source": "readme-heading",
+                "target": "readme-section",
+                "relation": "contains",
+                "source_file": "README.md",
+                "source_location": "L1",
+            },
+            {
+                "source": "other-source",
+                "target": "shared",
+                "relation": "references",
+                "source_file": "docs/other.md",
+                "source_location": None,
+            },
+            {"source": "external", "target": "shared", "relation": "references"},
+        ]
+        refreshed = [{
+            "source": "new-readme",
+            "target": "shared",
+            "relation": "implements",
+            "confidence": "EXTRACTED",
+            "confidence_score": 1.0,
+            "source_file": str(self.project / "README.md"),
+            "source_location": "L219",
+            "_origin": "semantic",
+        }]
+
+        merged = api._semantic_refresh_links(
+            existing, refreshed, ["README.md"], self.project,
+        )
+
+        self.assertEqual(
+            [(link.get("source"), link.get("target")) for link in merged],
+            [
+                ("readme-heading", "readme-section"),
+                ("other-source", "shared"),
+                ("external", "shared"),
+                ("new-readme", "shared"),
+            ],
+        )
+        self.assertEqual(merged[-1]["source_file"], "README.md")
+        self.assertNotIn("_origin", merged[-1])
+
+    def test_refresh_clears_pending_marker_after_semantic_stamp_is_verified(self):
+        api, record, _, _ = self.registered_link()
+        source = self.source_file(self.project, "README.md", "# Current docs\n")
+        graph_out = self.graph_store / record["project_id"] / "graphify-out"
+        semantic_hash = hashlib.md5(source.read_bytes(), usedforsecurity=False).hexdigest()
+        manifest = self.write_fixture_manifest(self.project, graph_out)
+        manifest["README.md"] = {"mtime": 1, "ast_hash": "", "semantic_hash": semantic_hash}
+        (graph_out / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        detect_data = {"total_files": 3, "total_words": 42}
+        (graph_out / ".graphify_detect.json").write_text(json.dumps(detect_data), encoding="utf-8")
+        marker = graph_out / "needs_update"
+        marker.write_text("1\n", encoding="utf-8")
+        completed = subprocess.CompletedProcess(["graphify"], 0, "No relevant changes", "")
+
+        def detect(root, staged_output, graphify_executable, environ):
+            (staged_output / ".graphify_detect.json").write_text(
+                json.dumps(detect_data), encoding="utf-8",
+            )
+            return None
+
+        with patch.object(api.shutil, "which", return_value="/fake/graphify"), \
+             patch.object(api.subprocess, "run", return_value=completed), \
+             patch.object(api, "_run_graphify_detect", side_effect=detect):
+            result = api.refresh_registered_root(
+                self.project, registry_path=self.registry_path, graph_root=self.graph_store,
+            )
+
+        self.assertEqual(result["status"], "CURRENT", result)
+        self.assertEqual(result["pending_semantic_documents"], [])
+        self.assertEqual(result["root"]["freshness"], "CURRENT")
+        self.assertFalse(marker.exists())
+        self.assertIsNone(result["rollback_snapshot"])
+        self.assertFalse(list((self.graph_store / record["project_id"]).glob(".aec-staging-*")))
+
+    def test_refresh_preserves_unrecognized_pending_marker(self):
+        api, record, _, _ = self.registered_link()
+        source = self.source_file(self.project, "README.md", "# Current docs\n")
+        graph_out = self.graph_store / record["project_id"] / "graphify-out"
+        semantic_hash = hashlib.md5(source.read_bytes(), usedforsecurity=False).hexdigest()
+        (graph_out / "manifest.json").write_text(json.dumps({
+            "README.md": {"mtime": 1, "ast_hash": "", "semantic_hash": semantic_hash},
+        }), encoding="utf-8")
+        marker = graph_out / "needs_update"
+        marker.write_text("unrecognized marker contents\n", encoding="utf-8")
+        completed = subprocess.CompletedProcess(["graphify"], 0, "No relevant changes", "")
+
+        with patch.object(api.shutil, "which", return_value="/fake/graphify"), \
+             patch.object(api.subprocess, "run", return_value=completed):
+            with self.assertRaisesRegex(api.GraphifyRegistryError, "pending marker"):
+                api.refresh_registered_root(
+                    self.project, registry_path=self.registry_path, graph_root=self.graph_store,
+                )
+
+        self.assertEqual(marker.read_text(encoding="utf-8"), "unrecognized marker contents\n")
 
     @unittest.skipUnless(shutil.which("graphify"), "native Graphify CLI is unavailable")
     def test_native_graphify_refresh_reextracts_changed_source_and_preserves_unindexed_source(self):
@@ -1839,6 +2480,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
             "def entry():\n    return second()\n\ndef second():\n    return 2\n",
             encoding="utf-8",
         )
+        graph_before_refresh = api._sha256_file(graph_out / "graph.json")
         readonly_paths = [root, *root.rglob("*")]
         original_modes = {path: stat.S_IMODE(path.stat().st_mode) for path in readonly_paths}
         source_before = {
@@ -1860,14 +2502,16 @@ class GraphifyRegistryApiTests(unittest.TestCase):
             for path in root.rglob("*") if path.is_file()
         }
         self.assertEqual(source_after, source_before)
+        self.assertEqual(changed["status"], "BLOCKED")
+        self.assertFalse(changed["published"])
         self.assertEqual(changed["coverage_refresh"], "CURRENT")
-        self.assertEqual(changed["root"]["coverage"]["file_count"], 3)
-        self.assertGreater(changed["root"]["coverage"]["word_count"], 0)
+        self.assertIn("src/pending.py", changed["pending_indexed_sources"])
+        self.assertEqual(api._sha256_file(graph_out / "graph.json"), graph_before_refresh)
         self.assertIn("re-extracting 1 of 3 scanned files", changed["stdout"])
         graph_data = json.loads((graph_out / "graph.json").read_text(encoding="utf-8"))
         labels = {node.get("label") for node in graph_data["nodes"]}
-        self.assertIn("second()", labels)
-        self.assertNotIn("first()", labels)
+        self.assertIn("first()", labels)
+        self.assertNotIn("second()", labels)
         self.assertIn("pending_worker()", labels)
         self.assertNotIn("future_worker()", labels)
         final_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -2038,7 +2682,15 @@ class GraphifyRegistryApiTests(unittest.TestCase):
             graph_path.write_text(json.dumps(graph), encoding="utf-8")
             return subprocess.CompletedProcess(command, 0, "updated fixture graph", "")
 
-        with patch.object(api.shutil, "which", return_value="/fake/graphify"), patch.object(api.subprocess, "run", side_effect=update):
+        def detect(root, staged_output, graphify_executable, environ):
+            (staged_output / ".graphify_detect.json").write_text(
+                json.dumps({"total_files": 1, "total_words": 4}), encoding="utf-8",
+            )
+            return None
+
+        with patch.object(api.shutil, "which", return_value="/fake/graphify"), \
+             patch.object(api.subprocess, "run", side_effect=update), \
+             patch.object(api, "_run_graphify_detect", side_effect=detect):
             return api.refresh_registered_root(project, registry_path=self.registry_path, graph_root=self.graph_store)
 
     def test_refresh_creates_verified_rollback_and_restore_recovers_prior_graph(self):
@@ -2130,7 +2782,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         with patch.object(api.os, "link", side_effect=OSError("hard links unavailable")):
             result = api.deduplicate_rollback_snapshot_files(project_store, record["project_id"])
 
-        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["status"], "BLOCKED")
         self.assertEqual(result["files_linked"], 0)
         self.assertEqual(invalid.read_bytes(), b"preserve")
         for snapshot_dir in snapshot_dirs:
@@ -2140,7 +2792,7 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         api, record, _, _ = self.registered_link()
         project_store = self.graph_store / record["project_id"]
         active_graph = project_store / "graphify-out" / "graph.json"
-        (active_graph.parent / "manifest.json").write_text("{}\n", encoding="utf-8")
+        self.write_fixture_manifest(self.project, active_graph.parent)
         (active_graph.parent / ".graphify_detect.json").write_text(
             json.dumps({"total_files": 2, "total_words": 35}), encoding="utf-8",
         )

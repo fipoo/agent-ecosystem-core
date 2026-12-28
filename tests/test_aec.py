@@ -96,6 +96,10 @@ class AECTests(unittest.TestCase):
                          json.loads((self.root / 'defaults/registry.json').read_text(encoding="utf-8")))
         self.assertEqual(json.loads((state / 'installation/registry.json').read_text(encoding="utf-8"))['requirements'], [])
         self.assertEqual(setup_payload['graphify_parent']['action'], 'REGISTERED')
+        self.assertEqual(setup_payload['native_usage_meter']['status'], 'CONFIGURED')
+        codex_hooks = json.loads((self.codex / 'hooks.json').read_text(encoding="utf-8"))['hooks']
+        self.assertEqual(len(codex_hooks['Stop']), 1)
+        self.assertIn('usage hook codex', codex_hooks['Stop'][0]['hooks'][0]['command'])
         product = 'AI Engineering' if platform.system() in {'Windows', 'Darwin'} else 'ai-engineering'
         graph_store = self.home / 'data' / product / 'graphs'
         parent_registry = json.loads((graph_store / 'parent/registry.json').read_text(encoding="utf-8"))
@@ -404,6 +408,23 @@ class AECTests(unittest.TestCase):
         self.assertEqual(doctor['root'], str(self.root.resolve()))
         self.assertEqual(run(self.home, 'status').returncode, 0)
 
+    def test_usage_meter_cli_installs_reports_and_removes_codex_hook(self):
+        setup = run(self.home, 'usage', 'setup')
+        self.assertEqual(setup.returncode, 0, setup.stderr)
+        self.assertEqual(json.loads(setup.stdout)['status'], 'CONFIGURED')
+
+        status = run(self.home, 'usage', 'status')
+        self.assertEqual(status.returncode, 0, status.stderr)
+        self.assertTrue(json.loads(status.stdout)['configured'])
+        hooks = json.loads((self.codex / 'hooks.json').read_text(encoding='utf-8'))['hooks']
+        self.assertEqual(len(hooks['Stop']), 1)
+        self.assertIn('usage hook codex', hooks['Stop'][0]['hooks'][0]['command'])
+
+        removed = run(self.home, 'usage', 'remove')
+        self.assertEqual(removed.returncode, 0, removed.stderr)
+        self.assertEqual(json.loads(removed.stdout)['status'], 'REMOVED')
+        self.assertNotIn('Stop', json.loads((self.codex / 'hooks.json').read_text(encoding='utf-8')).get('hooks', {}))
+
     def test_aec_home_override_selects_an_alternate_install_root(self):
         custom_root = self.home / 'portable-aec'
         shutil.copytree(self.root, custom_root)
@@ -686,17 +707,96 @@ class AECTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         report = json.loads(r.stdout)
         self.assertEqual(report['classification'], 'EXISTING_UNFAMILIAR')
+        self.assertEqual(report['project_lifecycle'], 'CONTINUING')
+        self.assertEqual(report['lifecycle_evidence'], 'existing_content_or_registration')
+        self.assertEqual(report['flow_gate']['status'], 'READY_FOR_NEXT_GATE')
+        self.assertEqual(report['flow_gate']['project_memory_status'], 'BASELINE_REQUIRED')
+        self.assertEqual(
+            report['flow_gate']['next_gate'],
+            'ESTABLISH_MEMORY_BASELINE_OR_SESSION_PACKET_BEFORE_SUBSTANTIAL_WORK',
+        )
         self.assertNotIn('.env', report['evidence_files'])
         self.assertNotIn('node_modules/secret.js', report['evidence_files'])
         after = {x.relative_to(p).as_posix(): x.read_bytes() for x in p.rglob('*') if x.is_file()}
         self.assertEqual(before, after)
 
-    def test_scan_rejects_missing_path_instead_of_reporting_empty_new_project(self):
+    def test_scan_reports_missing_unregistered_path_as_unresolved_without_creating_it(self):
         p = self.home / 'registered-but-unmounted-project'
         r = run(self.home, 'scan', str(p))
-        self.assertEqual(r.returncode, 2)
-        self.assertEqual(r.stdout, '')
-        self.assertIn('does not exist or is not a directory in this session', r.stderr)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        report = json.loads(r.stdout)
+        self.assertEqual(report['classification'], 'NEW')
+        self.assertEqual(report['project_lifecycle'], 'UNRESOLVED')
+        self.assertEqual(report['lifecycle_evidence'], 'target_missing')
+        self.assertFalse(report['workspace_available'])
+        self.assertEqual(report['observed_evidence_count'], 0)
+        self.assertEqual(report['flow_gate']['status'], 'BLOCKED')
+        self.assertEqual(report['flow_gate']['next_gate'], 'RESOLVE_SELECTED_PROJECT_ROOT')
+        self.assertFalse(p.exists())
+
+    def test_scan_identifies_registered_missing_path_as_continuing_but_unavailable(self):
+        p = self.home / 'registered-unmounted-project'
+        registration_source = self.home / 'registration-source'
+        registration_source.mkdir()
+        result = run(self.home, 'adopt', str(registration_source), '--profile', 'minimal')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        projects_path = self.root / 'registry/projects.json'
+        projects = json.loads(projects_path.read_text(encoding='utf-8'))
+        projects['projects'][0]['path'] = str(p.resolve())
+        projects_path.write_text(json.dumps(projects), encoding='utf-8')
+        report = json.loads(run(self.home, 'scan', str(p)).stdout)
+        self.assertEqual(report['classification'], 'INCOMPLETE')
+        self.assertEqual(report['project_lifecycle'], 'CONTINUING')
+        self.assertEqual(report['lifecycle_evidence'], 'registered_target_missing')
+        self.assertFalse(report['workspace_available'])
+        self.assertEqual(report['flow_gate']['status'], 'BLOCKED')
+        self.assertEqual(report['flow_gate']['next_gate'], 'MOUNT_OR_RECONNECT_SELECTED_PROJECT_ROOT')
+
+    def test_scan_reports_continuing_memory_and_handoff_sources_as_review_gate(self):
+        p = self.home / 'continue-project'; p.mkdir()
+        (p / 'pyproject.toml').write_text('[project]\nname="continue-project"\n')
+        (p / 'PROJECT.md').write_text('# Project\nVerified purpose.\n')
+        (p / 'STATUS.md').write_text('# Status\nCurrent work.\n')
+        (p / 'docs').mkdir()
+        (p / 'docs/HANDOFF.md').write_text('# Handoff\nResume here.\n')
+
+        report = json.loads(run(self.home, 'scan', str(p)).stdout)
+
+        self.assertEqual(report['project_lifecycle'], 'CONTINUING')
+        self.assertEqual(report['flow_gate']['status'], 'READY_FOR_NEXT_GATE')
+        self.assertEqual(report['flow_gate']['project_memory_status'], 'PRESENT_REVALIDATE')
+        self.assertEqual(report['flow_gate']['memory_sources'], ['PROJECT.md', 'STATUS.md'])
+        self.assertEqual(report['flow_gate']['handoff_sources'], ['docs/HANDOFF.md'])
+        self.assertEqual(
+            report['flow_gate']['next_gate'],
+            'READ_AND_REVALIDATE_CANONICAL_MEMORY_AND_HANDOFF',
+        )
+
+    def test_scan_reports_empty_directory_as_fresh_without_writing(self):
+        p = self.home / 'empty-project'; p.mkdir()
+        before = list(p.iterdir())
+        result = json.loads(run(self.home, 'scan', str(p)).stdout)
+        self.assertEqual(result['classification'], 'NEW')
+        self.assertEqual(result['project_lifecycle'], 'FRESH')
+        self.assertEqual(result['lifecycle_evidence'], 'target_empty')
+        self.assertTrue(result['workspace_available'])
+        self.assertEqual(result['flow_gate']['status'], 'READY_FOR_NEXT_GATE')
+        self.assertEqual(result['flow_gate']['project_memory_status'], 'NOT_REQUIRED_BEFORE_REQUIREMENTS')
+        self.assertEqual(
+            result['flow_gate']['requirements_status'],
+            'USER_APPROVED_REQUIREMENTS_AND_ACCEPTANCE_REQUIRED',
+        )
+        self.assertEqual(
+            result['flow_gate']['next_gate'],
+            'CAPTURE_USER_APPROVED_REQUIREMENTS_AND_ACCEPTANCE',
+        )
+        self.assertEqual(list(p.iterdir()), before)
+
+    def test_scan_rejects_missing_parent_for_new_project_target(self):
+        p = self.home / 'unmounted' / 'fresh-project'
+        result = run(self.home, 'scan', str(p))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('Parent directory for the project path is not available', result.stderr)
         self.assertFalse(p.exists())
 
     def test_profile_generation_and_existing_content_preservation(self):
@@ -1917,10 +2017,12 @@ class AECTests(unittest.TestCase):
                 dest=p/rel; dest.parent.mkdir(parents=True,exist_ok=True); dest.write_text(body)
             result=json.loads(run(self.home,'scan',str(p)).stdout)
             self.assertEqual(result['classification'],expected,name)
+            self.assertEqual(result['project_lifecycle'],'CONTINUING',name)
         p=self.home/'registered'; p.mkdir(); (p/'package.json').write_text('{}')
         self.assertEqual(run(self.home,'adopt',str(p),'--profile','minimal').returncode,0)
         result=json.loads(run(self.home,'scan',str(p)).stdout)
         self.assertEqual(result['classification'],'REGISTERED')
+        self.assertEqual(result['project_lifecycle'],'CONTINUING')
 
     def test_python_backend_without_dependency_manifest_is_detected(self):
         p=self.home/'python-backend'; p.mkdir()
@@ -1928,6 +2030,7 @@ class AECTests(unittest.TestCase):
         tests=p/'tests'; tests.mkdir(); (tests/'test_app.py').write_text('def test_placeholder(): assert True\n')
         result=json.loads(run(self.home,'scan',str(p)).stdout)
         self.assertEqual(result['classification'],'EXISTING_UNFAMILIAR')
+        self.assertEqual(result['project_lifecycle'],'CONTINUING')
         self.assertEqual(result['stack'],['python'])
 
     def test_read_only_adoption_does_not_change_project_or_registry(self):

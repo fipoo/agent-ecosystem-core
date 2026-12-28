@@ -98,7 +98,8 @@ _CREDENTIAL_VALUE_PATTERNS = (
     re.compile(r"\b(?:sk-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{20,}|AKIA[0-9A-Z]{16})\b"),
 )
 _SESSION_FIELDS = {
-    "client", "surface", "observed_at", "provider_scope", "provider", "model", "effort", "account_status",
+    "client", "surface", "observed_at", "provider_scope", "provider", "model", "effort",
+    "account_status", "max_concurrent_workers",
 }
 _ROOT_FIELDS = {"schema_version", "session", "capabilities", "permissions"}
 _PERMISSIONS = {
@@ -122,7 +123,8 @@ def session_report_contract() -> dict[str, Any]:
         "schema_version": 1,
         "required_top_level_fields": ["schema_version", "session", "capabilities", "permissions"],
         "required_session_fields": ["client", "surface", "observed_at", "provider_scope", "account_status"],
-        "optional_session_fields": ["provider", "model", "effort"],
+        "optional_session_fields": ["provider", "model", "effort", "max_concurrent_workers"],
+        "maximum_concurrent_workers": 3,
         "clients": ["codex", "claude"],
         "provider_scopes": sorted(_PROVIDER_SCOPES),
         "account_states": sorted(_ACCOUNT_STATES),
@@ -305,6 +307,13 @@ def _validate_session_report(
         "effort": _text_field(raw_session.get("effort"), "effort"),
         "account_status": account_status,
     }
+    worker_capacity = raw_session.get("max_concurrent_workers")
+    if worker_capacity is not None and (
+        not isinstance(worker_capacity, int) or isinstance(worker_capacity, bool)
+        or worker_capacity < 1 or worker_capacity > 3
+    ):
+        raise CapabilityAdapterError("max_concurrent_workers must be an integer between 1 and 3")
+    session["max_concurrent_workers"] = worker_capacity
     capabilities = {}
     for name, state in raw_capabilities.items():
         if not isinstance(name, str) or not isinstance(state, str) or name not in _BY_ID or state not in _CAPABILITY_STATES:

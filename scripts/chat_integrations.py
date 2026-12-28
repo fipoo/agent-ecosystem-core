@@ -66,6 +66,24 @@ def skill_route_hook_command(client: str, python_executable: Path, aec_script: P
     return subprocess.list2cmdline(args) if windows else shlex.join(args)
 
 
+def token_usage_hook_command(python_executable: Path, aec_script: Path,
+                             *, windows: bool | None = None) -> str:
+    args = [str(python_executable), str(aec_script), "usage", "hook", "codex"]
+    if windows is None:
+        windows = os.name == "nt"
+    return subprocess.list2cmdline(args) if windows else shlex.join(args)
+
+
+def workspace_write_hook_command(client: str, python_executable: Path, aec_script: Path,
+                                 *, windows: bool | None = None) -> str:
+    if client not in {"codex", "claude"}:
+        raise ValueError("client must be codex or claude")
+    args = [str(python_executable), str(aec_script), "workspace", "write", "hook", client]
+    if windows is None:
+        windows = os.name == "nt"
+    return subprocess.list2cmdline(args) if windows else shlex.join(args)
+
+
 def _config_path(client: str, home: Path) -> Path:
     if client == "codex":
         base = Path(os.environ.get("CODEX_HOME", str(home / ".codex"))).expanduser()
@@ -177,6 +195,76 @@ def _is_skill_route_owned(command: str | dict, client: str, aec_root: Path,
         tokens = [token[1:-1] if len(token) >= 2 and token[0] == token[-1] == '"' else token
                   for token in tokens]
     if len(tokens) != 5 or tokens[2:] != ["skill", "route-hook", client]:
+        return False
+    try:
+        command_script = Path(tokens[1]).expanduser().resolve()
+        expected_script = (Path(aec_root).resolve() / "scripts" / "aec").resolve()
+    except OSError:
+        return False
+    return command_script == expected_script
+
+
+def _is_token_usage_owned(command: str | dict, aec_root: Path, *, windows: bool | None = None) -> bool:
+    if windows is None:
+        windows = os.name == "nt"
+    if isinstance(command, dict):
+        if windows and isinstance(command.get("commandWindows"), str):
+            command = command["commandWindows"]
+        else:
+            command = command.get("command")
+    if not isinstance(command, str):
+        return False
+    try:
+        tokens = shlex.split(command, posix=not windows)
+    except ValueError:
+        return False
+    if windows:
+        tokens = [token[1:-1] if len(token) >= 2 and token[0] == token[-1] == '"' else token
+                  for token in tokens]
+    if len(tokens) != 5 or tokens[2:] != ["usage", "hook", "codex"]:
+        return False
+    try:
+        command_script = Path(tokens[1]).expanduser().resolve()
+        expected_script = (Path(aec_root).resolve() / "scripts" / "aec").resolve()
+    except OSError:
+        return False
+    return command_script == expected_script
+
+
+def _is_workspace_write_owned(command: str | dict, client: str, aec_root: Path,
+                              *, windows: bool | None = None) -> bool:
+    if client not in {"codex", "claude"}:
+        return False
+    if windows is None:
+        windows = os.name == "nt"
+    if isinstance(command, dict):
+        if client == "claude" and isinstance(command.get("args"), list):
+            args = command["args"]
+            executable = command.get("command")
+            if (not isinstance(executable, str) or len(args) != 5
+                    or not all(isinstance(arg, str) for arg in args)
+                    or args[1:] != ["workspace", "write", "hook", "claude"]
+                    or not Path(executable).name.lower().startswith(("python", "pypy"))):
+                return False
+            try:
+                expected_script = (Path(aec_root).resolve() / "scripts" / "aec").resolve()
+                return Path(args[0]).expanduser().resolve() == expected_script
+            except OSError:
+                return False
+        if client == "codex" and windows and isinstance(command.get("commandWindows"), str):
+            command = command["commandWindows"]
+        else:
+            command = command.get("command")
+    if not isinstance(command, str):
+        return False
+    try:
+        tokens = shlex.split(command, posix=not windows)
+    except ValueError:
+        return False
+    if windows:
+        tokens = [token[1:-1] if len(token) >= 2 and token[0] == token[-1] == '"' else token
+                  for token in tokens]
+    if len(tokens) != 6 or tokens[2:] != ["workspace", "write", "hook", client]:
         return False
     try:
         command_script = Path(tokens[1]).expanduser().resolve()
@@ -382,11 +470,183 @@ def remove_skill_route_hook(client: str, home: Path, aec_root: Path,
     return IntegrationResult(client, "REMOVED", path, True)
 
 
+_WORKSPACE_WRITE_MATCHER = r"^mcp__aec_workspace__(write_probe|write_file)$"
+_WORKSPACE_WRITE_EVENTS = {
+    "codex": ("PreToolUse", "PermissionRequest"),
+    "claude": ("PreToolUse",),
+}
+
+
+def _remove_workspace_write_owned(config: dict, client: str, aec_root: Path) -> bool:
+    hooks = config.setdefault("hooks", {})
+    changed = False
+    for event in _WORKSPACE_WRITE_EVENTS[client]:
+        entries = hooks.get(event, [])
+        kept = []
+        for entry in entries:
+            if not isinstance(entry, dict) or entry.get("matcher") != _WORKSPACE_WRITE_MATCHER:
+                kept.append(entry)
+                continue
+            children = entry.get("hooks", [])
+            if not isinstance(children, list):
+                kept.append(entry)
+                continue
+            remaining = [child for child in children if not (
+                isinstance(child, dict) and _is_workspace_write_owned(child, client, aec_root)
+            )]
+            if len(remaining) == len(children):
+                kept.append(entry)
+                continue
+            changed = True
+            if remaining:
+                kept.append(dict(entry, hooks=remaining))
+        if kept:
+            hooks[event] = kept
+        else:
+            hooks.pop(event, None)
+    if not hooks:
+        config.pop("hooks", None)
+    return changed
+
+
+def _workspace_write_hook_entry(client: str, event: str, python_executable: Path,
+                                aec_script: Path) -> dict:
+    hook: dict = {"type": "command", "timeout": 5}
+    if client == "codex":
+        hook["command"] = workspace_write_hook_command(client, python_executable, aec_script, windows=False)
+        hook["commandWindows"] = workspace_write_hook_command(client, python_executable, aec_script, windows=True)
+        hook["statusMessage"] = "Checking AEC workspace write scope"
+    else:
+        hook["command"] = str(python_executable)
+        hook["args"] = [str(aec_script), "workspace", "write", "hook", client]
+        hook["statusMessage"] = "Checking AEC workspace write approval"
+    return {"matcher": _WORKSPACE_WRITE_MATCHER, "hooks": [hook]}
+
+
+def install_workspace_write_hooks(client: str, home: Path, aec_root: Path,
+                                  dry_run: bool = False) -> IntegrationResult:
+    if client not in _WORKSPACE_WRITE_EVENTS:
+        raise ValueError("client must be codex or claude")
+    path = _config_path(client, Path(home))
+    config = _load(path)
+    _remove_workspace_write_owned(config, client, aec_root)
+    script = Path(aec_root) / "scripts" / "aec"
+    hooks = config.setdefault("hooks", {})
+    for event in _WORKSPACE_WRITE_EVENTS[client]:
+        hooks.setdefault(event, []).append(
+            _workspace_write_hook_entry(client, event, Path(sys.executable), script)
+        )
+    if dry_run:
+        return IntegrationResult(client, "DRY_RUN", path, False)
+    original = _load(path)
+    if json.dumps(original, sort_keys=True, ensure_ascii=False) == json.dumps(config, sort_keys=True, ensure_ascii=False):
+        return IntegrationResult(client, "UNCHANGED", path, False)
+    _backup(path)
+    _write(path, config)
+    return IntegrationResult(client, "INSTALLED", path, True)
+
+
+def remove_workspace_write_hooks(client: str, home: Path, aec_root: Path,
+                                 dry_run: bool = False) -> IntegrationResult:
+    if client not in _WORKSPACE_WRITE_EVENTS:
+        raise ValueError("client must be codex or claude")
+    path = _config_path(client, Path(home))
+    config = _load(path)
+    changed = _remove_workspace_write_owned(config, client, aec_root)
+    if dry_run or not changed:
+        return IntegrationResult(client, "DRY_RUN" if dry_run else "UNCHANGED", path, False)
+    _backup(path)
+    _write(path, config)
+    return IntegrationResult(client, "REMOVED", path, True)
+
+
+def workspace_write_hooks_configured(client: str, home: Path, aec_root: Path) -> tuple[bool, Path]:
+    if client not in _WORKSPACE_WRITE_EVENTS:
+        raise ValueError("client must be codex or claude")
+    path = _config_path(client, Path(home))
+    config = _load(path)
+    by_event = {event: False for event in _WORKSPACE_WRITE_EVENTS[client]}
+    for event, entry, child in _commands(config):
+        if (event in by_event and isinstance(entry, dict)
+                and entry.get("matcher") == _WORKSPACE_WRITE_MATCHER
+                and _is_workspace_write_owned(child, client, aec_root)):
+            by_event[event] = True
+    return all(by_event.values()), path
+
+
 def skill_route_hook_configured(client: str, home: Path, aec_root: Path) -> tuple[bool, Path]:
     path = _config_path(client, Path(home))
     config = _load(path)
     configured = any(_is_skill_route_owned(child, client, aec_root)
                      for _, _, child in _commands(config))
+    return configured, path
+
+
+def _remove_token_usage_owned(config: dict, aec_root: Path) -> bool:
+    hooks = config.setdefault("hooks", {})
+    changed = False
+    entries = hooks.get("Stop", [])
+    kept = []
+    for entry in entries:
+        commands = [child for child in entry.get("hooks", []) if isinstance(child, dict)] if isinstance(entry, dict) else []
+        if commands and all(_is_token_usage_owned(command, aec_root) for command in commands):
+            changed = True
+            continue
+        if isinstance(entry, dict) and isinstance(entry.get("hooks"), list):
+            inner = [child for child in entry["hooks"]
+                     if not (isinstance(child, dict) and _is_token_usage_owned(child, aec_root))]
+            if len(inner) != len(entry["hooks"]):
+                entry = dict(entry, hooks=inner)
+                changed = True
+                if not inner:
+                    continue
+        kept.append(entry)
+    if kept:
+        hooks["Stop"] = kept
+    else:
+        hooks.pop("Stop", None)
+    if not hooks:
+        config.pop("hooks", None)
+    return changed
+
+
+def install_token_usage_hook(home: Path, aec_root: Path, dry_run: bool = False) -> IntegrationResult:
+    path = _config_path("codex", Path(home))
+    config = _load(path)
+    _remove_token_usage_owned(config, aec_root)
+    command = token_usage_hook_command(Path(sys.executable), Path(aec_root) / "scripts" / "aec", windows=False)
+    command_windows = token_usage_hook_command(Path(sys.executable), Path(aec_root) / "scripts" / "aec", windows=True)
+    config.setdefault("hooks", {}).setdefault("Stop", []).append({
+        "matcher": "",
+        "hooks": [{"type": "command", "command": command,
+                   "commandWindows": command_windows, "timeout": 3}],
+    })
+    if dry_run:
+        return IntegrationResult("codex", "DRY_RUN", path, False)
+    original = _load(path)
+    if json.dumps(original, sort_keys=True, ensure_ascii=False) == json.dumps(config, sort_keys=True, ensure_ascii=False):
+        return IntegrationResult("codex", "UNCHANGED", path, False)
+    _backup(path)
+    _write(path, config)
+    return IntegrationResult("codex", "INSTALLED", path, True)
+
+
+def remove_token_usage_hook(home: Path, aec_root: Path, dry_run: bool = False) -> IntegrationResult:
+    path = _config_path("codex", Path(home))
+    config = _load(path)
+    changed = _remove_token_usage_owned(config, aec_root)
+    if dry_run or not changed:
+        return IntegrationResult("codex", "DRY_RUN" if dry_run else "UNCHANGED", path, False)
+    _backup(path)
+    _write(path, config)
+    return IntegrationResult("codex", "REMOVED", path, True)
+
+
+def token_usage_hook_configured(home: Path, aec_root: Path) -> tuple[bool, Path]:
+    path = _config_path("codex", Path(home))
+    config = _load(path)
+    configured = any(event == "Stop" and _is_token_usage_owned(child, aec_root)
+                     for event, _, child in _commands(config))
     return configured, path
 
 

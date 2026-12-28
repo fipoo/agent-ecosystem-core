@@ -72,6 +72,17 @@ class TemplateTests(unittest.TestCase):
                 fields += ['\n# ']
             for field in fields:
                 self.assertIn(field,text,str(p))
+
+    def test_automatic_task_store_provenance_is_explicit_and_no_license_grant(self):
+        manifest=json.loads((ROOT/'manifest.json').read_text(encoding="utf-8"))
+        component=next(item for item in manifest['components']
+                       if item.get('name')=='AEC per-project automatic task store')
+        self.assertEqual(component['path'],'scripts/task_store.py')
+        self.assertTrue((ROOT/component['path']).is_file())
+        self.assertEqual(component['creation_origin'],'assistant_generated')
+        self.assertEqual(component['rights_scope'],'generated_output')
+        self.assertEqual(component['rights_review_status'],'generated_output_no_license_grant')
+        self.assertEqual(component['distribution_scope'],'aec_repository_source')
     def test_first_party_skill_metadata_stays_compact_and_trigger_specific(self):
         expectations={
             'aec-context-efficiency': ('context','tokens','repeated discovery','long or repetitive sessions'),
@@ -257,7 +268,7 @@ class TemplateTests(unittest.TestCase):
 
     def test_docs_explain_bounded_graphify_and_retrievable_test_logs(self):
         graph_docs = (ROOT/'README.md').read_text(encoding="utf-8").lower() + (ROOT/'core/PROJECT_DISCOVERY.md').read_text(encoding="utf-8").lower()
-        for phrase in ('depth 1', '1,000-token', 'task-matching node seed', '--json', 'truncation state'):
+        for phrase in ('depth 1', '10,000-token', '20,000-token', 'task-matching node seed', '--json', 'truncation state'):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, graph_docs)
         readme = (ROOT/'README.md').read_text(encoding="utf-8").lower()
@@ -400,7 +411,8 @@ class TemplateTests(unittest.TestCase):
 
         rules=(ROOT/'core/ENGINEERING_RULES.md').read_text(encoding="utf-8").lower()
         self.assertIn('update the existing task entry in place',rules)
-        self.assertIn('graphify remains stale, partial, pending, or quota-blocked',rules)
+        self.assertIn('graphify remains stale, blocked, pending, or quota-blocked',rules)
+        self.assertIn('graphify readiness and query status use `ready` or `blocked`',rules)
         self.assertIn('leave the next task unprepared',rules)
 
     def test_resume_reloads_project_graph_and_validates_sources_without_trusting_memory(self):

@@ -113,6 +113,7 @@ class AECTestRunTests(unittest.TestCase):
                 (zombie / "stat").write_text("101 (python worker (child)) S 1 456 1 0 0 0\n")
                 self.assertTrue(_group_exists(456))
 
+    @unittest.skipIf(os.name == "nt", "the fake /proc probe is POSIX-only")
     def test_process_probe_uses_proc_without_ps_on_minimal_linux(self):
         proc_root = self.root / "minimal-proc"
         live = proc_root / "101"

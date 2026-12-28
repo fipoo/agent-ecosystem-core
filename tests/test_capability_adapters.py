@@ -71,6 +71,27 @@ class CapabilityAdapterTests(unittest.TestCase):
         self.assertEqual(result["report_evidence"], "CALLER_REPORTED_NOT_INDEPENDENTLY_VERIFIED")
         self.assertFalse(result["provider_api_called"])
 
+    def test_session_report_can_report_bounded_native_worker_capacity(self):
+        report = self.report(capabilities={"ai.delegate": "available"},
+                             permissions={"network": "granted", "client_policy": "granted"})
+        report["session"]["max_concurrent_workers"] = 2
+        result = adapters.resolve_capabilities(["ai.delegate"], report)
+        self.assertEqual(result["status"], "READY")
+        self.assertEqual(result["session"]["max_concurrent_workers"], 2)
+        contract = adapters.session_report_contract()
+        self.assertIn("max_concurrent_workers", contract["optional_session_fields"])
+        self.assertEqual(contract["maximum_concurrent_workers"], 3)
+
+    def test_session_report_rejects_invalid_worker_capacity(self):
+        for capacity in (0, 4, True, "2"):
+            report = self.report(capabilities={"ai.delegate": "available"},
+                                 permissions={"network": "granted", "client_policy": "granted"})
+            report["session"]["max_concurrent_workers"] = capacity
+            with self.subTest(capacity=capacity), self.assertRaisesRegex(
+                adapters.CapabilityAdapterError, "max_concurrent_workers"
+            ):
+                adapters.resolve_capabilities(["ai.delegate"], report)
+
     def test_local_ai_does_not_require_network_permission_or_select_a_provider(self):
         report = self.report(
             provider_scope="local",

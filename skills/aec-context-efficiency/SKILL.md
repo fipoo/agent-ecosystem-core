@@ -28,6 +28,8 @@ Reduce avoidable context and repeated work while preserving user intent, project
 5. **Compress long sessions only when useful.** Before a handoff, context reset, or clear continuation boundary, preserve: user goal and acceptance evidence; project path and governing rules; decisions and constraints; changed files; commands and observed results; failed hypotheses already ruled out; unresolved risks and the next concrete step. Keep exact identifiers, paths, numbers, and commands when they matter. Do not replace recoverable source facts with guesses or delete active-task details just to shorten a summary.
 6. **Measure honestly.** Use actual client token/context counters when exposed. Otherwise describe the change as a context-efficiency improvement, not a measured token or cost reduction. Recheck task completion and quality after any compression or output reduction.
 
+For Codex, when the AEC native usage hook is configured and active, use its per-turn counters only after the hook matches `session_id` and `turn_id` and reconciles response totals with the native turn snapshot. This is native token usage, not price or task-wide cost. If the hook is not active, the transcript is unavailable, or its schema/totals do not verify, report `UNMEASURED`; never replace it with a word/byte estimate. Do not claim Claude telemetry until equivalent native counters are verified.
+
 ## Quality criteria and verification
 
 - Preserve the compact intent checkpoint, project-specific authority, approval boundaries, privacy constraints, and required verification.

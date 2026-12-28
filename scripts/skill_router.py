@@ -56,11 +56,32 @@ _RULES = (
                                "profil karier", "portofolio teknis", "lamaran kerja")),
     ("aec-project-discovery", 8, ("onboard this project", "discover this project", "unfamiliar repository",
                                   "project discovery", "assess this repository", "adopt this project",
+                                  "fresh or continuing project", "fresh or existing project",
+                                  "fresh / continue", "fresh/continue", "fresh atau lanjutan",
+                                  "fresh maupun lanjutan", "mau fresh / continue",
+                                  "determine project lifecycle", "project lifecycle", "continuing project",
+                                  "fresh project",
+                                  "project fresh", "project lanjutan", "project berlanjut",
+                                  "proyek fresh", "proyek lanjutan", "tentukan apakah project",
+                                  "klasifikasi project", "klasifikasi proyek",
                                   "pahami project ini", "kenali repository ini", "pelajari project ini",
                                   "baca repository", "onboard repository", "telusuri repo ini",
                                   "pahami struktur project", "jelajahi repository")),
     ("aec-product-requirements", 8, ("product requirements", "product scope", "write a prd", "user stories",
                                      "product specification", "feature requirements", "kebutuhan produk",
+                                     "build a fresh project from requirements",
+                                     "create a fresh project from requirements",
+                                     "fresh project from user requirements",
+                                     "fresh project from user-approved requirements",
+                                     "mau fresh / continue",
+                                     "fresh harus dibuat sesuai requirement",
+                                     "fresh dibuat sesuai requirement", "fresh sesuai requirement",
+                                     "fresh project sesuai requirement", "project fresh sesuai requirement",
+                                     "buat project sesuai requirement", "buat proyek sesuai requirement",
+                                     "buat project berdasarkan requirement", "buat proyek berdasarkan requirement",
+                                     "project baru sesuai requirement", "proyek baru sesuai requirement",
+                                     "implementasi sesuai requirement", "implementasi berdasarkan requirement",
+                                     "sesuai requirement pengguna",
                                      "buat prd", "user story", "ide produk", "kebutuhan pengguna",
                                      "spesifikasi produk", "spesifikasi fitur", "persyaratan produk",
                                      "kriteria sukses", "cerita pengguna")),
@@ -874,10 +895,16 @@ def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=F
             has_unique_cue = any(not any(phrase in chosen or chosen in phrase
                                          for chosen in selected_phrases)
                                  for phrase in candidate[5])
+            project_flow_pair = {"aec-project-discovery", "aec-product-requirements"}
+            has_project_flow_companion = (
+                candidate[3].casefold() in project_flow_pair
+                and any(item[3].casefold() in project_flow_pair for item in selected)
+                and candidate[3].casefold() not in {item[3].casefold() for item in selected}
+            )
             repair_step = candidate[3] == "aec-implementation" and any(
                 phrase in {"fix the bug", "fix a bug", "fix bug", "perbaiki bug"} for phrase in candidate[5]
             )
-            if not has_new_segment and not has_unique_cue and not repair_step:
+            if not has_new_segment and not has_unique_cue and not has_project_flow_companion and not repair_step:
                 continue
         eligible.append(candidate)
         selected_segments.update(candidate[6])
@@ -890,6 +917,14 @@ def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=F
     )
 
     if len(selected) > 1:
+        project_flow_names = {candidate[3].casefold() for candidate in selected}
+        if {"aec-project-discovery", "aec-product-requirements"}.issubset(project_flow_names):
+            project_flow_order = {"aec-project-discovery": 0, "aec-product-requirements": 1}
+            selected.sort(key=lambda candidate: (
+                project_flow_order.get(candidate[3].casefold(), 2),
+                _WORKFLOW_PHASE.get(candidate[3], 0),
+                -candidate[0],
+            ))
         primary, *supporting = selected
         selected = [primary, *sorted(supporting,
                                      key=lambda candidate: _WORKFLOW_PHASE.get(candidate[3], 0))]

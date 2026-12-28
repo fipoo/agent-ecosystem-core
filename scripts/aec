@@ -9,6 +9,11 @@ if len(sys.argv) >= 3 and sys.argv[1:3] == ['skill','route-hook']:
  if len(sys.argv) != 4:
   print('AEC skill route hook requires a client name.',file=sys.stderr); sys.exit(2)
  sys.exit(cli_main(sys.argv[3]))
+if len(sys.argv) >= 3 and sys.argv[1:3] == ['usage','hook']:
+ from token_usage import cli_main
+ if len(sys.argv) != 4:
+  print('AEC token usage hook requires a client name.',file=sys.stderr); sys.exit(2)
+ sys.exit(cli_main(sys.argv[3]))
 import argparse, json, os, platform, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path, PurePosixPath
 from paths import resolve_aec_home, resolve_codex_home, resolve_claude_config_dir, resolve_state_home, resolve_default_state_home, resolve_agents_skills_home
@@ -97,11 +102,13 @@ def stack(p):
    detected.add('python'); break
  return sorted(detected)
 def classify(p):
+ registered={x.get('path') for x in readj(PROJ,{'projects':[]}).get('projects',[])}
+ resolved=str(p.resolve())
+ if resolved in registered:
+  return 'REGISTERED' if p.is_dir() else 'INCOMPLETE'
  if not p.exists(): return 'NEW'
  if not p.is_dir(): return 'INCOMPLETE'
  files=list(p.iterdir())
- registered={x.get('path') for x in readj(PROJ,{'projects':[]}).get('projects',[])}
- if str(p.resolve()) in registered:return 'REGISTERED'
  if not os.access(p,os.R_OK) or not os.access(p,os.W_OK):return 'EXTERNAL_READ_ONLY'
  if any(y.name.lower() in {'legacy','archive'} for y in files):return 'LEGACY'
  if (p/'.git').exists():
@@ -116,6 +123,22 @@ def classify(p):
  if not recognized and not any(x.is_dir() and x.name.lower() in {'src','tests','test','docs','api'} for x in files): return 'LIGHTWEIGHT' if len(files)<8 else 'INCOMPLETE'
  if not known:return 'EXISTING_UNFAMILIAR'
  return 'EXISTING_UNFAMILIAR'
+def project_flow_gate(p,lifecycle,workspace_available):
+ if not workspace_available:
+  next_gate='RESOLVE_SELECTED_PROJECT_ROOT' if lifecycle=='UNRESOLVED' else 'MOUNT_OR_RECONNECT_SELECTED_PROJECT_ROOT'
+  return {'status':'BLOCKED','next_gate':next_gate,'project_memory_status':'NOT_ASSESSABLE','memory_sources':[],'handoff_sources':[],'requirements_status':'NOT_ASSESSABLE'}
+ if lifecycle=='FRESH':
+  return {'status':'READY_FOR_NEXT_GATE','next_gate':'CAPTURE_USER_APPROVED_REQUIREMENTS_AND_ACCEPTANCE','project_memory_status':'NOT_REQUIRED_BEFORE_REQUIREMENTS','memory_sources':[],'handoff_sources':[],'requirements_status':'USER_APPROVED_REQUIREMENTS_AND_ACCEPTANCE_REQUIRED'}
+ memory_candidates=('PROJECT.md','STATUS.md','docs/PROJECT_INDEX.md','docs/MASTER_STATUS.md','docs/06-planning/MASTER_STATUS.md')
+ handoff_candidates=('HANDOFF.md','docs/HANDOFF.md','docs/09-context/HANDOFF.md','docs/06-planning/HANDOFF.md')
+ memory_sources=[name for name in memory_candidates if (p/name).is_file()]
+ handoff_sources=[name for name in handoff_candidates if (p/name).is_file()]
+ memory_status='PRESENT_REVALIDATE' if memory_sources else 'BASELINE_REQUIRED'
+ next_gate=('READ_AND_REVALIDATE_CANONICAL_MEMORY_AND_HANDOFF' if memory_sources else
+            'ESTABLISH_MEMORY_BASELINE_OR_SESSION_PACKET_BEFORE_SUBSTANTIAL_WORK')
+ return {'status':'READY_FOR_NEXT_GATE','next_gate':next_gate,'project_memory_status':memory_status,
+         'memory_sources':memory_sources,'handoff_sources':handoff_sources,
+         'requirements_status':'REVALIDATE_CURRENT_REQUEST_SCOPE_AND_ACCEPTANCE'}
 def scan(p):
  p=p.resolve(); files=[]
  for base,dirs,names in os.walk(p):
@@ -134,7 +157,17 @@ def scan(p):
    dirty=bool(subprocess.run(['git','-C',str(p),'status','--porcelain'],capture_output=True,text=True,timeout=3).stdout.strip())
    head=subprocess.run(['git','-C',str(p),'rev-parse','--short','HEAD'],capture_output=True,text=True,timeout=3).stdout.strip() or None
   except Exception:pass
- return {'path':str(p),'classification':classify(p),'git':git_dir,'git_dirty':dirty,'git_head':head,'stack':stack(p),'instructions':[x for x in ['AGENTS.md','CLAUDE.md'] if (p/x).exists()],'evidence_files':files[:300],'observed_evidence_count':len(files),'generated_excluded':sorted(EXCLUDES)}
+ classification=classify(p)
+ if not p.exists() and classification=='INCOMPLETE':
+  lifecycle='CONTINUING'; lifecycle_evidence='registered_target_missing'
+ elif not p.exists():
+  lifecycle='UNRESOLVED'; lifecycle_evidence='target_missing'
+ elif classification=='NEW':
+  lifecycle='FRESH'; lifecycle_evidence='target_empty'
+ else:
+  lifecycle='CONTINUING'; lifecycle_evidence='existing_content_or_registration'
+ available=p.is_dir()
+ return {'path':str(p),'classification':classification,'project_lifecycle':lifecycle,'lifecycle_evidence':lifecycle_evidence,'workspace_available':available,'flow_gate':project_flow_gate(p,lifecycle,available),'git':git_dir,'git_dirty':dirty,'git_head':head,'stack':stack(p),'instructions':[x for x in ['AGENTS.md','CLAUDE.md'] if (p/x).exists()],'evidence_files':files[:300],'observed_evidence_count':len(files),'generated_excluded':sorted(EXCLUDES)}
 
 def _traceability_audit(p,docs):
  empty={'table_found':False,'row_count':0,'findings':{'missing_or_unreadable_table':[],'unimplemented_requirements':[],'untested_requirements':[],'orphan_tasks':[],'missing_acceptance_criteria':[],'failed_verification':[],'unapproved_scope_changes':[],'missing_evidence':[]}}
@@ -614,6 +647,81 @@ def _skill_routing_action(action, client='all', dry_run=False):
  return {'status':status,'clients':results,
          'activation':'client hook trust/review is controlled by Codex or Claude'}
 
+def _workspace_write_permissions_action(action, client='all', dry_run=False):
+ sys.path.insert(0,str(ROOT/'scripts'))
+ from chat_integrations import (client_hooks_lock, install_workspace_write_hooks,
+                               _config_path, remove_workspace_write_hooks,
+                               workspace_write_hooks_configured)
+ clients=('codex','claude') if client=='all' else (client,)
+ if action=='status':
+  rows={}
+  for name in clients:
+   try:
+    configured,path=workspace_write_hooks_configured(name,H,ROOT)
+    rows[name]={'configured':configured,'path':str(path)}
+   except (OSError,ValueError):
+    rows[name]={'configured':False,'status':'ERROR','path':str(_config_path(name,H)),
+                'error':'MALFORMED_OR_UNREADABLE_CONFIG'}
+  if all(row.get('status')=='ERROR' for row in rows.values()): status='BLOCKED'
+  elif all(row.get('configured') is True for row in rows.values()): status='HOOKS_CONFIGURED'
+  elif any(row.get('configured') is True for row in rows.values()): status='PARTIAL'
+  else: status='NOT_CONFIGURED'
+  return {'status':status,'clients':rows,'writer_adapter':'NOT_IMPLEMENTED',
+          'approval':'Hooks never grant write access; valid calls remain subject to native client approval.',
+          'activation':'client hook trust/review is controlled by Codex or Claude'}
+ results=[]
+ def apply():
+  for name in clients:
+   operation=install_workspace_write_hooks if action=='setup' else remove_workspace_write_hooks
+   try:
+    result=operation(name,H,ROOT,dry_run)
+    results.append({'client':name,'status':result.status,'path':str(result.path)})
+   except (OSError,ValueError):
+    results.append({'client':name,'status':'ERROR','path':str(_config_path(name,H)),
+                    'error':'MALFORMED_OR_UNREADABLE_CONFIG'})
+ if dry_run:
+  apply()
+ else:
+  with client_hooks_lock(STATE_ROOT): apply()
+ if any(row['status']=='ERROR' for row in results):
+  status='PARTIAL' if any(row['status'] in {'INSTALLED','UNCHANGED','REMOVED','DRY_RUN'} for row in results) else 'BLOCKED'
+ elif dry_run: status='DRY_RUN'
+ elif action=='setup': status='HOOKS_CONFIGURED' if all(row['status'] in {'INSTALLED','UNCHANGED'} for row in results) else 'PARTIAL'
+ else: status='REMOVED' if any(row['status']=='REMOVED' for row in results) else 'UNCHANGED'
+ return {'status':status,'clients':results,'writer_adapter':'NOT_IMPLEMENTED',
+         'approval':'Hooks never grant write access; valid calls remain subject to native client approval.',
+         'activation':'client hook trust/review is controlled by Codex or Claude'}
+
+def _token_usage_action(action, dry_run=False):
+ sys.path.insert(0,str(ROOT/'scripts'))
+ from chat_integrations import (client_hooks_lock, install_token_usage_hook,
+                               remove_token_usage_hook, token_usage_hook_configured)
+ if action=='status':
+  try:
+   configured,path=token_usage_hook_configured(H,ROOT)
+  except (OSError,ValueError):
+   return {'status':'BLOCKED','client':'codex','configured':False,
+           'path':str(CODEX_HOME/'hooks.json'),'reason':'MALFORMED_OR_UNREADABLE_CONFIG'}
+  return {'status':'CONFIGURED' if configured else 'NOT_CONFIGURED','client':'codex',
+          'configured':configured,'path':str(path),
+          'activation':'Codex must reload hooks; client trust/review remains client-controlled'}
+ try:
+  operation=install_token_usage_hook if action=='setup' else remove_token_usage_hook
+  if dry_run:
+   result=operation(H,ROOT,dry_run=True)
+  else:
+   with client_hooks_lock(STATE_ROOT):
+    result=operation(H,ROOT,dry_run=False)
+ except (OSError,ValueError):
+  return {'status':'BLOCKED','client':'codex','configured':False,
+          'path':str(CODEX_HOME/'hooks.json'),'reason':'MALFORMED_OR_UNREADABLE_CONFIG'}
+ if action=='setup':
+  status='DRY_RUN' if dry_run else 'CONFIGURED' if result.status in {'INSTALLED','UNCHANGED'} else 'BLOCKED'
+ else:
+  status='DRY_RUN' if dry_run else 'REMOVED' if result.status=='REMOVED' else 'UNCHANGED'
+ return {'status':status,'client':'codex','hook':result.status,'path':str(result.path),
+         'activation':'Codex must reload hooks; client trust/review remains client-controlled'}
+
 def _agent_profiles_action(action, client='all', dry_run=False, selected_model_marker=_KEEP_SELECTED_MODEL):
  sys.path.insert(0,str(ROOT/'scripts'))
  from client_agents import run_agent_profile_action, _KEEP_MODEL
@@ -704,6 +812,8 @@ def main():
  test_run.add_argument('--cwd',default='.',help='project working directory (default: current directory)')
  test_run.add_argument('--timeout',type=float,help='stop the test and its child processes after this many seconds')
  test_run.add_argument('command',nargs=argparse.REMAINDER,help='command and arguments after --')
+ from task_cli import add_task_parser
+ add_task_parser(sp)
  browser=sp.add_parser('browser',help='connect MCP-compatible AI clients to a dedicated local Chrome profile')
  browser_sp=browser.add_subparsers(dest='browser_action',required=True)
  browser_sp.add_parser('status',help='show local Chrome and Codex/Claude bridge configuration without opening a browser')
@@ -763,7 +873,7 @@ def main():
  graph_query.add_argument('root',help='selected project root; must have an external Graphify shard')
  graph_query.add_argument('question',help='bounded Graphify query for the selected project')
  graph_query.add_argument('--depth',type=int,default=1,help='maximum traversal depth (1-6; default 1; set 2-6 explicitly for broader traversal)')
- graph_query.add_argument('--budget',type=int,default=1000,help='total token budget shared across selected and sibling shards (default 1000)')
+ graph_query.add_argument('--budget',type=int,default=10000,help='total token budget shared across selected and sibling shards (default 10000; selected-shard recovery may grow to 20000)')
  graph_query.add_argument('--seed',action='append',default=[],help='task-relevant Graphify node ID for a focused query; may be repeated')
  graph_query.add_argument('--temporary-view',action='store_true',help='query relevant linked shards through a quota-checked temporary merged view')
  graph_query.add_argument('--json',action='store_true',help='emit the complete machine-readable query result')
@@ -796,14 +906,37 @@ def main():
  subagent_model_clear=subagent_model_sp.add_parser('clear',help='remove the worker model override from the AEC profile')
  subagent_model_clear.add_argument('--client',choices=('codex','claude'),required=True)
  subagent_model_clear.add_argument('--json',action='store_true',help='print the result as JSON')
- for c in ['setup','doctor','status','update','init','adopt','scan','sync','audit','report','projects','backup','rollback','uninstall','resume','version','quality','skill','agents']:
-  q=sp.add_parser(c)
+ command_help={'init':'initialize AEC scaffolding for a fresh project target','adopt':'add AEC controls and memory to an existing selected project','scan':'classify a selected project and report its next flow gate without writes'}
+ for c in ['setup','doctor','status','update','init','adopt','scan','sync','audit','report','projects','backup','rollback','uninstall','resume','version','quality','skill','agents','usage','workspace']:
+  q=sp.add_parser(c,help=command_help.get(c))
   if c=='agents':
    agent_sp=q.add_subparsers(dest='agent_action',required=True)
    for action in ('status','setup','remove'):
     profile_action=agent_sp.add_parser(action)
     profile_action.add_argument('--client',choices=('codex','claude','all'),default='all')
     if action!='status': profile_action.add_argument('--dry-run',action='store_true')
+   continue
+  if c=='usage':
+   usage_sp=q.add_subparsers(dest='usage_action',required=True)
+   usage_status=usage_sp.add_parser('status',help='inspect the local Codex token meter hook')
+   usage_setup=usage_sp.add_parser('setup',help='install the reversible Codex completed-turn token meter')
+   usage_setup.add_argument('--dry-run',action='store_true')
+   usage_remove=usage_sp.add_parser('remove',help='remove only the AEC-owned Codex token meter hook')
+   usage_remove.add_argument('--dry-run',action='store_true')
+   usage_sp.add_parser('hook',help=argparse.SUPPRESS).add_argument('client',choices=('codex',))
+   continue
+  if c=='workspace':
+   workspace_sp=q.add_subparsers(dest='workspace_action',required=True)
+   workspace_write=workspace_sp.add_parser('write',help='manage scoped client approval hooks for AEC workspace writes')
+   workspace_write_sp=workspace_write.add_subparsers(dest='workspace_write_action',required=True)
+   write_permissions=workspace_write_sp.add_parser('permissions',help='inspect, install, or remove AEC write approval guards')
+   write_permissions_sp=write_permissions.add_subparsers(dest='workspace_permission_action',required=True)
+   for action in ('status','setup','remove'):
+    permission_action=write_permissions_sp.add_parser(action)
+    permission_action.add_argument('--client',choices=('codex','claude','all'),default='all')
+    if action!='status': permission_action.add_argument('--dry-run',action='store_true')
+   write_hook=workspace_write_sp.add_parser('hook',help=argparse.SUPPRESS)
+   write_hook.add_argument('client',choices=('codex','claude'))
    continue
   if c=='skill':
    skill_sp=q.add_subparsers(dest='skill_action',required=True)
@@ -860,6 +993,10 @@ def main():
   try: return run_test(command,a.cwd,STATE_ROOT,a.timeout)
   except TestRunError as e:
    print('AEC test run refused: '+str(e),file=sys.stderr); return 2
+ if c=='task':
+  sys.path.insert(0,str(ROOT/'scripts'))
+  from task_cli import run_task_command
+  return run_task_command(a,ROOT)
  if c=='browser':
   sys.path.insert(0,str(ROOT/'scripts'))
   from browser_bridge import browser_command
@@ -892,7 +1029,7 @@ def main():
   return run_memory_command(a,ROOT,H)
  if c=='graph':
   sys.path.insert(0,str(ROOT/'scripts'))
-  from graphify_registry import add_cross_shard_link, load_registry, parent_graph_status, query_parent_first, refresh_registered_root, register_root, render_query_summary, resolve_registered_root, restore_graph_snapshot, storage_usage, sync_registered_graphs
+  from graphify_registry import _link_current_status, _registry_file, _root_readiness_blockers, _semantic_pending_documents, add_cross_shard_link, load_registry, parent_graph_status, query_parent_first, refresh_registered_root, register_root, render_query_summary, resolve_registered_root, restore_graph_snapshot, storage_usage, sync_registered_graphs
   try:
    if a.graph_action=='register':
     record=register_root(a.root,label=a.label)
@@ -922,17 +1059,34 @@ def main():
    else:
     registry=load_registry()
     roots=[]
+    root_ready_states=[]
     for registered in registry['roots']:
      current=resolve_registered_root(registered['root_path'])
+     graph_path=Path(current.get('resolved_shard_path', ''))
+     pending_documents=_semantic_pending_documents(registered['root_path'], graph_path) if graph_path.is_file() else ['UNAVAILABLE_SHARD']
+     root_blockers,pending_sources=_root_readiness_blockers(registered['root_path'],current,graph_path)
+     root_ready=not root_blockers and not pending_documents
+     current['pending_indexed_sources']=pending_sources
+     current['pending_semantic_documents']=pending_documents
+     current['readiness_blockers']=root_blockers + (['semantic documents pending refresh'] if pending_documents else [])
+     current['readiness']='READY' if root_ready else 'BLOCKED'
+     current['status']=current['readiness']
+     root_ready_states.append(root_ready)
      live_usage=storage_usage(project_id=registered['project_id'])
      live_project=live_usage.get('project')
      if live_project is not None:
       current['quota']={'allocated_bytes':live_project['allocated_bytes'],'limit_bytes':live_project['limit_bytes'],'status':live_project['status']}
-     roots.append({key:current.get(key) for key in ('project_id','root_path','label','shard_path','status','resolution_status','freshness','graph_sha256','node_count','edge_count','coverage','quota')})
+     roots.append({key:current.get(key) for key in ('project_id','root_path','label','shard_path','status','resolution_status','freshness','graph_sha256','node_count','edge_count','coverage','quota','pending_indexed_sources','pending_semantic_documents','readiness','readiness_blockers')})
     parent_index=parent_graph_status()
-    result={'status':'OK' if parent_index.get('status')=='CURRENT' else 'PARTIAL',
+    graph_base,registry_path=_registry_file(None,None,None,None)
+    links_ready=True
+    for link in registry['cross_shard_links']:
+     freshness_status,_reason=_link_current_status(link,{row['project_id']:row for row in registry['roots']},graph_base,registry_path)
+     links_ready=links_ready and freshness_status=='READY'
+    status_ready=(bool(roots) and parent_index.get('status')=='CURRENT' and all(root_ready_states) and links_ready)
+    result={'status':'READY' if status_ready else 'BLOCKED',
             'roots':roots,'cross_shard_link_count':len(registry['cross_shard_links']),
-            'parent_index':parent_index,'storage':storage_usage()}
+            'cross_shard_links_ready':links_ready,'parent_index':parent_index,'storage':storage_usage()}
   except (OSError,UnicodeError,ValueError,subprocess.SubprocessError) as e:
    print('AEC Graphify registry refused: '+(str(e) if str(e) else 'check the root and registry state'),file=sys.stderr)
    return 2
@@ -987,6 +1141,19 @@ def main():
    print('AEC subagent model action refused: '+str(e),file=sys.stderr); return 2
   return 3 if result.get('status') in {'PARTIAL','BLOCKED'} else 0
  if c=='version': print('AEC 1.0.0'); return 0
+ if c=='usage':
+  result=_token_usage_action(a.usage_action,getattr(a,'dry_run',False))
+  print(json.dumps(result,indent=2))
+  return 3 if result.get('status')=='BLOCKED' else 0
+ if c=='workspace':
+  if a.workspace_write_action=='hook':
+   sys.path.insert(0,str(ROOT/'scripts'))
+   from workspace_write_guard import cli_main
+   return cli_main(a.client)
+  result=_workspace_write_permissions_action(
+   a.workspace_permission_action,a.client,getattr(a,'dry_run',False))
+  print(json.dumps(result,indent=2))
+  return 3 if result.get('status') in {'PARTIAL','BLOCKED'} else 0
  if c=='skill':
   if a.skill_action=='routing':
    try: result=_skill_routing_action(a.routing_action,a.client,getattr(a,'dry_run',False))
@@ -1113,6 +1280,10 @@ def main():
    try: r['skill_routing']=_skill_routing_action('setup',dry_run=a.dry_run)
    except (OSError,ValueError) as e:
     r['skill_routing']={'status':'BLOCKED','reason':str(e)}
+  if c=='setup' and r.get('status')!='BLOCKED':
+   try: r['native_usage_meter']=_token_usage_action('setup',dry_run=a.dry_run)
+   except (OSError,ValueError) as e:
+    r['native_usage_meter']={'status':'BLOCKED','reason':str(e)}
   if r.get('status')!='BLOCKED':
    try: r['agent_profiles']=_agent_profiles_action('setup',dry_run=a.dry_run)
    except (OSError,UnicodeError,ValueError) as e:
@@ -1126,7 +1297,7 @@ def main():
     r['chat_memory']={'status':'ERROR','message':str(e)}
     print('AEC chat memory setup failed: '+str(e),file=sys.stderr)
     print(json.dumps(r,indent=2)); return 3
-  print(json.dumps(r,indent=2)); return 3 if r.get('status')=='BLOCKED' or r.get('graphify_parent',{}).get('status')=='BLOCKED' or r.get('skill_routing',{}).get('status') in {'BLOCKED','PARTIAL'} or r.get('agent_profiles',{}).get('status') in {'BLOCKED','PARTIAL'} else 0
+  print(json.dumps(r,indent=2)); return 3 if r.get('status')=='BLOCKED' or r.get('graphify_parent',{}).get('status')=='BLOCKED' or r.get('skill_routing',{}).get('status') in {'BLOCKED','PARTIAL'} or r.get('native_usage_meter',{}).get('status') in {'BLOCKED','PARTIAL'} or r.get('agent_profiles',{}).get('status') in {'BLOCKED','PARTIAL'} else 0
  if c=='status':
   d=readj(REG,{'requirements':[]}); print(f"AEC 1.0.0 | requirements {len(d['requirements'])} | checkpoint {d.get('checkpoint')}"); return 0
  if c=='update':
@@ -1177,8 +1348,14 @@ def main():
   print(json.dumps(result,indent=2)); return 0 if result['accepted'] else 1
  if c in ('scan','adopt','init','audit'):
   p=Path(a.path).expanduser().resolve()
-  if c in ('scan','adopt','audit') and not p.is_dir():
+  if c in ('adopt','audit') and not p.is_dir():
    print(f'Project path does not exist or is not a directory in this session: {p}\nOpen or mount the project in this client, check the path, then retry. Use `aec init` only for a new project.',file=sys.stderr)
+   return 2
+  if c=='scan' and p.exists() and not p.is_dir():
+   print(f'Project path is not a directory in this session: {p}',file=sys.stderr)
+   return 2
+  if c=='scan' and not p.exists() and not p.parent.is_dir() and classify(p)=='NEW':
+   print(f'Parent directory for the project path is not available in this session: {p.parent}',file=sys.stderr)
    return 2
   d=scan(p); prof=profile(p,a.profile); print(json.dumps(d,indent=2) if c in ('scan','adopt','audit') else f'target={p} classification={d["classification"]} profile={prof}')
   if c=='scan': return 0
@@ -1187,7 +1364,7 @@ def main():
    result=project_audit(p); print(json.dumps(result,indent=2))
    return 0 if result['accepted'] else 1
   if a.dry_run: print('dry-run: no project writes'); return 0
-  if c=='init' and p.exists() and any(p.iterdir()): print('Refusing to initialize non-empty target; use aec adopt.',file=sys.stderr); return 2
+  if c=='init' and classify(p)!='NEW': print('Refusing to initialize a continuing or incomplete target; use aec adopt for an existing project.',file=sys.stderr); return 2
   try: project_memory_instruction_status(p)
   except (OSError,UnicodeError,ValueError) as e:
    print(f'Cannot prepare project memory instructions: {e}',file=sys.stderr); return 2

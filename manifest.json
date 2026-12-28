@@ -100,6 +100,66 @@
       "distribution_scope": "aec_repository_source"
     },
     {
+      "name": "AEC per-project automatic task store",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/task_store.py",
+      "purpose": "Persist bounded, revision-checked per-project task records outside registered source roots",
+      "status": "installed",
+      "creation_origin": "assistant_generated",
+      "rights_scope": "generated_output",
+      "rights_review_status": "generated_output_no_license_grant",
+      "distribution_scope": "aec_repository_source"
+    },
+    {
+      "name": "AEC native Codex token meter",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/token_usage.py",
+      "purpose": "Verify and report native token counters for each completed Codex turn without retaining transcript content",
+      "status": "installed",
+      "creation_origin": "assistant_generated",
+      "rights_scope": "generated_output",
+      "rights_review_status": "generated_output_no_license_grant",
+      "distribution_scope": "aec_repository_source"
+    },
+    {
+      "name": "AEC bounded task lifecycle CLI",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/task_cli.py",
+      "purpose": "Capture, manage, packetize, and reconcile compact per-project tasks behind the selected-root Graphify readiness gate",
+      "status": "installed",
+      "creation_origin": "assistant_generated",
+      "rights_scope": "generated_output",
+      "rights_review_status": "generated_output_no_license_grant",
+      "distribution_scope": "aec_repository_source"
+    },
+    {
+      "name": "AEC task coordination packets and proposal verifier",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/task_orchestrator.py",
+      "purpose": "Build bounded coordinator or native-worker packets and validate proposals without dispatching or accepting tests",
+      "status": "installed",
+      "creation_origin": "assistant_generated",
+      "rights_scope": "generated_output",
+      "rights_review_status": "generated_output_no_license_grant",
+      "distribution_scope": "aec_repository_source"
+    },
+    {
+      "name": "AEC prompt task capture",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/task_capture.py",
+      "purpose": "Capture bounded, replay-safe user task lists only after current selected-root Graphify preflight",
+      "status": "installed",
+      "creation_origin": "assistant_generated",
+      "rights_scope": "generated_output",
+      "rights_review_status": "generated_output_no_license_grant",
+      "distribution_scope": "aec_repository_source"
+    },
+    {
       "name": "AEC native worker profile manager",
       "type": "script",
       "version": "1.0.0",
@@ -139,7 +199,7 @@
       "type": "script",
       "version": "1.0.0",
       "path": "scripts/capability_adapters.py",
-      "purpose": "Negotiate task capabilities from current host-reported provider, browser, and native permissions without executing actions",
+      "purpose": "Negotiate task capabilities and bounded worker capacity from current host-reported permissions without executing actions",
       "status": "installed",
       "creation_origin": "assistant_generated",
       "rights_scope": "generated_output",
@@ -1129,6 +1189,18 @@
       "rights_review_status": "source_attribution_not_asserted"
     },
     {
+      "name": "AEC workspace write permission guard",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/workspace_write_guard.py",
+      "purpose": "Deny future AEC workspace writer calls outside the registered active root and preserve native client approval",
+      "status": "installed",
+      "creation_origin": "assistant_generated",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "generated_output",
+      "rights_review_status": "generated_output_no_license_grant"
+    },
+    {
       "name": "Chat memory CLI",
       "type": "script",
       "version": "1.0.0",
@@ -1381,6 +1453,7 @@
         "scripts/skill_router.py",
         "scripts/subagent_models.py",
         "scripts/test_runner.py",
+        "scripts/token_usage.py",
         "tests/test_aec.py",
         "tests/test_browser_bridge.py",
         "tests/test_capability_adapters.py",
@@ -1398,9 +1471,15 @@
         "tests/test_skill_route_hook.py",
         "tests/test_skill_router.py",
         "tests/test_subagent_model_cli.py",
+        "tests/test_task_capture.py",
+        "tests/test_task_cli.py",
+        "tests/test_task_orchestrator.py",
+        "tests/test_task_store.py",
         "tests/test_templates.py",
         "tests/test_test_runner.py",
-        "tests/test_windows_launchers.py"
+        "tests/test_token_usage.py",
+    "tests/test_windows_launchers.py",
+    "tests/test_workspace_write_guard.py"
       ]
     }
   ]

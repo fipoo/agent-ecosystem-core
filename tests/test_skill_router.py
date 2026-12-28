@@ -97,6 +97,74 @@ class SkillRouterTests(unittest.TestCase):
 
         self.assertNotIn("aec-career-profile", [item["name"] for item in result["recommendations"]])
 
+    def test_project_lifecycle_intent_routes_project_discovery_in_english_and_indonesian(self):
+        project = self.root / "project-lifecycle-routing"
+        project.mkdir()
+        self.add_skills("aec-project-discovery")
+
+        for prompt in (
+            "Determine whether this is a fresh or continuing project.",
+            "Tentukan apakah project ini fresh atau project lanjutan.",
+        ):
+            with self.subTest(prompt=prompt):
+                result = recommend_skills(project, prompt, (self.skills,))
+                self.assertEqual(
+                    [item["name"] for item in result["recommendations"]],
+                    ["aec-project-discovery"],
+                )
+
+    def test_requirement_driven_fresh_project_routes_discovery_and_product_requirements(self):
+        project = self.root / "fresh-project-requirements-routing"
+        project.mkdir()
+        self.add_skills("aec-project-discovery", "aec-product-requirements")
+
+        for prompt in (
+            "Build a fresh project from user-approved requirements.",
+            "Buat project fresh sesuai requirement pengguna.",
+        ):
+            with self.subTest(prompt=prompt):
+                result = recommend_skills(project, prompt, (self.skills,))
+                self.assertEqual(
+                    [item["name"] for item in result["recommendations"]],
+                    ["aec-project-discovery", "aec-product-requirements"],
+                )
+
+    def test_current_fresh_and_continuing_readiness_request_routes_requirements(self):
+        project = self.root / "fresh-continuing-readiness-routing"
+        project.mkdir()
+        self.add_skills(
+            "aec-project-discovery", "aec-product-requirements",
+            "aec-quality-assurance", "graphify",
+        )
+
+        prompt = (
+            "Pastikan semua kondisi selalu ready dan bisa dipakai dengan baik untuk project fresh "
+            "maupun lanjutan; fresh harus dibuat sesuai requirement, lanjutan harus melanjutkan "
+            "konteks dan Graphify current."
+        )
+        result = recommend_skills(project, prompt, (self.skills,))
+        names = [item["name"] for item in result["recommendations"]]
+
+        self.assertEqual(names[:2], ["aec-project-discovery", "aec-product-requirements"])
+        self.assertIn("aec-quality-assurance", names)
+        self.assertIn("graphify", names)
+
+    def test_exact_fresh_continue_readiness_prompt_routes_project_flow(self):
+        project = self.root / "exact-fresh-continue-readiness-routing"
+        project.mkdir()
+        self.add_skills("aec-project-discovery", "aec-product-requirements")
+
+        result = recommend_skills(
+            project,
+            "pastikan semua kondisi selalu ready dan bisa di pakai dengan baik mau fresh / continue",
+            (self.skills,),
+        )
+
+        self.assertEqual(
+            [item["name"] for item in result["recommendations"]],
+            ["aec-project-discovery", "aec-product-requirements"],
+        )
+
     def test_career_resume_review_still_routes_career_profile(self):
         project = self.root / "career-review"
         project.mkdir()

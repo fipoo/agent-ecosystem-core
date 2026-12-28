@@ -87,6 +87,7 @@ Expected results:
 - Worker profiles inherit the client model by default. To pin a model to the AEC worker, run `aec subagent model set --client codex --model <model-id>` or `aec subagent model set --client claude --model <model-id-or-alias>`; clear it with `aec subagent model clear --client <client>`. Codex checks the requested value against its native catalog unless `--allow-unverified` is supplied. Claude's account availability remains unverified. The model applies when a new client session loads and spawns the named `aec-worker` profile. AEC does not override runtime safety, account, provider, or permission controls, and effective model/activation must be checked per client surface.
 - `doctor` exits with code `0` and reports an empty `problems` list.
 - `skill routing status` reports configured Codex/Claude hooks. This checks configuration only; complete each client's hook trust review and verify a fresh session before relying on automatic routing.
+- `workspace write permissions status` reports the optional root-scope guard hooks. This checks configuration only; it neither installs a writer nor grants file access.
 - `skill check` reports `HEALTHY` and exits with code `0`.
 
 Manage automatic routing without changing chat-memory hooks:
@@ -97,6 +98,16 @@ python3 scripts/aec skill routing status
 python3 scripts/aec skill routing remove
 ```
 
+Manage future AEC workspace-writer permission guards independently:
+
+```sh
+python3 scripts/aec workspace write permissions status
+python3 scripts/aec workspace write permissions setup
+python3 scripts/aec workspace write permissions remove
+```
+
+The hooks match only `mcp__aec_workspace__write_probe` and `mcp__aec_workspace__write_file`. Codex `PreToolUse` and `PermissionRequest` hooks deny a root/path mismatch and abstain for valid calls so the native MCP approval prompt can run; the eventual server must set `default_tools_approval_mode = "prompt"`. Claude Code's `PreToolUse` hook denies a root/path mismatch and returns `ask` for valid calls. Neither client hook auto-approves a write. These are guardrails, not the filesystem authorization boundary: the writer must repeat all scope and file checks, and a trusted fresh client session is still required. The writer adapter is currently not implemented, so the permission hooks alone do not make a read-only sandbox writable.
+
 Manage native worker roles separately:
 
 ```sh
@@ -105,7 +116,7 @@ python3 scripts/aec agents setup --client codex
 python3 scripts/aec agents remove --client claude
 ```
 
-AEC writes the role files to `$CODEX_HOME/agents/aec-worker.toml` and `$CLAUDE_CONFIG_DIR/agents/aec-worker.md` (defaults: `~/.codex/agents` and `~/.claude/agents`). It does not edit the user's Codex `config.toml` or Claude `settings.json`. Model precedence, inheritance, fallback, and live activation are client-owned; verify a new session after changing client configuration. See the [Codex adapter](../adapters/codex/README.md) and [Claude adapter](../adapters/claude/README.md).
+AEC writes the role files to `$CODEX_HOME/agents/aec-worker.toml` and `$CLAUDE_CONFIG_DIR/agents/aec-worker.md` (defaults: `~/.codex/agents` and `~/.claude/agents`). Worker-profile management does not edit the user's Codex `config.toml` or Claude `settings.json`; the separate `skill routing` and `workspace write permissions` commands manage only their AEC-owned hook entries in the client hook files and preserve surrounding settings. Model precedence, inheritance, fallback, and live activation are client-owned; verify a new session after changing client configuration. See the [Codex adapter](../adapters/codex/README.md) and [Claude adapter](../adapters/claude/README.md).
 
 `aec memory disable` removes only AEC memory hooks. The separate routing hook remains configured until `aec skill routing remove` is run.
 

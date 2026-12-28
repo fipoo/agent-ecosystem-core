@@ -39,6 +39,7 @@ MAX_FREE_SPACE_RESERVE_BYTES = 10 * 1024**3
 MAX_REGISTRY_BYTES = 16 * 1024 * 1024
 MAX_PARENT_GRAPH_BYTES = 32 * 1024 * 1024
 MAX_LINK_SOURCE_BYTES = 32 * 1024 * 1024
+MAX_SEMANTIC_CACHE_SNAPSHOT_BYTES = 64 * 1024 * 1024
 MAX_LATERAL_SHARDS = 4
 _SEMANTIC_SUFFIXES = {
     ".md", ".mdx", ".qmd", ".skill", ".txt", ".rst", ".html", ".j2", ".jinja", ".jinja2", ".tpl",
@@ -445,7 +446,7 @@ def bootstrap_parent_graph(
         if parent_status.get("status") != "CURRENT":
             parent_status = sync_parent_graph(registry_path=path, graph_root=base)
     return {
-        "status": "READY" if parent_status.get("status") == "CURRENT" else "PARTIAL",
+        "status": "READY" if parent_status.get("status") == "CURRENT" else "BLOCKED",
         "action": action, "graph_root": str(base), "root": record,
         "parent_index": parent_status,
     }
@@ -508,10 +509,12 @@ def sync_registered_graphs(
             "freshness_status": link_status, "reason": reason,
         })
     statuses = {row["status"] for row in results}
-    if statuses & {"BLOCKED", "MISSING_ROOT", "MISSING_SHARD", "STALE", "LIMIT", "PARTIAL"} or any(
-        row["freshness_status"] != "READY" for row in link_results
+    if (
+        statuses & {"BLOCKED", "MISSING_ROOT", "MISSING_SHARD", "STALE", "LIMIT", "PARTIAL"}
+        or parent.get("status") != "CURRENT"
+        or any(row["freshness_status"] != "READY" for row in link_results)
     ):
-        status = "PARTIAL"
+        status = "BLOCKED"
     elif "UPDATED" in statuses:
         status = "UPDATED"
     else:
@@ -778,18 +781,29 @@ def _hash_identity_text(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+def _allocated_stat_bytes(stat_result: os.stat_result) -> int:
+    """Return allocated bytes, falling back to logical file size.
+
+    On platforms without ``st_blocks``, directory ``st_size`` can reflect
+    transient filesystem metadata rather than retained Graphify payload. Count
+    regular-file logical sizes there and ignore directory metadata.
+    """
+    blocks = getattr(stat_result, "st_blocks", None)
+    if isinstance(blocks, int) and blocks > 0:
+        return blocks * 512
+    if stat.S_ISDIR(stat_result.st_mode):
+        return 0
+    return stat_result.st_size
+
+
 def _allocated_bytes(path: Path) -> int:
     path = Path(path)
     try:
         initial = path.lstat()
     except FileNotFoundError:
         return 0
-    def allocated(stat_result):
-        blocks = getattr(stat_result, "st_blocks", None)
-        return blocks * 512 if isinstance(blocks, int) and blocks > 0 else stat_result.st_size
-
     if not path.is_dir() or path.is_symlink():
-        return allocated(initial)
+        return _allocated_stat_bytes(initial)
     total = 0
     seen_hardlinks: set[tuple[int, int]] = set()
 
@@ -801,7 +815,7 @@ def _allocated_bytes(path: Path) -> int:
                 if key in seen_hardlinks:
                     return 0
                 seen_hardlinks.add(key)
-        return allocated(stat_result)
+        return _allocated_stat_bytes(stat_result)
 
     def fail(error):
         raise GraphifyRegistryError(f"cannot account for Graphify storage at {error.filename or path}") from error
@@ -809,7 +823,7 @@ def _allocated_bytes(path: Path) -> int:
     for directory, dirnames, filenames in os.walk(path, topdown=True, followlinks=False, onerror=fail):
         current = Path(directory)
         try:
-            total += allocated(current.lstat())
+            total += _allocated_stat_bytes(current.lstat())
         except OSError as exc:
             raise GraphifyRegistryError(f"cannot account for Graphify storage at {current}") from exc
         safe_dirs = []
@@ -820,7 +834,7 @@ def _allocated_bytes(path: Path) -> int:
             except OSError as exc:
                 raise GraphifyRegistryError(f"cannot account for Graphify storage at {item}") from exc
             if stat.S_ISLNK(item_stat.st_mode):
-                total += allocated(item_stat)
+                total += _allocated_stat_bytes(item_stat)
             else:
                 safe_dirs.append(name)
         dirnames[:] = safe_dirs
@@ -963,6 +977,510 @@ def _graphify_python_candidates(graphify_executable: str) -> list[str]:
     return list(dict.fromkeys(candidate for candidate in candidates if candidate))
 
 
+def _semantic_refresh_links(
+    existing_links: Sequence[Mapping[str, Any]],
+    semantic_edges: Sequence[Mapping[str, Any]],
+    replaced_sources: Sequence[str],
+    root: str | Path,
+) -> list[dict[str, Any]]:
+    """Keep unrelated and AST links while replacing refreshed semantic links.
+
+    Graphify's ``to_json(original_links=...)`` preserves parallel edges, but it
+    writes exactly the supplied list instead of the edges in the merged graph.
+    A semantic refresh therefore has to replace links from refreshed documents
+    in that list as well as replacing their nodes in the graph.
+    """
+    root_path = Path(root).resolve(strict=False)
+
+    def source_key(value: Any) -> str | None:
+        if not isinstance(value, str) or not value:
+            return None
+        path = Path(value)
+        if path.is_absolute():
+            try:
+                return path.resolve(strict=False).relative_to(root_path).as_posix()
+            except (OSError, RuntimeError, ValueError):
+                return None
+        return path.as_posix()
+
+    def is_ast_tier(item: Mapping[str, Any]) -> bool:
+        origin = item.get("_origin")
+        if origin is not None:
+            return origin == "ast"
+        location = item.get("source_location")
+        return isinstance(location, str) and re.match(r"^L\d", location) is not None
+
+    replacements = {key for value in replaced_sources if (key := source_key(value))}
+    merged: list[dict[str, Any]] = []
+    for link in existing_links:
+        key = source_key(link.get("source_file"))
+        if key in replacements and not is_ast_tier(link):
+            continue
+        copied = dict(link)
+        copied.pop("_origin", None)
+        if key is not None:
+            copied["source_file"] = key
+        merged.append(copied)
+
+    for edge in semantic_edges:
+        key = source_key(edge.get("source_file"))
+        if key not in replacements:
+            raise GraphifyRegistryError(
+                "semantic refresh edge is outside the refreshed source set"
+            )
+        copied = dict(edge)
+        copied.pop("_origin", None)
+        copied["source_file"] = key
+        merged.append(copied)
+    return merged
+
+
+def _preserve_semantic_cache_for_refresh(
+    root: Path,
+    staged_output: Path,
+    snapshot_path: Path,
+    pending_sources: Sequence[str],
+    graphify_executable: str,
+    environ: Mapping[str, str],
+    *,
+    action: str,
+) -> dict[str, Any]:
+    """Capture and restore exact-source semantic cache hits around Graphify update.
+
+    Graphify's native incremental update may remove semantic cache entries while
+    rebuilding its code graph. AEC keeps only exact current cache hits in its
+    staging directory and restores them after update so the normal semantic
+    merge can validate and consume them. Missing, partial, oversized, or stale
+    entries remain visible blockers.
+    """
+    requested = sorted({str(source) for source in pending_sources})
+    if not requested:
+        return {"status": "CURRENT", "sources": []}
+    if action not in {"capture", "restore"}:
+        return {"status": "BLOCKED", "reason": "unknown semantic cache preservation action"}
+
+    prompt_candidates = [
+        environ.get("AEC_GRAPHIFY_EXTRACTION_SPEC", ""),
+        str(Path.home() / ".codex/skills/graphify/references/extraction-spec.md"),
+        str(Path.home() / ".claude/skills/graphify/references/extraction-spec.md"),
+        str(Path.home() / ".agents/skills/graphify/references/extraction-spec.md"),
+    ]
+    prompt_file = next(
+        (candidate for candidate in prompt_candidates if candidate and Path(candidate).is_file()),
+        "",
+    )
+    script = r'''import hashlib, json, os, sys
+from pathlib import Path
+
+action = sys.argv[1]
+root = Path(sys.argv[2]).resolve(strict=True)
+out = Path(sys.argv[3]).resolve(strict=True)
+snapshot = Path(sys.argv[4])
+requested = json.loads(sys.argv[5])
+prompt_file = sys.argv[6] or None
+max_snapshot_bytes = int(sys.argv[7])
+
+def result(status, **fields):
+    print(json.dumps({"status": status, **fields}, sort_keys=True))
+
+try:
+    sources = {}
+    for value in requested:
+        rel = Path(value)
+        if rel.is_absolute() or ".." in rel.parts:
+            result("BLOCKED", reason="semantic source path is not root-relative")
+            raise SystemExit(0)
+        original = root / rel
+        resolved = original.resolve(strict=True)
+        if original.is_symlink() or not resolved.is_relative_to(root) or not resolved.is_file():
+            result("BLOCKED", reason="semantic source is not a contained regular file")
+            raise SystemExit(0)
+        if resolved.stat().st_size > 32 * 1024 * 1024:
+            result("BLOCKED", reason="semantic source exceeds the bounded cache-preservation read limit")
+            raise SystemExit(0)
+        sources[rel.as_posix()] = resolved
+
+    import graphify.cache as graphify_cache
+    from graphify.cache import check_semantic_cache, save_semantic_cache
+
+    files = [str(sources[name]) for name in sorted(sources)]
+    options = {"root": root, "cache_root": out}
+    if prompt_file:
+        options["prompt_file"] = prompt_file
+
+    if action == "capture":
+        cache_layout = "canonical"
+        nodes, edges, hyperedges, uncached = check_semantic_cache(files, **options)
+        if uncached:
+            # Older AEC cache writes used a relative GRAPHIFY_OUT together with
+            # an explicit cache_root, which placed entries one graphify-out
+            # directory deeper. Read that layout only as a migration source;
+            # the restore phase always writes the canonical absolute output.
+            original_graphify_out = graphify_cache._GRAPHIFY_OUT
+            try:
+                graphify_cache._GRAPHIFY_OUT = "graphify-out"
+                nodes, edges, hyperedges, uncached = check_semantic_cache(files, **options)
+            finally:
+                graphify_cache._GRAPHIFY_OUT = original_graphify_out
+            if uncached:
+                result(
+                    "BLOCKED",
+                    reason="current semantic cache entries are missing before native update",
+                    missing_sources=requested,
+                )
+                raise SystemExit(0)
+            cache_layout = "legacy_nested"
+        source_hashes = {
+            name: hashlib.sha256(path.read_bytes()).hexdigest()
+            for name, path in sources.items()
+        }
+        payload = json.dumps({
+            "source_hashes": source_hashes,
+            "nodes": nodes,
+            "edges": edges,
+            "hyperedges": hyperedges,
+            "source_cache_layout": cache_layout,
+        }, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if len(payload) > max_snapshot_bytes:
+            result("BLOCKED", reason="verified semantic cache snapshot exceeds its bounded size")
+            raise SystemExit(0)
+        if snapshot.is_symlink() or not snapshot.parent.is_dir():
+            result("BLOCKED", reason="semantic cache snapshot location is unsafe")
+            raise SystemExit(0)
+        temporary = snapshot.with_name(snapshot.name + ".tmp")
+        if temporary.is_symlink():
+            result("BLOCKED", reason="semantic cache snapshot temporary path is unsafe")
+            raise SystemExit(0)
+        with temporary.open("xb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, snapshot)
+        result(
+            "CAPTURED",
+            source_count=len(sources),
+            node_count=len(nodes),
+            edge_count=len(edges),
+            source_cache_layout=cache_layout,
+        )
+        raise SystemExit(0)
+
+    if snapshot.is_symlink() or not snapshot.is_file() or snapshot.stat().st_size > max_snapshot_bytes:
+        result("BLOCKED", reason="verified semantic cache snapshot is unavailable or oversized")
+        raise SystemExit(0)
+    data = json.loads(snapshot.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not all(
+        isinstance(data.get(key), list) for key in ("nodes", "edges", "hyperedges")
+    ):
+        result("BLOCKED", reason="verified semantic cache snapshot has an invalid schema")
+        raise SystemExit(0)
+    expected_hashes = data.get("source_hashes")
+    if not isinstance(expected_hashes, dict) or set(expected_hashes) != set(sources):
+        result("BLOCKED", reason="verified semantic cache snapshot source set changed")
+        raise SystemExit(0)
+    for name, path in sources.items():
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if expected_hashes.get(name) != digest:
+            result("BLOCKED", reason="semantic source changed during native update", source=name)
+            raise SystemExit(0)
+    saved = save_semantic_cache(
+        data["nodes"], data["edges"], data["hyperedges"],
+        root=root,
+        allowed_source_files=files,
+        prompt_file=prompt_file,
+        cache_root=out,
+    )
+    if saved != len(sources):
+        result("BLOCKED", reason="Graphify did not restore every verified semantic cache entry", saved=saved)
+        raise SystemExit(0)
+    _, _, _, uncached = check_semantic_cache(files, **options)
+    if uncached:
+        result("BLOCKED", reason="restored semantic cache entries did not validate", missing_sources=requested)
+        raise SystemExit(0)
+    snapshot.unlink()
+    result(
+        "RESTORED",
+        source_count=len(sources),
+        node_count=len(data["nodes"]),
+        edge_count=len(data["edges"]),
+        source_cache_layout=data.get("source_cache_layout", "canonical"),
+    )
+except SystemExit:
+    raise
+except Exception as exc:
+    result("BLOCKED", reason=f"semantic cache preservation failed: {type(exc).__name__}: {exc}")
+'''
+
+    env = _without_semantic_credentials(environ)
+    env.update({"GRAPHIFY_OUT": str(staged_output), "GRAPHIFY_NO_TIPS": "1"})
+    if prompt_file:
+        env["AEC_GRAPHIFY_EXTRACTION_SPEC"] = prompt_file
+    last_reason = "Graphify semantic cache runtime is unavailable"
+    for python in _graphify_python_candidates(graphify_executable):
+        try:
+            run = subprocess.run(
+                [
+                    python, "-c", script, action, str(root), str(staged_output),
+                    str(snapshot_path), json.dumps(requested), prompt_file,
+                    str(MAX_SEMANTIC_CACHE_SNAPSHOT_BYTES),
+                ],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=300,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            last_reason = str(exc)
+            continue
+        payload = None
+        for line in reversed([line.strip() for line in run.stdout.splitlines() if line.strip()]):
+            try:
+                parsed = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(parsed, Mapping) and parsed.get("status") in {"CAPTURED", "RESTORED", "BLOCKED"}:
+                payload = dict(parsed)
+                break
+        if payload is not None:
+            if run.returncode != 0 and payload.get("status") != "BLOCKED":
+                return {"status": "BLOCKED", "reason": "Graphify cache preservation process exited unsuccessfully"}
+            return payload
+        last_reason = (run.stderr or run.stdout or last_reason)[-1200:].strip()
+    return {"status": "BLOCKED", "reason": last_reason, "missing_sources": requested}
+
+
+def _merge_cached_semantic_documents(
+    root: Path,
+    staged_output: Path,
+    pending_sources: Sequence[str],
+    graphify_executable: str,
+    environ: Mapping[str, str],
+) -> dict[str, Any]:
+    """Merge exact-source Graphify semantic cache hits into a staged graph.
+
+    Graphify's native ``update`` command refreshes code only. A host agent can
+    extract changed documents into Graphify's cache; this helper then applies
+    those verified cache entries with Graphify's own tier-aware merge and
+    manifest APIs. Cache misses or incomplete per-file output remain blockers.
+    """
+    requested = sorted({str(source) for source in pending_sources})
+    if not requested:
+        return {"status": "CURRENT", "merged_sources": []}
+    cache_dir = staged_output / "cache" / "semantic"
+    if cache_dir.is_symlink() or not cache_dir.is_dir():
+        return {
+            "status": "BLOCKED",
+            "reason": "Graphify semantic cache is unavailable",
+            "missing_sources": requested,
+        }
+
+    prompt_candidates = [
+        environ.get("AEC_GRAPHIFY_EXTRACTION_SPEC", ""),
+        str(Path.home() / ".codex/skills/graphify/references/extraction-spec.md"),
+        str(Path.home() / ".claude/skills/graphify/references/extraction-spec.md"),
+        str(Path.home() / ".agents/skills/graphify/references/extraction-spec.md"),
+    ]
+    prompt_file = next(
+        (candidate for candidate in prompt_candidates if candidate and Path(candidate).is_file()),
+        "",
+    )
+    script = r'''import hashlib, json, sys
+from pathlib import Path
+
+root = Path(sys.argv[1]).resolve(strict=True)
+out = Path(sys.argv[2]).resolve(strict=True)
+requested = json.loads(sys.argv[3])
+prompt_file = sys.argv[4] or None
+aec_scripts = Path(sys.argv[5]).resolve(strict=True)
+
+def result(status, **fields):
+    print(json.dumps({"status": status, **fields}, sort_keys=True))
+
+try:
+    sources = {}
+    before_hashes = {}
+    for value in requested:
+        rel = Path(value)
+        if rel.is_absolute() or ".." in rel.parts:
+            result("BLOCKED", reason="semantic source path is not root-relative", source=value)
+            raise SystemExit(0)
+        original = root / rel
+        resolved = original.resolve(strict=True)
+        if original.is_symlink() or not resolved.is_relative_to(root) or not resolved.is_file():
+            result("BLOCKED", reason="semantic source is not a contained regular file", source=value)
+            raise SystemExit(0)
+        normalized = rel.as_posix()
+        sources[normalized] = resolved
+        before_hashes[normalized] = hashlib.md5(resolved.read_bytes(), usedforsecurity=False).hexdigest()
+
+    from graphify.cache import check_semantic_cache
+    from graphify.build import build_merge
+    from graphify.cluster import cluster
+    from graphify.export import to_json
+    from graphify.detect import detect, save_manifest
+    from graphify.cli import _stamped_manifest_files
+
+    if not (aec_scripts / "graphify_registry.py").is_file():
+        result("BLOCKED", reason="AEC Graphify registry module is unavailable", module_root=str(aec_scripts))
+        raise SystemExit(0)
+    sys.path.insert(0, str(aec_scripts))
+    from graphify_registry import _semantic_refresh_links
+
+    files = [str(sources[name]) for name in sorted(sources)]
+    options = {"root": root, "cache_root": out}
+    if prompt_file:
+        options["prompt_file"] = prompt_file
+    nodes, edges, hyperedges, uncached = check_semantic_cache(files, **options)
+    if uncached:
+        result(
+            "BLOCKED",
+            reason="current semantic cache entries are missing",
+            missing_sources=sorted(Path(value).relative_to(root).as_posix() for value in uncached),
+            cache_root=str(out),
+            prompt_file=prompt_file,
+        )
+        raise SystemExit(0)
+
+    def source_key(item):
+        value = item.get("source_file")
+        if not isinstance(value, str) or not value:
+            return None
+        path = Path(value)
+        if path.is_absolute():
+            try:
+                return path.resolve(strict=False).relative_to(root).as_posix()
+            except (OSError, ValueError):
+                return None
+        return path.as_posix()
+
+    node_counts = {name: 0 for name in sources}
+    for node in nodes:
+        key = source_key(node)
+        if key not in node_counts or not isinstance(node.get("id"), str) or not node.get("id"):
+            result("BLOCKED", reason="semantic cache contains an invalid or out-of-scope node", source=key)
+            raise SystemExit(0)
+        node_counts[key] += 1
+        node["_origin"] = "semantic"
+    for edge in edges:
+        key = source_key(edge)
+        if key not in node_counts:
+            result("BLOCKED", reason="semantic cache contains an invalid or out-of-scope edge", source=key)
+            raise SystemExit(0)
+        edge["_origin"] = "semantic"
+    if any(count == 0 for count in node_counts.values()):
+        result("BLOCKED", reason="semantic cache has no nodes for one or more changed documents", empty_sources=sorted(name for name, count in node_counts.items() if count == 0))
+        raise SystemExit(0)
+
+    extraction = {"nodes": nodes, "edges": edges, "hyperedges": hyperedges, "input_tokens": 0, "output_tokens": 0}
+    graph_path = out / "graph.json"
+    old_data = json.loads(graph_path.read_text(encoding="utf-8"))
+    graph = build_merge([extraction], graph_path=graph_path, root=root)
+    merged_links = _semantic_refresh_links(
+        old_data.get("links") or old_data.get("edges") or [],
+        edges,
+        sorted(sources),
+        root,
+    )
+    communities = cluster(graph, cache_dir=out / "cache")
+    written = to_json(
+        graph,
+        communities,
+        str(graph_path),
+        force=True,
+        built_at_commit=old_data.get("built_at_commit"),
+        original_links=merged_links,
+    )
+    if not written:
+        result("BLOCKED", reason="Graphify refused to write the merged semantic graph")
+        raise SystemExit(0)
+
+    for name, path in sources.items():
+        if hashlib.md5(path.read_bytes(), usedforsecurity=False).hexdigest() != before_hashes[name]:
+            result("BLOCKED", reason="semantic source changed while refresh was staged", source=name)
+            raise SystemExit(0)
+
+    detected = detect(root, cache_root=out)
+    selected_by_type = {"document": [], "paper": [], "image": []}
+    for category in selected_by_type:
+        for candidate in detected.get("files", {}).get(category, []):
+            candidate_path = Path(candidate)
+            if not candidate_path.is_absolute():
+                candidate_path = root / candidate_path
+            try:
+                rel = candidate_path.resolve(strict=True).relative_to(root).as_posix()
+            except (OSError, ValueError):
+                continue
+            if rel in sources:
+                selected_by_type[category].append(str(sources[rel]))
+    classified = {Path(value).resolve(strict=True).relative_to(root).as_posix() for values in selected_by_type.values() for value in values}
+    if classified != set(sources):
+        result("BLOCKED", reason="Graphify detector did not classify every changed semantic source", missing_sources=sorted(set(sources) - classified))
+        raise SystemExit(0)
+    manifest_files = _stamped_manifest_files(selected_by_type, extraction, root)
+    stamped = set()
+    for values in manifest_files.values():
+        for value in values:
+            path = Path(value)
+            if path.is_absolute():
+                try:
+                    stamped.add(path.resolve(strict=True).relative_to(root).as_posix())
+                except (OSError, ValueError):
+                    continue
+            else:
+                stamped.add(path.as_posix())
+    if stamped != set(sources):
+        result("BLOCKED", reason="Graphify manifest filter did not stamp every complete semantic extraction", missing_sources=sorted(set(sources) - stamped))
+        raise SystemExit(0)
+    save_manifest(manifest_files, manifest_path=str(out / "manifest.json"), kind="semantic", root=root)
+    result("MERGED", merged_sources=sorted(sources), node_count=len(nodes), edge_count=len(edges))
+except SystemExit:
+    raise
+except Exception as exc:
+    result("BLOCKED", reason=f"Graphify semantic cache merge failed: {type(exc).__name__}: {exc}")
+'''
+
+    env = _without_semantic_credentials(environ)
+    env.update({"GRAPHIFY_OUT": str(staged_output), "GRAPHIFY_NO_TIPS": "1"})
+    if prompt_file:
+        env["AEC_GRAPHIFY_EXTRACTION_SPEC"] = prompt_file
+    aec_scripts = Path(__file__).resolve(strict=True).parent
+    last_reason = "Graphify semantic cache runtime is unavailable"
+    for python in _graphify_python_candidates(graphify_executable):
+        try:
+            run = subprocess.run(
+                [python, "-c", script, str(root), str(staged_output), json.dumps(requested), prompt_file, str(aec_scripts)],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=300,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            last_reason = str(exc)
+            continue
+        lines = [line.strip() for line in run.stdout.splitlines() if line.strip()]
+        payload = None
+        for line in reversed(lines):
+            try:
+                parsed = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(parsed, Mapping) and parsed.get("status") in {"MERGED", "BLOCKED"}:
+                payload = dict(parsed)
+                break
+        if payload is not None:
+            if run.returncode != 0 and payload.get("status") == "MERGED":
+                return {"status": "BLOCKED", "reason": "Graphify semantic merge process exited unsuccessfully"}
+            return payload
+        last_reason = (run.stderr or run.stdout or last_reason)[-1200:].strip()
+    return {"status": "BLOCKED", "reason": last_reason, "missing_sources": requested}
+
+
 def _run_graphify_detect(
     root: Path,
     staged_output: Path,
@@ -1066,8 +1584,9 @@ def _coverage_complete(snapshot: Mapping[str, Any]) -> bool:
     return True
 
 
-def _without_detect_sidecar(rows: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    return [row for row in rows if row.get("path") != ".graphify_detect.json"]
+def _without_refresh_metadata(rows: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    metadata_paths = {".graphify_detect.json", "needs_update"}
+    return [row for row in rows if row.get("path") not in metadata_paths]
 
 
 def _sync_detect_sidecar(staged_output: Path, active_output: Path, graph_root: Path, project_id: str) -> None:
@@ -1092,6 +1611,52 @@ def _sync_detect_sidecar(staged_output: Path, active_output: Path, graph_root: P
         _write_json_atomic(active_path, metadata)
     elif active_path.exists():
         active_path.unlink()
+
+
+def _validate_semantic_pending_marker(path: Path) -> None:
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise GraphifyRegistryError("Graphify pending marker must be a regular file")
+    if not path.exists():
+        return
+    try:
+        size = path.stat().st_size
+        contents = path.read_bytes() if size <= 2 else b""
+    except OSError as exc:
+        raise GraphifyRegistryError("Graphify pending marker is unreadable") from exc
+    if contents != b"1\n":
+        raise GraphifyRegistryError("Graphify pending marker has unrecognized contents")
+
+
+def _create_semantic_pending_marker(path: Path) -> None:
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        _validate_semantic_pending_marker(path)
+        return
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(b"1\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def _set_semantic_pending_marker(output: Path, pending: bool) -> None:
+    marker = output / "needs_update"
+    _validate_semantic_pending_marker(marker)
+    if pending and not marker.exists():
+        _create_semantic_pending_marker(marker)
+    elif not pending and marker.exists():
+        marker.unlink()
+
+
+def _sync_semantic_pending_marker(staged_output: Path, active_output: Path) -> None:
+    staged_marker = staged_output / "needs_update"
+    active_marker = active_output / "needs_update"
+    _validate_semantic_pending_marker(staged_marker)
+    _validate_semantic_pending_marker(active_marker)
+    if staged_marker.exists() and not active_marker.exists():
+        _create_semantic_pending_marker(active_marker)
+    elif not staged_marker.exists() and active_marker.exists():
+        active_marker.unlink()
 
 
 def _graph_snapshot(graph_path: Path, project_id: str, graph_root: Path) -> dict[str, Any]:
@@ -1420,9 +1985,9 @@ def _semantic_pending_documents(root: str | Path, graph_path: Path) -> list[str]
     manifest_path = graph_path.parent / "manifest.json"
     if manifest_path.is_symlink() or not manifest_path.is_file():
         return ["UNVERIFIED_MANIFEST"]
-    if manifest_path.stat().st_size > MAX_REGISTRY_BYTES:
-        return ["UNVERIFIED_MANIFEST"]
     try:
+        if manifest_path.stat().st_size > MAX_REGISTRY_BYTES:
+            return ["UNVERIFIED_MANIFEST"]
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError):
         return ["UNVERIFIED_MANIFEST"]
@@ -1461,6 +2026,112 @@ def _semantic_pending_documents(root: str | Path, graph_path: Path) -> list[str]
         except (OSError, GraphifyRegistryError):
             pending.append(relative)
     return sorted(set(pending))
+
+
+def _manifest_pending_sources(root: str | Path, graph_path: Path) -> list[str]:
+    """Return every indexed source whose current bytes are not manifest-verified.
+
+    The Graphify manifest is the freshness boundary for code and semantic inputs.
+    Verify only its listed, non-sensitive paths inside the selected root, and also
+    require every source referenced by a graph node to have a usable manifest row.
+    """
+    manifest_path = graph_path.parent / "manifest.json"
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        return ["UNVERIFIED_MANIFEST"]
+    try:
+        if manifest_path.stat().st_size > MAX_REGISTRY_BYTES:
+            return ["UNVERIFIED_MANIFEST"]
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return ["UNVERIFIED_MANIFEST"]
+    if not isinstance(manifest, Mapping):
+        return ["UNVERIFIED_MANIFEST"]
+
+    canonical = canonical_root(root, strict=True)
+    pending: set[str] = set()
+    verified_rows: set[str] = set()
+    for source, stamp in manifest.items():
+        if not isinstance(source, str) or not isinstance(stamp, Mapping):
+            pending.add("UNVERIFIED_MANIFEST")
+            continue
+        try:
+            relative = _relative_source_path(source)
+        except GraphifyRegistryError:
+            pending.add("UNVERIFIED_MANIFEST")
+            continue
+        if _is_sensitive_source(relative):
+            continue
+        verified_rows.add(relative)
+        expected_primary = "semantic_hash" if Path(relative).suffix.lower() in _SEMANTIC_SUFFIXES else "ast_hash"
+        primary = stamp.get(expected_primary)
+        if not isinstance(primary, str) or not re.fullmatch(r"[0-9a-f]{32}", primary):
+            pending.add(relative)
+            continue
+        expected_hashes = [primary]
+        for field in ("ast_hash", "semantic_hash"):
+            value = stamp.get(field)
+            if field == expected_primary or value in (None, ""):
+                continue
+            if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{32}", value):
+                pending.add(relative)
+                continue
+            expected_hashes.append(value)
+        try:
+            resolved = _verified_source_path(canonical, relative)
+            if resolved.stat().st_size > MAX_LINK_SOURCE_BYTES:
+                pending.add(relative)
+                continue
+            digest = hashlib.md5(usedforsecurity=False)
+            with resolved.open("rb") as stream:
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(block)
+            if any(digest.hexdigest() != expected for expected in expected_hashes):
+                pending.add(relative)
+        except (OSError, GraphifyRegistryError):
+            pending.add(relative)
+
+    try:
+        graph_data = _read_graph_data(graph_path)
+    except (OSError, GraphifyRegistryError):
+        pending.add("UNVERIFIED_GRAPH_SOURCES")
+    else:
+        for node in graph_data.get("nodes", []):
+            if not isinstance(node, Mapping) or not node.get("source_file"):
+                continue
+            try:
+                relative = _graph_source_relative(canonical, node.get("source_file"))
+            except GraphifyRegistryError:
+                pending.add("UNVERIFIED_GRAPH_SOURCES")
+                continue
+            source_path = canonical / relative
+            # Graphify can use extensionless package/module identifiers as
+            # source_file labels. Treat only file-like paths as source evidence.
+            file_like = bool(Path(relative).suffix) or source_path.is_file()
+            if file_like and not _is_sensitive_source(relative) and relative not in verified_rows:
+                pending.add(relative)
+    return sorted(pending)
+
+
+def _root_readiness_blockers(
+    root: str | Path, state: Mapping[str, Any], graph_path: Path,
+) -> tuple[list[str], list[str]]:
+    """Return readiness blockers and pending source paths for one registered shard."""
+    blockers: list[str] = []
+    if state.get("resolution_status") != "READY":
+        blockers.append(f"Graphify shard is {state.get('resolution_status', 'UNKNOWN')}")
+    if state.get("freshness") != "CURRENT":
+        blockers.append(f"source freshness is {state.get('freshness', 'UNKNOWN')}")
+    coverage = state.get("coverage", {})
+    if not isinstance(coverage, Mapping) or not _valid_timestamp(coverage.get("observed_at")):
+        blockers.append("source coverage observation time is missing or invalid")
+    elif not _coverage_complete(state):
+        blockers.append("source coverage counts are unknown")
+    if (graph_path.parent / "needs_update").exists():
+        blockers.append("Graphify reports semantic documents pending refresh")
+    pending = _manifest_pending_sources(root, graph_path) if graph_path.is_file() else ["UNAVAILABLE_SHARD"]
+    if pending:
+        blockers.append("indexed source hashes are missing or stale")
+    return blockers, pending
 
 
 def _find_graph_node(data: Mapping[str, Any], root: str | Path, ref: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -1634,6 +2305,150 @@ def _query_result_exceeds_budget(result: Mapping[str, Any]) -> bool:
     )
 
 
+GRAPHIFY_QUERY_BUDGET_LIMIT = 20_000
+GRAPHIFY_QUERY_RETRY_LIMIT = 3
+
+
+def _query_shard_with_recovery(
+    executable: str,
+    root: Path,
+    graph_path: Path,
+    question: str,
+    depth: int,
+    budget: int,
+    *,
+    seeds: Sequence[str] = (),
+    allow_budget_increase: bool = True,
+) -> dict[str, Any]:
+    """Recover output-limited queries with at most three bounded retries."""
+    def run_query(query_depth: int, query_budget: int) -> dict[str, Any]:
+        if seeds:
+            return _query_shard(
+                executable, root, graph_path, question, query_depth, query_budget, seeds=seeds,
+            )
+        return _query_shard(executable, root, graph_path, question, query_depth, query_budget)
+
+    current = run_query(depth, budget)
+    initial_truncated = _query_result_is_truncated(current)
+    initial_over_budget = _query_result_exceeds_budget(current)
+    if current.get("returncode") != 0 or not (initial_truncated or initial_over_budget):
+        current["effective_budget"] = budget
+        return current
+
+    current_depth = depth
+    current_budget = budget
+    attempts: list[dict[str, Any]] = []
+    stop_reason = "retry_attempt_limit_reached"
+    retry_error: str | None = None
+    while len(attempts) < GRAPHIFY_QUERY_RETRY_LIMIT:
+        if current_depth > 1:
+            retry_depth = 1
+            retry_budget = current_budget
+            strategy = "reduce_depth"
+        elif allow_budget_increase and current_budget < GRAPHIFY_QUERY_BUDGET_LIMIT:
+            retry_depth = current_depth
+            retry_budget = min(
+                GRAPHIFY_QUERY_BUDGET_LIMIT,
+                max(current_budget * 2, current_budget + 600),
+            )
+            strategy = "bounded_budget_increase"
+        elif allow_budget_increase:
+            stop_reason = "retry_budget_limit_reached"
+            break
+        else:
+            stop_reason = "budget_increase_disabled"
+            break
+
+        attempt: dict[str, Any] = {
+            "strategy": strategy,
+            "initial_depth": current_depth,
+            "initial_budget": current_budget,
+            "retry_depth": retry_depth,
+            "retry_budget": retry_budget,
+        }
+        try:
+            retried = run_query(retry_depth, retry_budget)
+        except (OSError, subprocess.SubprocessError) as exc:
+            retry_error = str(exc)[:300]
+            attempt["retry_error"] = retry_error
+            attempts.append(attempt)
+            stop_reason = "retry_failed"
+            break
+
+        retry_truncated = _query_result_is_truncated(retried)
+        retry_over_budget = _query_result_exceeds_budget(retried)
+        attempt.update({
+            "retry_returncode": retried.get("returncode"),
+            "retry_truncated": retry_truncated,
+            "retry_budget_exceeded": retry_over_budget,
+            "resolved": retried.get("returncode") == 0 and not retry_truncated and not retry_over_budget,
+        })
+        attempts.append(attempt)
+        current = retried
+        current_depth = retry_depth
+        current_budget = retry_budget
+        if current.get("returncode") != 0:
+            stop_reason = "retry_query_failed"
+            break
+        if not retry_truncated and not retry_over_budget:
+            stop_reason = "resolved"
+            break
+    else:
+        stop_reason = "retry_attempt_limit_reached"
+
+    final_truncated = _query_result_is_truncated(current)
+    final_over_budget = _query_result_exceeds_budget(current)
+    recovery: dict[str, Any] = {
+        "attempted": bool(attempts),
+        "resolved": current.get("returncode") == 0 and not final_truncated and not final_over_budget,
+        "initial_depth": depth,
+        "initial_budget": budget,
+        "initial_truncated": initial_truncated,
+        "initial_budget_exceeded": initial_over_budget,
+        "attempts": attempts,
+    }
+    if attempts:
+        recovery.update({
+            "strategy": attempts[0]["strategy"],
+            "retry_depth": attempts[-1]["retry_depth"],
+            "retry_budget": attempts[-1]["retry_budget"],
+            "retry_truncated": attempts[-1].get("retry_truncated"),
+            "retry_budget_exceeded": attempts[-1].get("retry_budget_exceeded"),
+        })
+    if stop_reason != "resolved":
+        recovery["reason"] = stop_reason
+        failure_class = (
+            "retry_error" if retry_error else
+            "query_process_failed" if current.get("returncode") != 0 else
+            "truncated_and_over_budget" if final_truncated and final_over_budget else
+            "output_truncated" if final_truncated else
+            "budget_exceeded" if final_over_budget else
+            "unknown_query_failure"
+        )
+        recovery["diagnostic_required"] = True
+        recovery["diagnostic"] = {
+            "status": "ROOT_CAUSE_REVIEW_REQUIRED",
+            "root_cause_status": "UNCONFIRMED",
+            "failure_class": failure_class,
+            "retry_count": len(attempts),
+            "retry_limit": GRAPHIFY_QUERY_RETRY_LIMIT,
+            "last_depth": current_depth,
+            "last_budget": current_budget,
+            "returncode": current.get("returncode"),
+            "truncated": final_truncated,
+            "budget_exceeded": final_over_budget,
+            "next_action": (
+                "Stop automatic retries. Inspect the query and seeds, current graph coverage, and the last Graphify result; "
+                "confirm the source, graph, or query-scope cause before fixing it and rerunning."
+            ),
+        }
+    if retry_error:
+        recovery["retry_error"] = retry_error
+    current["recovery"] = recovery
+    current["effective_budget"] = current_budget
+    return current
+
+
 def _query_output_contains_node(output: str, node: Mapping[str, Any], root: str | Path) -> bool:
     label = str(node.get("label", ""))
     source = _graph_source_relative(root, node.get("source_file"))
@@ -1680,6 +2495,11 @@ def _link_current_status(
             return "STALE", "one or both linked source files changed"
     except (OSError, ValueError) as exc:
         return "STALE", str(exc)
+    for record, state in ((source_record, source_state), (target_record, target_state)):
+        shard_path = _shard_graph_path(graph_root, record)
+        blockers, _pending = _root_readiness_blockers(record["root_path"], state, shard_path)
+        if blockers:
+            return "BLOCKED", "; ".join(blockers)
     return "READY", "graph and source hashes match"
 
 
@@ -1688,7 +2508,7 @@ def query_parent_first(
     question: str,
     *,
     depth: int = 1,
-    budget: int = 1000,
+    budget: int = 10_000,
     seeds: Sequence[str] = (),
     max_shards: int = MAX_LATERAL_SHARDS,
     temporary_view: bool = False,
@@ -1703,7 +2523,7 @@ def query_parent_first(
         raise GraphifyRegistryError("Graphify query must be non-empty and at most 4096 characters")
     if isinstance(depth, bool) or not isinstance(depth, int) or not 1 <= depth <= 6:
         raise GraphifyRegistryError("Graphify query depth must be between 1 and 6")
-    if isinstance(budget, bool) or not isinstance(budget, int) or not 1 <= budget <= 20_000:
+    if isinstance(budget, bool) or not isinstance(budget, int) or not 1 <= budget <= GRAPHIFY_QUERY_BUDGET_LIMIT:
         raise GraphifyRegistryError("Graphify query budget must be between 1 and 20000")
     if isinstance(seeds, (str, bytes)) or not isinstance(seeds, Sequence) or len(seeds) > 20:
         raise GraphifyRegistryError("Graphify query seeds must be a sequence of at most 20 node IDs")
@@ -1733,6 +2553,7 @@ def query_parent_first(
         root_status: str,
         query_truncated: bool = False,
         query_budget_exceeded: bool = False,
+        pending_sources: Sequence[str] = (),
     ) -> dict[str, Any]:
         freshness = str(registered.get("freshness", "UNKNOWN")) if registered is not None else "UNKNOWN"
         raw_coverage = registered.get("coverage", {}) if registered is not None else {}
@@ -1754,6 +2575,8 @@ def query_parent_first(
                 reasons.append(f"source coverage {field} is unknown")
         if (graph_path.parent / "needs_update").exists():
             reasons.append("Graphify reports semantic documents pending refresh")
+        if pending_sources:
+            reasons.append("indexed source hashes are missing or stale")
         if query_status != "READY":
             reasons.append(f"Graphify query status is {query_status}")
         if query_truncated:
@@ -1765,30 +2588,54 @@ def query_parent_first(
             "coverage": coverage,
             "truncated": bool(query_truncated),
             "budget_exceeded": bool(query_budget_exceeded),
+            "pending_indexed_sources": list(pending_sources),
             "grounded_status": "READY" if not reasons else "BLOCKED",
             "grounded_reasons": reasons,
         }
 
     if not graph_path.is_file():
-        result = {"status": "MISSING_SHARD", "project_id": project_id, "root": str(canonical),
-                  "graph_path": str(graph_path), "membership": membership_status, "parent_index": parent_index}
-        result.update(grounding_metadata("MISSING_SHARD", "MISSING_SHARD"))
+        result = {"status": "BLOCKED", "project_id": project_id, "root": str(canonical),
+                  "graph_path": str(graph_path), "membership": membership_status, "parent_index": parent_index,
+                  "siblings": [], "skipped_links": []}
+        result.update(grounding_metadata("BLOCKED", "MISSING_SHARD"))
         return result
     if registered is not None:
         current = resolve_registered_root(canonical, registry_path=path, graph_root=base)
         if current.get("resolution_status") != "READY":
             status = str(current.get("resolution_status", "STALE"))
-            result = {"status": status, "project_id": project_id, "root": str(canonical),
+            result = {"status": "BLOCKED", "project_id": project_id, "root": str(canonical),
                       "graph_path": str(graph_path), "membership": membership_status,
-                      "parent_index": parent_index}
-            result.update(grounding_metadata(status, status))
+                      "parent_index": parent_index, "root_resolution": status,
+                      "siblings": [], "skipped_links": []}
+            result.update(grounding_metadata("BLOCKED", status))
             return result
+    blockers = []
+    if registered is None:
+        blockers.append("selected project root is not explicitly registered")
+    if parent_index.get("status") != "CURRENT":
+        blockers.append(f"parent membership index is {parent_index.get('status', 'UNKNOWN')}")
+    root_blockers, pending_sources = _root_readiness_blockers(
+        canonical, current if registered is not None else {}, graph_path,
+    )
+    blockers.extend(root_blockers)
+    if blockers:
+        result = {
+            "status": "BLOCKED", "project_id": project_id, "root": str(canonical),
+            "graph_path": str(graph_path), "membership": membership_status,
+            "parent_index": parent_index, "blockers": blockers,
+            "depth": depth, "budget": budget, "siblings": [], "skipped_links": [],
+            "truncated": False, "budget_exceeded": False,
+        }
+        if pending_sources:
+            result["pending_indexed_sources"] = pending_sources
+        result.update(grounding_metadata("BLOCKED", "READY", pending_sources=pending_sources))
+        return result
     executable = graphify_executable or shutil.which("graphify")
     if not executable:
         result = {"status": "BLOCKED", "project_id": project_id, "root": str(canonical),
                   "reason": "Graphify CLI is unavailable", "membership": membership_status,
                   "parent_index": parent_index}
-        result.update(grounding_metadata("BLOCKED", "READY"))
+        result.update(grounding_metadata("BLOCKED", "READY", pending_sources=pending_sources))
         return result
     connected = [
         link for link in registry["cross_shard_links"]
@@ -1797,12 +2644,14 @@ def query_parent_first(
     parent_budget = max(1, budget // 2) if depth > 1 and connected else budget
     try:
         if normalized_seeds:
-            parent_result = _query_shard(
+            parent_result = _query_shard_with_recovery(
                 executable, canonical, graph_path, question.strip(), depth, parent_budget,
                 seeds=normalized_seeds,
             )
         else:
-            parent_result = _query_shard(executable, canonical, graph_path, question.strip(), depth, parent_budget)
+            parent_result = _query_shard_with_recovery(
+                executable, canonical, graph_path, question.strip(), depth, parent_budget,
+            )
     except (OSError, subprocess.SubprocessError) as exc:
         result = {"status": "BLOCKED", "project_id": project_id, "root": str(canonical),
                   "reason": f"parent Graphify query failed: {exc}", "membership": membership_status,
@@ -1813,8 +2662,14 @@ def query_parent_first(
     parent_budget_exceeded = _query_result_exceeds_budget(parent_result)
     parent_result["truncated"] = parent_truncated
     parent_result["budget_exceeded"] = parent_budget_exceeded
+    parent_effective_budget = parent_result.get("effective_budget", parent_budget)
+    if (isinstance(parent_effective_budget, bool) or not isinstance(parent_effective_budget, int)
+            or not parent_budget <= parent_effective_budget <= GRAPHIFY_QUERY_BUDGET_LIMIT):
+        parent_effective_budget = parent_budget
+    parent_recovery_delta = parent_effective_budget - parent_budget
+    total_budget_limit = min(GRAPHIFY_QUERY_BUDGET_LIMIT, budget + parent_recovery_delta)
     result: dict[str, Any] = {
-        "status": "READY" if parent_result["returncode"] == 0 and not parent_truncated and not parent_budget_exceeded else "PARTIAL",
+        "status": "READY" if parent_result["returncode"] == 0 and not parent_truncated and not parent_budget_exceeded else "BLOCKED",
         "project_id": project_id,
         "root": str(canonical),
         "graph_path": str(graph_path),
@@ -1823,21 +2678,31 @@ def query_parent_first(
         "query": question.strip(),
         "depth": depth,
         "budget": budget,
-        "budget_assigned": parent_budget,
+        "budget_limit": total_budget_limit,
+        "budget_assigned": parent_effective_budget,
         "parent": parent_result,
         "truncated": parent_truncated,
         "budget_exceeded": parent_budget_exceeded,
         "siblings": [],
         "skipped_links": [],
     }
+    recovery_attempts: list[dict[str, Any]] = []
+    parent_recovery = parent_result.get("recovery")
+    if isinstance(parent_recovery, Mapping) and parent_recovery.get("attempted") is True:
+        recovery_attempts.append({"scope": "selected_shard", **dict(parent_recovery)})
+        result["recovery"] = {
+            "attempted": True,
+            "resolved": parent_recovery.get("resolved") is True,
+            "attempts": recovery_attempts,
+        }
     if parent_index.get("status") != "CURRENT":
-        result["status"] = "PARTIAL"
+        result["status"] = "BLOCKED"
         result["parent_index_warning"] = "parent membership index is " + str(parent_index.get("status"))
     if registered is None:
-        result["status"] = "PARTIAL"
+        result["status"] = "BLOCKED"
         result["membership_warning"] = "selected root is not registered; lateral sibling routing is disabled"
     if (graph_path.parent / "needs_update").exists():
-        result["status"] = "PARTIAL"
+        result["status"] = "BLOCKED"
         result["parent_documents_pending"] = True
     result.update(grounding_metadata(result["status"], "READY", result["truncated"], result["budget_exceeded"]))
     if parent_result["returncode"] != 0 or parent_truncated or parent_budget_exceeded or depth <= 1 or not connected or parent_index.get("status") != "CURRENT" or registered is None:
@@ -1845,14 +2710,14 @@ def query_parent_first(
     if registered is not None:
         latest_parent = resolve_registered_root(canonical, registry_path=path, graph_root=base)
         if latest_parent.get("resolution_status") != "READY":
-            result["status"] = "PARTIAL"
+            result["status"] = "BLOCKED"
             result["skipped_links"].append({"status": latest_parent.get("resolution_status"), "reason": "parent shard changed during query"})
             result.update(grounding_metadata(result["status"], str(latest_parent.get("resolution_status", "STALE"))))
             return result
     try:
         parent_data = _read_graph_data(graph_path)
     except (OSError, ValueError) as exc:
-        result["status"] = "PARTIAL"
+        result["status"] = "BLOCKED"
         result["skipped_links"].append({"status": "STALE", "reason": f"parent shard changed after query: {exc}"})
         result.update(grounding_metadata(result["status"], "STALE"))
         return result
@@ -1866,38 +2731,39 @@ def query_parent_first(
         node = parent_nodes.get(selected["node_id"])
         if node is None or _graph_source_relative(canonical, node.get("source_file")) != selected["source_file"]:
             result["skipped_links"].append({"status": "STALE", "reason": "selected endpoint is missing from the parent graph", "source_location": link.get("source_location")})
-            result["status"] = "PARTIAL"
+            result["status"] = "BLOCKED"
             continue
         if not _query_output_contains_node(parent_result["stdout"], node, canonical):
             continue
         if link.get("status") == "AMBIGUOUS":
             result["skipped_links"].append({"status": "AMBIGUOUS", "reason": "ambiguous link was not traversed", "source_location": link.get("source_location")})
-            result["status"] = "PARTIAL"
+            result["status"] = "BLOCKED"
             continue
         if link.get("status") == "INFERRED" and float(link.get("confidence", 0)) < 0.75:
             result["skipped_links"].append({"status": "LOW_CONFIDENCE", "reason": "inferred link confidence is below 0.75", "source_location": link.get("source_location")})
-            result["status"] = "PARTIAL"
+            result["status"] = "BLOCKED"
             continue
         freshness_status, freshness_reason = _link_current_status(link, records, base, path)
         if freshness_status != "READY":
             result["skipped_links"].append({"status": freshness_status, "reason": freshness_reason, "source_location": link.get("source_location")})
-            result["status"] = "PARTIAL"
+            result["status"] = "BLOCKED"
             continue
         neighbor = link["target"] if link["source"]["project_id"] == project_id else link["source"]
         routed = {
             "link_status": link["status"], "relation": link["relation"],
             "confidence": link["confidence"], "source_location": link["source_location"],
             "source_file": link["source_file"], "selected_endpoint": dict(selected),
+            "neighbor_endpoint": dict(neighbor),
         }
         target_links.setdefault(neighbor["project_id"], []).append(routed)
     ordered_targets = sorted(target_links, key=lambda pid: (-max(x["confidence"] for x in target_links[pid]), pid))
     if len(ordered_targets) > max_shards:
-        result["status"] = "PARTIAL"
+        result["status"] = "BLOCKED"
         result["skipped_links"].append({"status": "LATERAL_LIMIT", "reason": f"only {max_shards} sibling shards may be queried per request"})
         ordered_targets = ordered_targets[:max_shards]
-    remaining_budget = budget - parent_budget
+    remaining_budget = max(0, total_budget_limit - parent_effective_budget)
     if remaining_budget < len(ordered_targets):
-        result["status"] = "PARTIAL"
+        result["status"] = "BLOCKED"
         result["skipped_links"].append({"status": "BUDGET_LIMIT", "reason": "remaining token budget cannot cover each related shard"})
         ordered_targets = ordered_targets[:remaining_budget]
     child_budget = remaining_budget // max(1, len(ordered_targets)) if ordered_targets else 0
@@ -1908,9 +2774,10 @@ def query_parent_first(
                 canonical, ordered_targets, graphify_executable=executable,
                 registry_path=path, graph_root=base, environ=environ, home=home,
             ) as view:
-                merged_result = _query_shard(
+                merged_result = _query_shard_with_recovery(
                     executable, canonical, Path(view["graph_path"]),
                     question.strip(), sibling_depth, remaining_budget,
+                    allow_budget_increase=False,
                 )
             result["temporary_view"] = {
                 "view_id": view["view_id"], "graph_sha256": view["graph_sha256"],
@@ -1918,6 +2785,9 @@ def query_parent_first(
                 "depth": sibling_depth, "budget": remaining_budget,
                 "query": merged_result,
             }
+            merged_recovery = merged_result.get("recovery")
+            if isinstance(merged_recovery, Mapping) and merged_recovery.get("attempted") is True:
+                recovery_attempts.append({"scope": "temporary_view", **dict(merged_recovery)})
             temporary_query_truncated = _query_result_is_truncated(merged_result)
             temporary_query_budget_exceeded = _query_result_exceeds_budget(merged_result)
             merged_result["truncated"] = temporary_query_truncated
@@ -1930,10 +2800,16 @@ def query_parent_first(
                  "status": "INCLUDED_IN_TEMPORARY_VIEW", "links": target_links[pid]}
                 for pid in ordered_targets
             ]
+            if recovery_attempts:
+                result["recovery"] = {
+                    "attempted": True,
+                    "resolved": all(item.get("resolved") is True for item in recovery_attempts),
+                    "attempts": recovery_attempts,
+                }
             if merged_result["returncode"] != 0 or temporary_query_truncated or temporary_query_budget_exceeded:
-                result["status"] = "PARTIAL"
+                result["status"] = "BLOCKED"
         except (OSError, subprocess.SubprocessError, GraphifyRegistryError) as exc:
-            result["status"] = "PARTIAL"
+            result["status"] = "BLOCKED"
             result["skipped_links"].append({"status": "TEMPORARY_VIEW_FAILED", "reason": str(exc)})
         result.update(grounding_metadata(result["status"], "READY", result["truncated"], result["budget_exceeded"]))
         return result
@@ -1946,12 +2822,31 @@ def query_parent_first(
                 "status": target_state.get("resolution_status", "STALE"),
                 "links": target_links[target_id],
             })
-            result["status"] = "PARTIAL"
+            result["status"] = "BLOCKED"
             continue
         target_path = _shard_graph_path(base, target_record)
         sibling_depth = max(1, depth - 1)
+        child_seeds = []
+        for routed_link in target_links[target_id]:
+            endpoint = routed_link.get("neighbor_endpoint")
+            node_id = endpoint.get("node_id") if isinstance(endpoint, Mapping) else None
+            if isinstance(node_id, str) and node_id not in child_seeds:
+                child_seeds.append(node_id)
+        if len(child_seeds) > 20:
+            result["status"] = "BLOCKED"
+            result["skipped_links"].append({
+                "status": "LATERAL_SEED_LIMIT",
+                "reason": "more than 20 verified endpoints target one sibling shard",
+                "project_id": target_id,
+            })
+            child_seeds = child_seeds[:20]
         try:
-            child = _query_shard(executable, Path(target_record["root_path"]), target_path, question.strip(), sibling_depth, child_budget)
+            child = _query_shard_with_recovery(
+                executable, Path(target_record["root_path"]), target_path,
+                question.strip(), sibling_depth, child_budget,
+                seeds=child_seeds,
+                allow_budget_increase=False,
+            )
         except (OSError, subprocess.SubprocessError) as exc:
             child = {"returncode": 2, "stdout": "", "stderr": str(exc)}
         child_truncated = _query_result_is_truncated(child)
@@ -1963,13 +2858,22 @@ def query_parent_first(
         result["budget_assigned"] += child_budget
         row = {
             "project_id": target_id, "label": target_record.get("label"),
-            "status": "READY" if child["returncode"] == 0 and not child_truncated and not child_budget_exceeded else "PARTIAL",
-            "depth": sibling_depth, "budget": child_budget,
+            "status": "READY" if child["returncode"] == 0 and not child_truncated and not child_budget_exceeded else "BLOCKED",
+            "depth": sibling_depth, "budget": child_budget, "seeds": child_seeds,
             "links": target_links[target_id], "query": child,
         }
         result["siblings"].append(row)
+        child_recovery = child.get("recovery")
+        if isinstance(child_recovery, Mapping) and child_recovery.get("attempted") is True:
+            recovery_attempts.append({"scope": f"sibling:{target_id}", **dict(child_recovery)})
         if child["returncode"] != 0 or child_truncated or child_budget_exceeded:
-            result["status"] = "PARTIAL"
+            result["status"] = "BLOCKED"
+    if recovery_attempts:
+        result["recovery"] = {
+            "attempted": True,
+            "resolved": all(item.get("resolved") is True for item in recovery_attempts),
+            "attempts": recovery_attempts,
+        }
     result.update(grounding_metadata(result["status"], "READY", result["truncated"], result["budget_exceeded"]))
     return result
 
@@ -1994,6 +2898,48 @@ def render_query_summary(result: Mapping[str, Any], *, max_findings: int = 8, ma
     ]
     if result.get("budget_assigned") is not None:
         lines[0] = lines[0][:-1] + f"; budget_assigned={result.get('budget_assigned')}."
+    recovery = result.get("recovery")
+    if isinstance(recovery, Mapping) and recovery.get("attempted") is True:
+        attempts = recovery.get("attempts", [])
+        strategies: list[str] = []
+        budget_steps: list[str] = []
+        if isinstance(attempts, (list, tuple)):
+            for item in attempts:
+                if not isinstance(item, Mapping):
+                    continue
+                retry_attempts = item.get("attempts")
+                if isinstance(retry_attempts, (list, tuple)) and retry_attempts:
+                    steps = [item.get("initial_budget")]
+                    for retry_attempt in retry_attempts:
+                        if not isinstance(retry_attempt, Mapping):
+                            continue
+                        strategies.append(short(retry_attempt.get("strategy", "unknown"), 40))
+                        steps.append(retry_attempt.get("retry_budget"))
+                    numeric_steps = [str(step) for step in steps if isinstance(step, int)]
+                    if numeric_steps:
+                        budget_steps.append("->".join(numeric_steps))
+                else:
+                    strategies.append(short(item.get("strategy", "unknown"), 40))
+        lines.append(
+            "Automatic query recovery: attempted; resolved="
+            + str(bool(recovery.get("resolved"))).lower()
+            + "; strategies=" + (", ".join(strategies) if strategies else "unknown")
+            + ("; budget_steps=" + ", ".join(budget_steps) if budget_steps else "") + "."
+        )
+        diagnostic_rows = [
+            item.get("diagnostic") for item in attempts
+            if isinstance(item, Mapping) and isinstance(item.get("diagnostic"), Mapping)
+        ]
+        for diagnostic in diagnostic_rows:
+            lines.append(
+                "Retry recovery exhausted; root-cause review required: "
+                + "failure=" + short(diagnostic.get("failure_class", "unknown"), 48)
+                + "; retries=" + str(diagnostic.get("retry_count", "unknown"))
+                + "/" + str(diagnostic.get("retry_limit", "unknown"))
+                + "; last_depth=" + str(diagnostic.get("last_depth", "unknown"))
+                + "; last_budget=" + str(diagnostic.get("last_budget", "unknown"))
+                + ". Confirm the cause from query, seed, coverage, and last-result evidence before fixing."
+            )
 
     freshness = short(result.get("freshness", "UNKNOWN"), 40)
     coverage = result.get("coverage") if isinstance(result.get("coverage"), Mapping) else {}
@@ -2040,7 +2986,7 @@ def render_query_summary(result: Mapping[str, Any], *, max_findings: int = 8, ma
     if findings:
         lines.append(f"Source findings ({min(len(findings), max_findings)} of {len(findings)} shown):")
         lines.extend("- " + short(item, 280) for item in findings[:max_findings])
-    elif status in {"READY", "PARTIAL"}:
+    elif status == "READY":
         lines.append("Source findings: none returned.")
 
     summary = "\n".join(lines)
@@ -2335,7 +3281,7 @@ def deduplicate_rollback_snapshot_files(
     bytes_reclaimed = max(0, before_bytes - _allocated_bytes(store))
     partial = bool(skipped or link_errors)
     return {
-        "status": "PARTIAL" if partial else "COMPLETE",
+        "status": "BLOCKED" if partial else "COMPLETE",
         "snapshots_verified": len(verified), "snapshots_skipped": skipped,
         "files_linked": files_linked, "bytes_reclaimed": bytes_reclaimed,
         "link_errors": link_errors,
@@ -3008,6 +3954,23 @@ def _refresh_registered_root_locked(
         preserved_rows = _temporarily_stamp_preserved_sources(canonical, staged_manifest, preserve_sources)
         env = _without_semantic_credentials(os.environ if environ is None else environ)
         env.update({"GRAPHIFY_OUT": str(staged_output), "GRAPHIFY_NO_TIPS": "1"})
+        pending_before_update = _semantic_pending_documents(canonical, staged_graph)
+        pending_before_update = [
+            source for source in pending_before_update
+            if source not in {_relative_source_path(value) for value in preserve_sources}
+        ]
+        semantic_cache_snapshot_path = stage_root / ".aec-semantic-cache-snapshot.json"
+        semantic_cache_snapshot = None
+        if pending_before_update:
+            semantic_cache_snapshot = _preserve_semantic_cache_for_refresh(
+                canonical,
+                staged_output,
+                semantic_cache_snapshot_path,
+                pending_before_update,
+                executable,
+                env,
+                action="capture",
+            )
         try:
             run = subprocess.run(
                 [executable, "update", str(canonical)], cwd=canonical, env=env,
@@ -3022,26 +3985,107 @@ def _refresh_registered_root_locked(
             raise GraphifyRegistryError(f"Graphify incremental refresh failed (exit {run.returncode}): {tail}")
         _graph_snapshot(staged_graph, project_id, base)
         pending_semantic_documents = _semantic_pending_documents(canonical, staged_graph)
+        semantic_cache_refresh = None
+        semantic_cache_restore = None
+        if semantic_cache_snapshot and semantic_cache_snapshot.get("status") == "CAPTURED":
+            semantic_cache_restore = _preserve_semantic_cache_for_refresh(
+                canonical,
+                staged_output,
+                semantic_cache_snapshot_path,
+                pending_before_update,
+                executable,
+                env,
+                action="restore",
+            )
+        if pending_semantic_documents:
+            semantic_cache_refresh = _merge_cached_semantic_documents(
+                canonical, staged_output, pending_semantic_documents, executable, env,
+            )
+            if semantic_cache_snapshot is not None:
+                semantic_cache_refresh["cache_snapshot"] = semantic_cache_snapshot
+            if semantic_cache_restore is not None:
+                semantic_cache_refresh["cache_restore"] = semantic_cache_restore
+            if semantic_cache_refresh.get("status") == "MERGED":
+                try:
+                    semantic_finalize = subprocess.run(
+                        [executable, "cluster-only", str(canonical)],
+                        cwd=canonical,
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        timeout=300,
+                    )
+                except (OSError, subprocess.SubprocessError) as exc:
+                    semantic_finalize = None
+                    semantic_cache_refresh = {
+                        "status": "BLOCKED",
+                        "reason": f"Graphify semantic clustering failed: {exc}",
+                    }
+                if semantic_finalize is not None and semantic_finalize.returncode != 0:
+                    semantic_cache_refresh = {
+                        "status": "BLOCKED",
+                        "reason": "Graphify semantic clustering failed: "
+                        + (semantic_finalize.stderr or semantic_finalize.stdout)[-1200:].strip(),
+                    }
+                elif semantic_finalize is not None:
+                    semantic_cache_refresh["cluster_refresh"] = "CURRENT"
+                    semantic_cache_refresh["cluster_stdout"] = semantic_finalize.stdout[-1200:]
+                if semantic_cache_refresh.get("status") == "MERGED":
+                    pending_semantic_documents = _semantic_pending_documents(canonical, staged_graph)
+        pending_indexed_sources = _manifest_pending_sources(canonical, staged_graph)
         coverage_blocker = _run_graphify_detect(canonical, staged_output, executable, env)
         staged_snapshot = _graph_snapshot(staged_graph, project_id, base)
         coverage_ready = _coverage_complete(staged_snapshot)
         if not coverage_ready and coverage_blocker is None:
             coverage_blocker = "Graphify detector did not produce valid coverage counts"
+        _set_semantic_pending_marker(staged_output, bool(pending_semantic_documents))
         needs_update = staged_output / "needs_update"
-        if needs_update.is_symlink():
-            raise GraphifyRegistryError("Graphify needs_update marker cannot be a symlink")
-        if pending_semantic_documents and not needs_update.exists():
-            fd = os.open(needs_update, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as marker:
-                marker.write("1\n")
         staged_file_manifest = _tree_file_manifest(staged_output)
+        semantic_refresh_blocked = bool(
+            semantic_cache_refresh is not None
+            and semantic_cache_refresh.get("status") != "MERGED"
+        )
+        candidate_incomplete = (
+            bool(pending_semantic_documents or pending_indexed_sources)
+            or not coverage_ready
+            or semantic_refresh_blocked
+        )
         if (
-            _without_detect_sidecar(staged_file_manifest) == _without_detect_sidecar(seed_manifest)
+            _without_refresh_metadata(staged_file_manifest) == _without_refresh_metadata(seed_manifest)
             and recovery_snapshot is None
         ):
-            docs_pending = bool(pending_semantic_documents) or (staged_output / "needs_update").exists()
+            if candidate_incomplete:
+                _set_semantic_pending_marker(active_output, bool(pending_semantic_documents))
+                if stage_root.exists():
+                    _cleanup_owned_directory(
+                        stage_root, project_store, owner="aec-graphify-staging",
+                        project_id=project_id, prefix=".aec-staging-",
+                    )
+                updated = register_root(canonical, registry_path=path, graph_root=base)
+                return {
+                    "status": "BLOCKED",
+                    "published": False,
+                    "root": updated,
+                    "rollback_snapshot": None,
+                    "code_refresh": "INCREMENTAL",
+                    "semantic_documents_pending": bool(pending_semantic_documents),
+                    "pending_semantic_documents": pending_semantic_documents,
+                    "pending_indexed_sources": pending_indexed_sources,
+                    "semantic_cache_refresh": semantic_cache_refresh,
+                    "coverage_refresh": "CURRENT" if coverage_ready else "BLOCKED",
+                    "coverage_blocker": coverage_blocker,
+                    "blocker_code": (
+                        "INCOMPLETE_COVERAGE" if not coverage_ready else
+                        "SEMANTIC_DOCUMENTS_PENDING" if pending_semantic_documents else
+                        "INDEXED_SOURCES_PENDING"
+                    ),
+                    "stdout": run.stdout[-4000:],
+                }
             if staged_file_manifest != seed_manifest:
                 _sync_detect_sidecar(staged_output, active_output, base, project_id)
+                _sync_semantic_pending_marker(staged_output, active_output)
             # Remove the measured stage before recording quota metadata so the
             # registry reflects retained storage rather than temporary copies.
             if stage_root.exists():
@@ -3053,17 +4097,52 @@ def _refresh_registered_root_locked(
             # metadata, such as a newly raised per-root ceiling, in the registry.
             updated = register_root(
                 canonical, registry_path=path, graph_root=base,
-                source_observed_at=None if docs_pending or not coverage_ready else _timestamp(),
+                source_observed_at=_timestamp(),
             )
             return {
-                "status": "PARTIAL" if docs_pending or not coverage_ready else "CURRENT",
+                "status": "CURRENT",
+                "published": False,
                 "root": updated,
                 "rollback_snapshot": None,
                 "code_refresh": "INCREMENTAL",
-                "semantic_documents_pending": docs_pending,
+                "semantic_documents_pending": False,
                 "pending_semantic_documents": pending_semantic_documents,
+                "pending_indexed_sources": pending_indexed_sources,
+                "semantic_cache_refresh": semantic_cache_refresh,
                 "coverage_refresh": "CURRENT" if coverage_ready else "UNKNOWN",
                 "coverage_blocker": coverage_blocker,
+                "stdout": run.stdout[-4000:],
+            }
+        if candidate_incomplete:
+            if recovery_snapshot is None:
+                _set_semantic_pending_marker(active_output, bool(pending_semantic_documents))
+                if stage_root.exists():
+                    _cleanup_owned_directory(
+                        stage_root, project_store, owner="aec-graphify-staging",
+                        project_id=project_id, prefix=".aec-staging-",
+                    )
+                updated = register_root(canonical, registry_path=path, graph_root=base)
+            else:
+                updated = current
+            return {
+                "status": "BLOCKED",
+                "published": False,
+                "root": updated,
+                "rollback_snapshot": None,
+                "code_refresh": "INCREMENTAL",
+                "semantic_documents_pending": bool(pending_semantic_documents),
+                "pending_semantic_documents": pending_semantic_documents,
+                "pending_indexed_sources": pending_indexed_sources,
+                "semantic_cache_refresh": semantic_cache_refresh,
+                "coverage_refresh": "CURRENT" if coverage_ready else "BLOCKED",
+                "coverage_blocker": coverage_blocker,
+                "blocker_code": (
+                    "INCOMPLETE_COVERAGE" if not coverage_ready else
+                    "SEMANTIC_REFRESH_FAILED" if semantic_refresh_blocked and not pending_semantic_documents else
+                    "SEMANTIC_DOCUMENTS_PENDING" if pending_semantic_documents else
+                    "SEMANTIC_REFRESH_FAILED" if semantic_refresh_blocked else
+                    "INDEXED_SOURCES_PENDING"
+                ),
                 "stdout": run.stdout[-4000:],
             }
         # The candidate is now materialized; include its real allocation and the
@@ -3079,16 +4158,18 @@ def _refresh_registered_root_locked(
             staged_output,
             stale_recovery_snapshot_id=(recovery_snapshot["snapshot_id"] if recovery_snapshot else None),
             expected_graph_sha256=(current["graph_sha256"] if recovery_snapshot else None),
-            source_observed_at=None if pending_semantic_documents or needs_update.exists() or not coverage_ready else _timestamp(),
+            source_observed_at=_timestamp(),
         )
-        docs_pending = bool(pending_semantic_documents) or (active_output / "needs_update").exists()
         result = {
-            "status": "PARTIAL" if docs_pending or not coverage_ready else ("UPDATED" if updated.get("graph_sha256") != before else "CURRENT"),
+            "status": "UPDATED" if updated.get("graph_sha256") != before else "CURRENT",
+            "published": True,
             "root": updated,
             "rollback_snapshot": rollback,
             "code_refresh": "INCREMENTAL",
-            "semantic_documents_pending": docs_pending,
+            "semantic_documents_pending": False,
             "pending_semantic_documents": pending_semantic_documents,
+            "pending_indexed_sources": pending_indexed_sources,
+            "semantic_cache_refresh": semantic_cache_refresh,
             "coverage_refresh": "CURRENT" if coverage_ready else "UNKNOWN",
             "coverage_blocker": coverage_blocker,
             "stdout": run.stdout[-4000:],
