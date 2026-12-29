@@ -322,7 +322,7 @@ The flow selects these skills when their triggers match; it does not load every 
 | Completion claim | `verification-before-completion` | Confirm evidence supports the claim that work is fixed or complete. |
 | Release or handoff | `aec-release-readiness` | Decide whether a requested release or phase meets its acceptance criteria. |
 
-Additional skills join only when their triggers apply: `aec-project-discovery` for unfamiliar repositories, `aec-product-requirements` for new product scope, `aec-architecture` for consequential design choices, `writing-plans`/`executing-plans` for multi-step plans, debugging skills for defects, and code-review skills when requesting or responding to review. The complete installed inventory and descriptions are in [`reports/SKILLS_CATALOG.md`](reports/SKILLS_CATALOG.md).
+Additional skills join only when their triggers apply: `aec-project-discovery` for unfamiliar repositories, `aec-product-requirements` for new product scope, `aec-architecture` for consequential design choices, `writing-plans`/`executing-plans` for multi-step plans, debugging skills for defects, and code-review skills when requesting or responding to review. Use `aec skill list` for the installed inventory and descriptions; AEC also generates `reports/SKILLS_CATALOG.md` under its configured state home, outside the source checkout.
 
 ### Project discovery, initialization, and adoption
 
@@ -356,7 +356,7 @@ The shared `scripts/skill_components.py` validator enforces the rights/distribut
 
 The AEC `skills/` directory and each managed skill folder must be real directories. If either is replaced by a symlink, the integrity status is `unsafe_symlink`; add, update, and remove refuse the operation even with `--force` rather than traversing the linked directory.
 
-Successful add, update, update-all, remove, and reviewed AEC release updates refresh `reports/SKILLS_CATALOG.md` from the current inventory. If catalog generation fails after a skill operation committed, the command reports a catalog warning alongside the committed operation result.
+Successful add, update, update-all, remove, and reviewed AEC release updates refresh the generated `reports/SKILLS_CATALOG.md` under the configured AEC state home from the current inventory. If catalog generation fails after a skill operation committed, the command reports a catalog warning alongside the committed operation result.
 
 ```mermaid
 sequenceDiagram
