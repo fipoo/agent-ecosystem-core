@@ -1954,7 +1954,9 @@ class GraphifyRegistryApiTests(unittest.TestCase):
                 json.dumps({"total_files": 1, "total_words": 4}), encoding="utf-8",
             )
             return None
-        with patch.object(api.shutil, "which", return_value="/fake/graphify"), patch.object(api.subprocess, "run", return_value=completed) as run:
+        with patch.object(api, "_AEC_SOURCE_ROOT", self.project, create=True), \
+             patch.object(api.shutil, "which", return_value="/fake/graphify"), \
+             patch.object(api.subprocess, "run", return_value=completed) as run:
             with patch.dict(os.environ, {
                 "GEMINI_API_KEY": "must-not-propagate",
                 "GOOGLE_API_KEY": "must-not-propagate",
@@ -1976,12 +1978,45 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         staged_output = Path(kwargs["env"]["GRAPHIFY_OUT"])
         self.assertEqual(staged_output.name, "graphify-out")
         self.assertTrue(staged_output.parent.name.startswith(".aec-staging-"))
-        self.assertTrue((self.graph_store / record["project_id"] / "graphify-out" / "graph.json").is_file())
+        published_output = self.graph_store / record["project_id"] / "graphify-out"
+        self.assertTrue((published_output / "graph.json").is_file())
+        config = json.loads((published_output / ".graphify_build.json").read_text(encoding="utf-8"))
+        self.assertIn("!docs/architecture-updates/", config["excludes"])
+        self.assertIn("!docs/architecture-updates/*.md", config["excludes"])
+        other_id = api.project_id_for_root(self.other_project)
+        other_output = self.graph_store / other_id / "graphify-out"
+        self.assertFalse((other_output / ".graphify_build.json").exists())
         self.assertNotIn("GEMINI_API_KEY", kwargs["env"])
         self.assertNotIn("GOOGLE_API_KEY", kwargs["env"])
         self.assertNotIn("OPENAI_API_KEY", kwargs["env"])
         self.assertNotIn("ANTHROPIC_API_KEY", kwargs["env"])
         self.assertNotIn("CUSTOM_PROVIDER_API_TOKEN", kwargs["env"])
+
+    def test_aec_architecture_graphify_allowlist_is_idempotent_and_root_scoped(self):
+        api = self.api()
+        aec_stage = self.base / "aec-stage"
+        aec_stage.mkdir()
+        config_path = aec_stage / ".graphify_build.json"
+        config_path.write_text(json.dumps({"excludes": ["*.md", "!README.md"], "gitignore": True}), encoding="utf-8")
+
+        with patch.object(api, "_AEC_SOURCE_ROOT", self.project):
+            self.assertTrue(api._ensure_aec_architecture_doc_includes(self.project, aec_stage))
+            first_write = config_path.read_bytes()
+            self.assertFalse(api._ensure_aec_architecture_doc_includes(self.project, aec_stage))
+            self.assertEqual(config_path.read_bytes(), first_write)
+
+            other_stage = self.base / "other-stage"
+            other_stage.mkdir()
+            self.assertFalse(api._ensure_aec_architecture_doc_includes(self.other_project, other_stage))
+            self.assertFalse((other_stage / ".graphify_build.json").exists())
+
+            unsafe_stage = self.base / "unsafe-stage"
+            unsafe_stage.mkdir()
+            target = unsafe_stage / "external.json"
+            target.write_text("{}", encoding="utf-8")
+            (unsafe_stage / ".graphify_build.json").symlink_to(target)
+            with self.assertRaisesRegex(api.GraphifyRegistryError, "not a regular file"):
+                api._ensure_aec_architecture_doc_includes(self.project, unsafe_stage)
 
     def test_refresh_recovers_stale_shard_from_verified_snapshot_and_quarantines_changed_output(self):
         api, record, _, _ = self.registered_link()
@@ -2219,6 +2254,21 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         self.assertTrue((graph_out / "needs_update").is_file())
         self.assertFalse(list((self.graph_store / record["project_id"]).glob(".aec-staging-*")))
 
+    def test_semantic_pending_documents_detects_new_aec_architecture_records_only(self):
+        api = self.api()
+        aec_output = self.base / "aec shard" / "graphify-out"
+        aec_output.mkdir(parents=True)
+        (aec_output / "manifest.json").write_text("{}", encoding="utf-8")
+        self.source_file(self.project, "docs/architecture-updates/2026-12-29-update.md", "# AEC update\n")
+        self.source_file(self.other_project, "docs/architecture-updates/2026-12-29-update.md", "# Project update\n")
+
+        with patch.object(api, "_AEC_SOURCE_ROOT", self.project):
+            pending_aec = api._semantic_pending_documents(self.project, aec_output / "graph.json")
+            pending_other = api._semantic_pending_documents(self.other_project, aec_output / "graph.json")
+
+        self.assertEqual(pending_aec, ["docs/architecture-updates/2026-12-29-update.md"])
+        self.assertEqual(pending_other, [])
+
     def test_refresh_restores_verified_semantic_cache_after_native_update_clears_stage_cache(self):
         api, record, _, _ = self.registered_link()
         source = self.source_file(self.project, "README.md", "# Current docs\n")
@@ -2228,10 +2278,12 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         (graph_out / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
         (graph_out / "cache" / "semantic").mkdir(parents=True)
         calls = []
+        cache_roots = []
         completed = subprocess.CompletedProcess(["graphify"], 0, "updated", "")
 
         def preserve_cache(root, staged_output, snapshot_path, pending, executable, environ, *, action):
             calls.append(action)
+            cache_roots.append((action, Path(staged_output)))
             if action == "capture":
                 return {"status": "CAPTURED", "source_count": 1, "source_cache_layout": "legacy_nested"}
             cache_dir = staged_output / "cache" / "semantic"
@@ -2282,6 +2334,9 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         self.assertEqual(result["semantic_cache_refresh"]["cache_restore"]["status"], "RESTORED")
         self.assertEqual(result["semantic_cache_refresh"]["cache_snapshot"]["source_cache_layout"], "legacy_nested")
         self.assertEqual(result["pending_semantic_documents"], [])
+        self.assertEqual(cache_roots[0], ("capture", graph_out))
+        self.assertEqual(cache_roots[1][0], "restore")
+        self.assertNotEqual(cache_roots[1][1], graph_out)
         self.assertFalse(list((self.graph_store / record["project_id"]).glob(".aec-staging-*")))
 
     def test_semantic_cache_merge_blocks_when_external_cache_is_missing(self):

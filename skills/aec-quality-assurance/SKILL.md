@@ -59,3 +59,12 @@ If a tool, fixture or environment fails, distinguish product failure from infras
 
 ## Context loading restrictions
 Load relevant tests, changed modules and test configuration only. Reuse unchanged results only when their version/input scope still matches.
+
+## AEC acceptance evidence handoff
+
+For AEC tasks, follow `core/ENGINEERING_RULES.md` for branch, documentation, Graphify, rights, and task order; this section defines the QA evidence handoff without repeating that lifecycle.
+
+- Worker test proposals are not test results, and route recommendations are not proof of live skill activation. The coordinator owns acceptance: run and inspect the focused checks, then record the actual command, environment, expected and observed outcome, counts, exit code, and evidence pointer.
+- After documentation is current, verify Graphify status, hash, query, and freshness against primary sources. A pre-change Graphify result cannot close acceptance.
+- Report Hosted CI as `NOT RUN` unless the exact candidate run and required jobs were observed. Record the rights/provenance impact and any blocker/next action in the existing task record.
+- Prepare a dependent task only after the current task passes its focused tests, documentation, and Graphify gate; otherwise keep the task `PARTIAL` or `BLOCKED`.

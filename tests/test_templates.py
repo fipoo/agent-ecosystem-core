@@ -336,6 +336,86 @@ class TemplateTests(unittest.TestCase):
                        'without authorization']:
             self.assertIn(phrase,combined)
 
+    def test_aec_architecture_change_records_are_scoped_to_aec_testing_branch(self):
+        rules=(ROOT/'core/ENGINEERING_RULES.md').read_text(encoding="utf-8").lower()
+        for phrase in [
+            'for changes to aec itself', '`testing-ai`', '`main` as a separate publication target',
+            'does not impose aec\'s branch or documentation process on selected external projects',
+            '`architecture.md` as the current-state parent', '`docs/architecture-updates/`',
+            '`index.md`', 'mermaid delta', 'focused test result', 'graphify state/hash/query',
+            'hosted ci state including `not run`', 'rights/provenance impact',
+            'before marking its task accepted', 'before the final affected-source graphify refresh',
+            '`docs/architecture-updates/*.md` in the aec shard',
+        ]:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, rules)
+
+    def test_aec_architecture_parent_index_and_update_record_are_linked(self):
+        parent=ROOT/'ARCHITECTURE.md'
+        index=ROOT/'docs/architecture-updates/INDEX.md'
+        record=ROOT/'docs/architecture-updates/2026-12-29-aec-rules-lifecycle.md'
+        readme=ROOT/'README.md'
+        readme_text=readme.read_text(encoding="utf-8")
+        parent_text=parent.read_text(encoding="utf-8")
+        index_text=index.read_text(encoding="utf-8")
+        record_text=record.read_text(encoding="utf-8")
+        self.assertIn('[System architecture parent](ARCHITECTURE.md)', readme_text)
+        self.assertIn('[Architecture update index](docs/architecture-updates/INDEX.md)', readme_text)
+        self.assertIn('AEC change, test, and documentation lifecycle', parent_text)
+        self.assertIn('flowchart TD', parent_text)
+        self.assertLess(parent_text.index('Update parent, index, Mermaid record and README'),
+                        parent_text.index('Refresh affected AEC Graphify sources'))
+        self.assertIn('[Open update record](2026-12-29-aec-rules-lifecycle.md)', index_text)
+        for phrase in ('AEC-RULES-01', 'AEC-RULES-06', 'Mermaid delta', 'Graphify evidence',
+                       'Hosted CI', 'NO_NEW_COMPONENTS', 'Next action', '```mermaid'):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, record_text)
+        for owner, markdown in ((readme, readme_text), (parent, parent_text),
+                                (index, index_text), (record, record_text)):
+            for target in re.findall(r'\[[^]]*\]\(([^)]+)\)', markdown):
+                if target.startswith(('http:', 'https:', '#', 'mailto:')):
+                    continue
+                path=target.split('#',1)[0]
+                if path:
+                    self.assertTrue((owner.parent/path).exists(), f'{owner}: {target}')
+
+    def test_aec_architecture_skill_has_task_specific_evidence_handoff(self):
+        skill=(ROOT/'skills/aec-architecture/SKILL.md').read_text(encoding="utf-8").lower()
+        self.assertIn('## aec architecture evidence handoff',skill)
+        section=skill.split('## aec architecture evidence handoff',1)[1].split('\n## ',1)[0]
+        for phrase in [
+            '`architecture.md` as the current state',
+            '`docs/architecture-updates/`',
+            '`docs/architecture-updates/index.md`',
+            'mermaid delta or why the flow is unchanged',
+            'source pointers',
+            'trust boundaries',
+            'follow `core/engineering_rules.md`',
+            'the coordinator owns tests and graphify closeout',
+            'does not authorize commit, push, merge, or publish, including `main`',
+        ]:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase,section)
+
+    def test_aec_qa_skill_has_coordinator_verified_acceptance_packet(self):
+        skill=(ROOT/'skills/aec-quality-assurance/SKILL.md').read_text(encoding="utf-8").lower()
+        self.assertIn('## aec acceptance evidence handoff',skill)
+        section=skill.split('## aec acceptance evidence handoff',1)[1].split('\n## ',1)[0]
+        for phrase in [
+            'follow `core/engineering_rules.md`',
+            'worker test proposals are not test results',
+            'route recommendations are not proof of live skill activation',
+            'actual command, environment, expected and observed outcome, counts, exit code, and evidence pointer',
+            'graphify status, hash, query, and freshness',
+            'a pre-change graphify result cannot close acceptance',
+            'hosted ci as `not run`',
+            'rights/provenance impact',
+            'the coordinator owns acceptance',
+            'prepare a dependent task only after the current task passes',
+        ]:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase,section)
+
     def test_each_project_profile_routes_to_existing_memory_sources(self):
         profiles={
             'minimal':('PROJECT.md','STATUS.md'),
