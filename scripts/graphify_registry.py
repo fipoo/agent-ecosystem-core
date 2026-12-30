@@ -56,6 +56,11 @@ _ROOT_STATUSES = {"READY", "MISSING_ROOT", "MISSING_SHARD", "STALE"}
 _FRESHNESS_STATUSES = {"UNKNOWN", "CURRENT", "STALE", "MISSING"}
 _QUOTA_STATUSES = {"OK", "WARNING", "LIMIT", "UNKNOWN", "MISSING"}
 _LINK_STATUSES = {"EXTRACTED", "INFERRED", "AMBIGUOUS", "USER_VERIFIED"}
+_AEC_SOURCE_ROOT = Path(__file__).resolve().parents[1]
+_AEC_ARCHITECTURE_DOC_INCLUDES = (
+    "!docs/architecture-updates/",
+    "!docs/architecture-updates/*.md",
+)
 
 
 class GraphifyRegistryError(ValueError):
@@ -1976,11 +1981,12 @@ def _sha256_file(path: Path) -> str:
 
 
 def _semantic_pending_documents(root: str | Path, graph_path: Path) -> list[str]:
-    """Return indexed semantic sources whose Graphify semantic stamp is missing/stale.
+    """Return pending indexed or explicitly included semantic sources.
 
-    This reads only manifest-listed, non-sensitive paths inside the selected root;
-    it does not discover files or follow symlinks. The Graphify manifest stores MD5
-    content hashes for change detection, so use the same digest here.
+    Manifest sources are checked without crawling. For AEC only, also detect new
+    top-level Markdown files under the explicitly included architecture-update
+    directory so their exact-source caches can be captured before native update.
+    The Graphify manifest stores MD5 content hashes for change detection.
     """
     manifest_path = graph_path.parent / "manifest.json"
     if manifest_path.is_symlink() or not manifest_path.is_file():
@@ -1995,6 +2001,7 @@ def _semantic_pending_documents(root: str | Path, graph_path: Path) -> list[str]
         return ["UNVERIFIED_MANIFEST"]
     canonical = canonical_root(root, strict=True)
     pending: list[str] = []
+    manifest_sources: set[str] = set()
     for source, stamp in manifest.items():
         if not isinstance(source, str) or not isinstance(stamp, Mapping):
             continue
@@ -2007,6 +2014,7 @@ def _semantic_pending_documents(root: str | Path, graph_path: Path) -> list[str]
             continue
         if _is_sensitive_source(relative):
             continue
+        manifest_sources.add(relative)
         try:
             resolved = _verified_source_path(canonical, relative)
             if resolved.stat().st_size > MAX_LINK_SOURCE_BYTES:
@@ -2025,6 +2033,21 @@ def _semantic_pending_documents(root: str | Path, graph_path: Path) -> list[str]
                 pending.append(relative)
         except (OSError, GraphifyRegistryError):
             pending.append(relative)
+    if canonical == canonical_root(_AEC_SOURCE_ROOT, strict=True):
+        architecture_updates = canonical / "docs" / "architecture-updates"
+        if architecture_updates.is_dir() and not architecture_updates.is_symlink():
+            for candidate in sorted(architecture_updates.glob("*.md")):
+                try:
+                    relative = candidate.relative_to(canonical).as_posix()
+                except ValueError:
+                    continue
+                if relative in manifest_sources or _is_sensitive_source(relative):
+                    continue
+                try:
+                    _verified_source_path(canonical, relative)
+                except (OSError, GraphifyRegistryError):
+                    continue
+                pending.append(relative)
     return sorted(set(pending))
 
 
@@ -3856,6 +3879,46 @@ def _restore_preserved_manifest_rows(
     _write_json_atomic(staged_manifest, manifest)
 
 
+def _ensure_aec_architecture_doc_includes(root: str | Path, staged_output: Path) -> bool:
+    """Keep AEC's dated architecture records in its external Graphify shard.
+
+    Graphify's per-shard build config excludes Markdown broadly and then opts
+    selected documents back in. Add only AEC's architecture-update directory;
+    selected project shards keep their own configuration unchanged.
+    """
+    canonical = canonical_root(root, strict=True)
+    if canonical != canonical_root(_AEC_SOURCE_ROOT, strict=True):
+        return False
+
+    config_path = staged_output / ".graphify_build.json"
+    if config_path.is_symlink() or (config_path.exists() and not config_path.is_file()):
+        raise GraphifyRegistryError("Graphify build config is not a regular file")
+    if config_path.exists():
+        try:
+            if config_path.stat().st_size > MAX_REGISTRY_BYTES:
+                raise GraphifyRegistryError("Graphify build config exceeds its size limit")
+            config = json.loads(config_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise GraphifyRegistryError("Graphify build config is unreadable") from exc
+        if not isinstance(config, dict):
+            raise GraphifyRegistryError("Graphify build config must be a JSON object")
+    else:
+        config = {}
+
+    excludes = config.get("excludes", [])
+    if not isinstance(excludes, list) or any(not isinstance(item, str) for item in excludes):
+        raise GraphifyRegistryError("Graphify build config excludes must be a string list")
+    updated = False
+    for pattern in _AEC_ARCHITECTURE_DOC_INCLUDES:
+        if pattern not in excludes:
+            excludes.append(pattern)
+            updated = True
+    if updated or not config_path.exists():
+        config["excludes"] = excludes
+        _write_json_atomic(config_path, config)
+    return updated
+
+
 def refresh_registered_root(
     root: str | Path,
     *,
@@ -3949,6 +4012,7 @@ def _refresh_registered_root_locked(
     stage_root, staged_output = _create_stage(project_store, project_id)
     try:
         shutil.copytree(seed_output, staged_output, symlinks=False)
+        _ensure_aec_architecture_doc_includes(canonical, staged_output)
         staged_graph = staged_output / "graph.json"
         staged_manifest = staged_output / "manifest.json"
         preserved_rows = _temporarily_stamp_preserved_sources(canonical, staged_manifest, preserve_sources)
@@ -3964,7 +4028,7 @@ def _refresh_registered_root_locked(
         if pending_before_update:
             semantic_cache_snapshot = _preserve_semantic_cache_for_refresh(
                 canonical,
-                staged_output,
+                active_output,
                 semantic_cache_snapshot_path,
                 pending_before_update,
                 executable,

@@ -1,6 +1,6 @@
 # Agent Ecosystem Core (AEC)
 
-> **Development preview.** AEC is under active development and is not a stable cross-platform release. The latest published `main` check, [Hosted CI run #11](https://github.com/fipoo/agent-ecosystem-core/actions/runs/51599390151), passed seven of nine jobs and exposed four Windows test failures in each Windows job. The current 38-path local candidate addresses the Windows failures and passes **563/563** tests on Linux with Python 3.14.4 in 210.867 seconds. Hosted CI has not run this candidate yet. This source state carries no AEC reuse license; see the [licensing boundaries](docs/LICENSING.md) and [portability support matrix](docs/portability/SUPPORT_MATRIX.md) for exact scope and remaining evidence.
+> **Development preview.** AEC is under active development and is not a stable cross-platform release. Hosted CI run [#18](https://github.com/fipoo/agent-ecosystem-core/actions/runs/52484986656) passed 9/9 jobs on `testing-ai` commit `6ebe2d63800e6a97ad2a34f79c73fa1e4517af61`; the macOS 15/Python 3.11 job was rerun after cancellation and passed. Run #17 exposed a broken relative link to a generated local skill report; commit `6ebe2d6` corrected the documentation. Earlier run [#11](https://github.com/fipoo/agent-ecosystem-core/actions/runs/51599390151) on `main` passed seven of nine jobs and exposed Windows test failures. This source state carries no AEC reuse license; see the [licensing boundaries](docs/LICENSING.md) and [portability support matrix](docs/portability/SUPPORT_MATRIX.md) for exact scope and remaining evidence.
 
 **AEC always means Agent Ecosystem Core** in public product material. `AI Engineering Core` is a legacy internal name retained only where compatibility, existing paths, or history require it; it does not define AEC's product identity or licensing scope.
 
@@ -17,7 +17,7 @@ AEC is the **Agent Ecosystem Core orchestrator**: it discovers available skills,
 - **Project memory:** keep durable project facts, decisions, constraints, and next steps in the project's canonical Markdown files, following that project's own rules.
 - **Local chat memory:** optionally archive and search Codex and Claude Code histories locally, saving at session start/end, compaction, and successful Git main updates made through the client. Recall stays bounded and untrusted; AEC leaves native compaction settings unchanged. See the [local chat-memory guide](docs/CHAT_MEMORY.md).
 - **Skill management:** add, update, check, and link explicitly registered skills in supported client discovery paths while keeping AEC release files separate from local third-party copies.
-- **Verification and handoff:** connect a request to observable checks, document actual results, and carry forward unresolved blockers.
+- **Verification and handoff:** connect a request to observable checks, document actual results, and carry forward unresolved blockers. AEC architecture and QA skills hand off source-backed design, Mermaid deltas or unchanged-flow reasons, and coordinator-verified test and Graphify evidence.
 - **Workspace write guard:** optional client hooks check that future AEC writer calls stay within the registered active project and preserve native approval. The hooks do not create a writer or change sandbox or mount permissions.
 - **Portability:** use paths relative to the AEC installation where possible, and let the user choose separate AEC, state, and client-profile locations.
 
@@ -260,10 +260,10 @@ AEC is still under development and is not presented as a stable cross-platform r
 
 | Area | Current evidence | Status |
 |---|---|---|
-| Linux | The current candidate passed the same unit-test command used by CI: **563/563** in 210.867 seconds on Linux / Python 3.14.4. Hosted Linux jobs have not run against this candidate. | Local PASS; hosted candidate pending |
-| macOS | No native macOS run exists for this candidate. | NOT VERIFIED for candidate |
-| Windows | The current candidate fixes the four failures reported by both Windows jobs in run [#11](https://github.com/fipoo/agent-ecosystem-core/actions/runs/51599390151). No native Windows run exists for this candidate. | NOT VERIFIED for candidate |
-| Hosted CI | Run [#11](https://github.com/fipoo/agent-ecosystem-core/actions/runs/51599390151) on pushed commit `707acdf26375a3b3394b6f2c2114ea40418cab61` passed 7/9 jobs; both Windows jobs failed four tests each. The current candidate needs a fresh run on its exact published ref. | Candidate run pending |
+| Linux | Hosted run [#18](https://github.com/fipoo/agent-ecosystem-core/actions/runs/52484986656) passed Ubuntu 22.04/24.04, Debian 13, Fedora 45, and Arch jobs on `6ebe2d6`. | PASS |
+| macOS | Hosted run [#18](https://github.com/fipoo/agent-ecosystem-core/actions/runs/52484986656) passed macOS 15 arm64 and Intel jobs on `6ebe2d6`; the arm64 job passed after a cancellation retry. | PASS |
+| Windows | Hosted run [#18](https://github.com/fipoo/agent-ecosystem-core/actions/runs/52484986656) passed Windows 2022/Python 3.11 and Windows 2025/Python 3.14 on `6ebe2d6`. | PASS |
+| Hosted CI | Run #18 passed **9/9 jobs** on `testing-ai` commit `6ebe2d63800e6a97ad2a34f79c73fa1e4517af61`. Run #17's documentation-link failure was corrected before #18. | PASS |
 | Skill provenance and licensing | The manifest records 13 assistant-generated skills as `aec_local_only` with `generated_output_no_license_grant`; 47 AEC source entries use `source_attribution_not_asserted`. The root AEC license remains intentionally unselected. | Source-only publication carries no AEC reuse license; rights clearance is not claimed |
 
 The automated test suite can be run from the repository root:
@@ -283,7 +283,9 @@ For the MacBook check, use the isolated variables and commands in [MACOS_SMOKE_T
 
 ## Project notes
 
-- [System architecture](ARCHITECTURE.md)
+- [System architecture parent](ARCHITECTURE.md)
+- [Architecture update index](docs/architecture-updates/INDEX.md)
+- [Latest AEC rules, skill evidence, and lifecycle update](docs/architecture-updates/2026-12-29-aec-rules-lifecycle.md)
 - [Installation and troubleshooting guide](docs/INSTALLATION.md)
 - [GitHub repository preparation](docs/GITHUB_REPOSITORY.md)
 - [macOS portability smoke test](docs/portability/MACOS_SMOKE_TEST.md)

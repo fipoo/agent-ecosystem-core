@@ -2,7 +2,7 @@
 
 `AI Engineering Core` is a legacy internal name only. Public product identity and license scope use **Agent Ecosystem Core (AEC)**.
 
-**Status:** Reverse-engineered from the installed AEC 1.0.0 source and state observed on 2026-12-12. This describes the current implementation. Client integration examples do not guarantee that every client exposes every capability.
+**Current-state parent:** Checkpoint 2026-12-29 on `testing-ai` (`d35967c`); the rule and documentation changes here are uncommitted, and `main` remains at `b7eb27c`. Runtime maps and capability details retain the 2026-12-12 source-review baseline; see the [architecture update index](docs/architecture-updates/INDEX.md) for later verified deltas.
 
 ## What AEC is
 
@@ -322,7 +322,7 @@ The flow selects these skills when their triggers match; it does not load every 
 | Completion claim | `verification-before-completion` | Confirm evidence supports the claim that work is fixed or complete. |
 | Release or handoff | `aec-release-readiness` | Decide whether a requested release or phase meets its acceptance criteria. |
 
-Additional skills join only when their triggers apply: `aec-project-discovery` for unfamiliar repositories, `aec-product-requirements` for new product scope, `aec-architecture` for consequential design choices, `writing-plans`/`executing-plans` for multi-step plans, debugging skills for defects, and code-review skills when requesting or responding to review. The complete installed inventory and descriptions are in [`reports/SKILLS_CATALOG.md`](reports/SKILLS_CATALOG.md).
+Additional skills join only when their triggers apply: `aec-project-discovery` for unfamiliar repositories, `aec-product-requirements` for new product scope, `aec-architecture` for consequential design choices, `writing-plans`/`executing-plans` for multi-step plans, debugging skills for defects, and code-review skills when requesting or responding to review. Use `aec skill list` for the installed inventory and descriptions; AEC also generates `reports/SKILLS_CATALOG.md` under its configured state home, outside the source checkout.
 
 ### Project discovery, initialization, and adoption
 
@@ -356,7 +356,7 @@ The shared `scripts/skill_components.py` validator enforces the rights/distribut
 
 The AEC `skills/` directory and each managed skill folder must be real directories. If either is replaced by a symlink, the integrity status is `unsafe_symlink`; add, update, and remove refuse the operation even with `--force` rather than traversing the linked directory.
 
-Successful add, update, update-all, remove, and reviewed AEC release updates refresh `reports/SKILLS_CATALOG.md` from the current inventory. If catalog generation fails after a skill operation committed, the command reports a catalog warning alongside the committed operation result.
+Successful add, update, update-all, remove, and reviewed AEC release updates refresh the generated `reports/SKILLS_CATALOG.md` under the configured AEC state home from the current inventory. If catalog generation fails after a skill operation committed, the command reports a catalog warning alongside the committed operation result.
 
 ```mermaid
 sequenceDiagram
@@ -545,3 +545,37 @@ Both scripts write to the ignored `images-render/` directory. A fresh clone can 
 - Component responsibilities were checked against `scripts/aec`, `scripts/skill_manager.py`, `scripts/quality.py`, `manifest.json`, the Codex adapter, policy files, relevant AEC skills, and the integration report.
 - Historical correction: Graphify was used on the selected `skills/` subtree (92 files; 14 code and 78 documents). Its output was initially stored under `skills/graphify-out/`; on 2026-12-15 the complete directory was relocated to external AEC graph storage keyed to that subtree. The historical health check reported 2 dangling-endpoint edges and parallel-edge collapses; treat graph relationships as leads and verify them against source. The agent API did not expose usage counters; Graphify zero values are recorded as placeholders and do not indicate zero token or monetary cost.
 - The system/component diagram and runtime sequences are source-checked documentation. They do not prove that a fresh client session loaded every skill or that any optional MCP/browser/desktop/image tool is active.
+
+## AEC change, test, and documentation lifecycle
+
+This flow governs changes to AEC itself. It keeps each task tied to current Graphify evidence, the `testing-ai` branch, tests, and a concise architecture update. A blocked or incomplete check leaves the task open and the successor unprepared. A main-readiness report is evidence for review; it is not permission to update `main`.
+
+The `aec-architecture` and `aec-quality-assurance` skills provide component-scoped design and acceptance handoffs for this lifecycle: source-backed design, Mermaid deltas or unchanged-flow reasons, and coordinator-owned test and Graphify acceptance. They point back to this parent flow; skill routing alone does not prove live client activation or task acceptance.
+
+```mermaid
+flowchart TD
+    U["AEC change request"] --> G["Coordinator queries AEC Graphify"]
+    G -->|READY/CURRENT| T["Create bounded task and acceptance evidence"]
+    G -->|BLOCKED| X["Inspect source, coverage, query scope and retry evidence"]
+    X -->|resolved| G
+    T --> I["Implement on testing-ai"]
+    I --> C["Run focused tests"]
+    C -->|fail| F["Repair and rerun affected tests"]
+    F --> C
+    C -->|pass| D["Update parent, index, Mermaid record and README"]
+    D --> R["Refresh affected AEC Graphify sources"]
+    R -->|pending or BLOCKED| S["Diagnose source, cache or coverage cause"]
+    S -->|fixed source or config| R
+    S -->|implementation repair needed| I
+    R -->|published and CURRENT| Q["Run focused query and verify primary sources"]
+    Q -->|BLOCKED| S
+    Q -->|READY| V["Verify task evidence; prepare successor"]
+    V -->|more tasks| T
+    V -->|final task| Z["Run final integration tests and Graphify closeout"]
+    Z --> E["Report exact refs, CI state, rights and blockers"]
+    E --> A{"Separate user authorization for a main action?"}
+    A -->|No| H["Stay on testing-ai; main remains unchanged"]
+    A -->|Yes, for one action| M["Perform only that authorized action"]
+```
+
+The matching update record and index live in [`docs/architecture-updates/`](docs/architecture-updates/INDEX.md). The record carries concise task and evidence pointers; detailed test output stays in the verification record or linked run artifacts.
