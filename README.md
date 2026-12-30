@@ -1,6 +1,6 @@
 # Agent Ecosystem Core (AEC)
 
-> **Development preview.** AEC is under active development and is not a stable cross-platform release. Hosted CI run [#14](https://github.com/fipoo/agent-ecosystem-core/actions/runs/52280591583) passed 9/9 jobs on `testing-ai` commit `d35967c003874a3aeed48d814c13525624c71cdb`. The current uncommitted worktree on that branch passes **571/571** local tests in 227.362 seconds; Hosted CI has not run on this exact worktree. Earlier run [#11](https://github.com/fipoo/agent-ecosystem-core/actions/runs/51599390151) on `main` passed seven of nine jobs and exposed Windows test failures. This source state carries no AEC reuse license; see the [licensing boundaries](docs/LICENSING.md) and [portability support matrix](docs/portability/SUPPORT_MATRIX.md) for exact scope and remaining evidence.
+> **Development preview.** AEC is under active development and is not a stable cross-platform release. Hosted CI run [#18](https://github.com/fipoo/agent-ecosystem-core/actions/runs/52484986656) passed 9/9 jobs on `testing-ai` commit `6ebe2d63800e6a97ad2a34f79c73fa1e4517af61`; the macOS 15/Python 3.11 job was rerun after cancellation and passed. Run #17 exposed a broken relative link to a generated local skill report; commit `6ebe2d6` corrected the documentation. Earlier run [#11](https://github.com/fipoo/agent-ecosystem-core/actions/runs/51599390151) on `main` passed seven of nine jobs and exposed Windows test failures. This source state carries no AEC reuse license; see the [licensing boundaries](docs/LICENSING.md) and [portability support matrix](docs/portability/SUPPORT_MATRIX.md) for exact scope and remaining evidence.
 
 **AEC always means Agent Ecosystem Core** in public product material. `AI Engineering Core` is a legacy internal name retained only where compatibility, existing paths, or history require it; it does not define AEC's product identity or licensing scope.
 
@@ -260,10 +260,10 @@ AEC is still under development and is not presented as a stable cross-platform r
 
 | Area | Current evidence | Status |
 |---|---|---|
-| Linux | The current uncommitted worktree passed **571/571** tests in 227.362 seconds. Hosted CI has not run on this exact worktree. | Local PASS; hosted current worktree NOT RUN |
-| macOS | Hosted run [#14](https://github.com/fipoo/agent-ecosystem-core/actions/runs/52280591583) passed the macOS jobs on base commit `d35967c`; those jobs do not cover the current uncommitted worktree. | Current worktree NOT VERIFIED |
-| Windows | Hosted run [#14](https://github.com/fipoo/agent-ecosystem-core/actions/runs/52280591583) passed both Windows jobs on base commit `d35967c`; those jobs do not cover the current uncommitted worktree. | Current worktree NOT VERIFIED |
-| Hosted CI | Run #14 passed 9/9 jobs on `testing-ai` commit `d35967c003874a3aeed48d814c13525624c71cdb`. Hosted CI has not run on the current uncommitted changes. | Current worktree NOT RUN |
+| Linux | Hosted run [#18](https://github.com/fipoo/agent-ecosystem-core/actions/runs/52484986656) passed Ubuntu 22.04/24.04, Debian 13, Fedora 45, and Arch jobs on `6ebe2d6`. | PASS |
+| macOS | Hosted run [#18](https://github.com/fipoo/agent-ecosystem-core/actions/runs/52484986656) passed macOS 15 arm64 and Intel jobs on `6ebe2d6`; the arm64 job passed after a cancellation retry. | PASS |
+| Windows | Hosted run [#18](https://github.com/fipoo/agent-ecosystem-core/actions/runs/52484986656) passed Windows 2022/Python 3.11 and Windows 2025/Python 3.14 on `6ebe2d6`. | PASS |
+| Hosted CI | Run #18 passed **9/9 jobs** on `testing-ai` commit `6ebe2d63800e6a97ad2a34f79c73fa1e4517af61`. Run #17's documentation-link failure was corrected before #18. | PASS |
 | Skill provenance and licensing | The manifest records 13 assistant-generated skills as `aec_local_only` with `generated_output_no_license_grant`; 47 AEC source entries use `source_attribution_not_asserted`. The root AEC license remains intentionally unselected. | Source-only publication carries no AEC reuse license; rights clearance is not claimed |
 
 The automated test suite can be run from the repository root:

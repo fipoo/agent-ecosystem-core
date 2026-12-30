@@ -1,8 +1,8 @@
 # AEC rules and architecture update lifecycle
 
-**State:** AEC-RULES-01 through 05 are verified. Task 06's full local AEC suite passed; current Hosted CI remains `NOT RUN` for this uncommitted worktree.
+**State:** AEC-RULES-01 through 06 are verified. Hosted CI run #18 passed 9/9 jobs on the exact `testing-ai` candidate; final Graphify evidence is recorded in the linked verification entry.
 **Scope:** AEC repository only.
-**Branch/ref:** `testing-ai` at `d35967c003874a3aeed48d814c13525624c71cdb`, with uncommitted local changes. `main` and `origin/main` remain at `b7eb27c6625e85efcbc026fd147cfd303f7f5125`.
+**Branch:** `testing-ai`. The source-fix commit covered by Hosted CI #18 is `6ebe2d63800e6a97ad2a34f79c73fa1e4517af61`. `origin/main` is now `ec4842687f5fb01a9050ff1ec11612ec44f72ac5` after PR #1; local `main` remains at `b7eb27c6625e85efcbc026fd147cfd303f7f5125`.
 **Parent:** [AEC architecture](../../ARCHITECTURE.md) · [update index](INDEX.md)
 
 ## Accepted task checkpoints
@@ -14,7 +14,7 @@
 | AEC-RULES-03 | VERIFIED; AEC-only branch and documentation policy regression passed 1/1 in AEC run `d93b23d32a0a492f80d345754305aba9` | `READY/CURRENT`, SHA `a93495553cfb616f74d49a2134039e64fae037aa870bc83311477e718d86e8a4`, zero pending; focused policy seed `READY`, 5/5 | No runtime flow change; adds repository-scoped governance | `NO_NEW_COMPONENTS` |
 | AEC-RULES-04 | VERIFIED; parent, index, record, README links, AEC-only Graphify include fix, active-shard cache capture, and new-source discovery fixes added; Graphify registry suite passed 104/104 and template/docs suite passed 30/30 ([evidence](../../docs/VERIFICATION_RECORD.md#2026-12-29-aec-rules-04-graphify-closeout)) | `READY/CURRENT`; exact SHA and focused query evidence are recorded in the linked verification entry | Adds the lifecycle diagram below and links it to the parent | `NO_NEW_COMPONENTS` |
 | AEC-RULES-05 | `VERIFIED/PASS`; template and routing suite passed 89/89; live activation not claimed | Focused Graphify query is `READY`; exact evidence is in the [verification entry](../../docs/VERIFICATION_RECORD.md#aec-rules-05-skill-evidence-handoff-2026-12-29) | No runtime-flow change; the existing parent lifecycle diagram remains current | `NO_NEW_COMPONENTS` |
-| AEC-RULES-06 | `VERIFIED/PASS`; Task 05 dependency accepted and full local AEC suite passed 571/571 in 227.362 seconds | Final Graphify refresh/query and exact evidence are in the [verification entry](../../docs/VERIFICATION_RECORD.md#aec-rules-06-final-local-acceptance-2026-12-29); Hosted CI for this uncommitted worktree is `NOT RUN` | No flow change; successor gate remains in the parent diagram | `NO_NEW_COMPONENTS` |
+| AEC-RULES-06 | `VERIFIED/PASS`; full local AEC suite passed 571/571 and Hosted CI run #18 passed 9/9 on `6ebe2d6` | Final Graphify refresh/query and exact evidence are in the [verification entry](../../docs/VERIFICATION_RECORD.md#aec-rules-06-final-local-acceptance-2026-12-29) | No flow change; successor gate remains in the parent diagram | `NO_NEW_COMPONENTS` |
 
 ## Mermaid delta
 
@@ -32,10 +32,10 @@ flowchart LR
 
 ## Publication and verification state
 
-- **Hosted CI:** `NOT RUN` for these uncommitted changes. Historical Hosted CI run #14 tested commit `d35967c`; it does not include this local diff. It is not evidence for the current candidate.
-- **Main boundary:** no commit, push, merge, or `main` change is part of this update. Any future main action needs separate user authorization.
+- **Hosted CI:** Run [#18](https://github.com/fipoo/agent-ecosystem-core/actions/runs/52484986656) passed **9/9 jobs** on exact commit `6ebe2d63800e6a97ad2a34f79c73fa1e4517af61`. Run #17 exposed the generated-report link issue; the architecture link fix in `6ebe2d6` was included in #18.
+- **Main boundary:** No change from this candidate has been merged. The user retains the merge decision; opening a pull request will not update `main`.
 - **Capability evidence:** VS Code remote control is active and the focused VS Code window is visible; no permission dialog is present. `ai.delegate` is `READY` only from caller-reported session fields (`CALLER_REPORTED_NOT_INDEPENDENTLY_VERIFIED`). Effective worker model/effort and live skill activation remain unverified; no provider or model was changed.
 - **Task 05:** `aec-architecture` and `aec-quality-assurance` now carry AEC-specific evidence handoffs while deferring shared order to `core/ENGINEERING_RULES.md`. Focused template/routing tests passed 89/89; routing passed direct AEC-change, QA-review, and unrelated negative-control cases. `aec skill check` is `HEALTHY`; live skill activation remains `NOT CHECKED` and is not claimed.
-- **Task 06:** The coordinator-owned full AEC suite passed 571/571 in 227.362 seconds, exit 0, cleanup complete. Local Linux evidence does not replace Hosted CI for the current uncommitted worktree.
-- **Graphify review:** AEC Graphify is `READY/CURRENT`, with no pending indexed sources or semantic documents. The final Task 06 focused query is `READY` at depth 1 / budget 1,800 with no truncation or budget overflow; exact final hash/query is in the linked verification entry.
-- **Next action:** Task 05 and Task 06 are verified locally; Hosted CI is `NOT RUN` for the current uncommitted worktree. No commit, push, merge, or `main` action was performed.
+- **Task 06:** The coordinator-owned full AEC suite passed 571/571 in 227.362 seconds, exit 0, cleanup complete. Hosted CI #18 passed the exact `testing-ai` candidate across Linux, macOS, and Windows.
+- **Graphify review:** Final AEC Graphify freshness, hash, and focused-query evidence are recorded in the linked verification entry.
+- **Next action:** The user can review the `testing-ai` candidate and decide whether to merge it into `main`; no merge or `main` change was performed.
