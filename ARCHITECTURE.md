@@ -2,7 +2,7 @@
 
 `AI Engineering Core` is a legacy internal name only. Public product identity and license scope use **Agent Ecosystem Core (AEC)**.
 
-**Current-state parent:** Checkpoint 2026-12-29 on `testing-ai` (`d35967c`); the rule and documentation changes here are uncommitted, and `main` remains at `b7eb27c`. Runtime maps and capability details retain the 2026-12-12 source-review baseline; see the [architecture update index](docs/architecture-updates/INDEX.md) for later verified deltas.
+**Current-state parent:** Checkpoint 2026-12-30. PR #2's `testing-ai` head `0c99589` merged into `main` as `995bc53`; this checkout remains on `testing-ai` at `0c99589` with the current rules and README update in progress. Runtime maps and capability details retain the 2026-12-12 source-review baseline; see the [architecture update index](docs/architecture-updates/INDEX.md) for later verified deltas.
 
 ## What AEC is
 
@@ -552,6 +552,8 @@ This flow governs changes to AEC itself. It keeps each task tied to current Grap
 
 The `aec-architecture` and `aec-quality-assurance` skills provide component-scoped design and acceptance handoffs for this lifecycle: source-backed design, Mermaid deltas or unchanged-flow reasons, and coordinator-owned test and Graphify acceptance. They point back to this parent flow; skill routing alone does not prove live client activation or task acceptance.
 
+Before opening or updating an AEC pull request, inspect its full diff against the target base. The title names the overall change, and the body lists every included feature and fix with the affected behavior, documentation/tests, exact refs, verification, Graphify state, rights/provenance impact, and blockers. Refresh the description after each push and keep merge authorization separate.
+
 ```mermaid
 flowchart TD
     U["AEC change request"] --> G["Coordinator queries AEC Graphify"]
@@ -573,7 +575,8 @@ flowchart TD
     V -->|more tasks| T
     V -->|final task| Z["Run final integration tests and Graphify closeout"]
     Z --> E["Report exact refs, CI state, rights and blockers"]
-    E --> A{"Separate user authorization for a main action?"}
+    E --> P["Write full-scope PR title and feature summary"]
+    P --> A{"Separate user authorization for a main action?"}
     A -->|No| H["Stay on testing-ai; main remains unchanged"]
     A -->|Yes, for one action| M["Perform only that authorized action"]
 ```

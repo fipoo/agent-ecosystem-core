@@ -350,6 +350,41 @@ class TemplateTests(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, rules)
 
+    def test_aec_pull_request_metadata_describes_the_complete_diff(self):
+        rules=(ROOT/'core/ENGINEERING_RULES.md').read_text(encoding="utf-8").lower()
+        publication=(ROOT/'docs/GITHUB_REPOSITORY.md').read_text(encoding="utf-8").lower()
+        for phrase in [
+            'before opening or updating an aec pull request',
+            'inspect the complete diff against its target base',
+            'title that summarizes the whole change',
+            'describe every included feature and fix in the body',
+            'exact head/base refs',
+            'do not call a change documentation-only when code or tests are included',
+            'does not authorize a merge or another git action',
+        ]:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, rules)
+        self.assertIn('complete diff against the target base', publication)
+        self.assertIn('describe every included feature and fix', publication)
+
+    def test_readme_starts_with_plain_language_orientation_and_quick_start(self):
+        readme=(ROOT/'README.md').read_text(encoding="utf-8")
+        lower=readme.lower()
+        self.assertLess(readme.index('## What AEC does'), 1200)
+        self.assertLess(readme.index('## Quick start'), readme.index('## Useful commands'))
+        for phrase in [
+            '## What AEC does',
+            '## Quick start',
+            '## How a request flows',
+            'The active AI client controls its model, provider, skill activation, tools, account access, and permissions.',
+            'python3 scripts/aec doctor',
+            'python3 scripts/aec scan /path/to/project',
+            'docs/architecture-updates/INDEX.md',
+            'docs/INSTALLATION.md',
+        ]:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase.lower(), lower)
+
     def test_aec_architecture_parent_index_and_update_record_are_linked(self):
         parent=ROOT/'ARCHITECTURE.md'
         index=ROOT/'docs/architecture-updates/INDEX.md'
