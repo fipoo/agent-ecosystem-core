@@ -16,7 +16,7 @@ if len(sys.argv) >= 3 and sys.argv[1:3] == ['usage','hook']:
  sys.exit(cli_main(sys.argv[3]))
 import argparse, json, os, platform, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path, PurePosixPath
-from paths import resolve_aec_home, resolve_codex_home, resolve_claude_config_dir, resolve_state_home, resolve_default_state_home, resolve_agents_skills_home
+from paths import resolve_aec_home, resolve_codex_home, resolve_claude_config_dir, resolve_state_home, resolve_default_state_home, resolve_agents_skills_home, resolve_external_skills_home
 from skill_components import validate_skill_distribution_rights, validate_skill_release_rights
 H=Path.home(); ROOT=resolve_aec_home(__file__); CODEX_HOME=resolve_codex_home(H); CLAUDE_HOME=resolve_claude_config_dir(H); STATE_ROOT=resolve_state_home(ROOT,H); AGENTS_SKILLS_HOME=resolve_agents_skills_home(H); REG=STATE_ROOT/'installation/registry.json'; PROJ=STATE_ROOT/'registry/projects.json'
 EXCLUDES={'.git','node_modules','vendor','dist','build','coverage','.venv','__pycache__','.next','target'}
@@ -60,13 +60,13 @@ def registry_errors(data):
  return errors
 def portable_ref(path):
  path=Path(path).resolve()
- roots=[('state',STATE_ROOT),('aec',ROOT),('codex',CODEX_HOME),('claude',CLAUDE_HOME),('agents',AGENTS_SKILLS_HOME.parent)]
+ roots=[('external_skills',resolve_external_skills_home(ROOT)),('state',STATE_ROOT),('aec',ROOT),('codex',CODEX_HOME),('claude',CLAUDE_HOME),('agents',AGENTS_SKILLS_HOME.parent)]
  for name,base in roots:
   try:return {'root':name,'path':path.relative_to(Path(base).resolve()).as_posix()}
   except ValueError:pass
  return {'root':'absolute','path':str(path)}
 def resolve_ref(ref):
- roots={'state':STATE_ROOT,'aec':ROOT,'codex':CODEX_HOME,'claude':CLAUDE_HOME,'agents':AGENTS_SKILLS_HOME.parent}
+ roots={'external_skills':resolve_external_skills_home(ROOT),'state':STATE_ROOT,'aec':ROOT,'codex':CODEX_HOME,'claude':CLAUDE_HOME,'agents':AGENTS_SKILLS_HOME.parent}
  if not isinstance(ref,dict) or not isinstance(ref.get('root'),str) or not isinstance(ref.get('path'),str): raise ValueError('invalid portable path reference')
  if ref['root']=='absolute':return Path(ref['path']).resolve()
  if ref['root'] not in roots:raise ValueError('unknown portable path root')
@@ -74,8 +74,9 @@ def resolve_ref(ref):
  try:target.relative_to(base)
  except ValueError:raise ValueError('portable path escapes its root')
  return target
-def backup(paths,label='config'):
- d=STATE_ROOT/'backups'/(time.strftime('%Y%m%d-%H%M%S')+'-'+str(time.time_ns()%1000000000).zfill(9))
+def backup(paths,label='config',backup_root=None):
+ backup_root=Path(backup_root) if backup_root is not None else STATE_ROOT/'backups'
+ d=backup_root/(time.strftime('%Y%m%d-%H%M%S')+'-'+str(time.time_ns()%1000000000).zfill(9))
  d.mkdir(parents=True,exist_ok=True); items=[]
  for p in paths:
   p=Path(p)
@@ -354,7 +355,9 @@ def _skill_components(root, manifest=None, scope=None):
   result.append(name)
  return result
 def _integrated_skill_names(root):
- names=set(_skill_components(root,scope={'aec_bundle','aec_local_only','local_external'}))
+ # Third-party skills are discovered from client-owned external roots. Never
+ # source or relink their payloads from inside the AEC checkout.
+ names=set(_skill_components(root,scope={'aec_bundle','aec_local_only'}))
  state=readj(STATE_ROOT/'installation/skills.json',{'schema_version':1,'managed':{}})
  managed=state.get('managed') if isinstance(state,dict) else None
  if not isinstance(managed,dict): raise ValueError('AEC managed skill registry is malformed')
@@ -854,10 +857,23 @@ def main():
  graph_register.add_argument('root',help='existing project root to register')
  graph_register.add_argument('--label',help='optional display label for this project root')
  graph_register.add_argument('--json',action='store_true',help=argparse.SUPPRESS)
+ graph_register_many=graph_sp.add_parser('register-many',help='preview or register up to 64 explicit project roots per request')
+ graph_register_many.add_argument('roots',nargs='+',help='existing project roots supplied explicitly; no directory scan is performed')
+ graph_register_many.add_argument('--dry-run',action='store_true',help='show canonical roots, aliases, and missing paths without writing state')
+ graph_register_many.add_argument('--json',action='store_true',help=argparse.SUPPRESS)
  graph_status=graph_sp.add_parser('status',help='show registered Graphify roots without scanning project sources')
  graph_status.add_argument('--json',action='store_true',help=argparse.SUPPRESS)
  graph_sync=graph_sp.add_parser('sync',help='incrementally refresh registered shards and reconcile the parent index')
  graph_sync.add_argument('--json',action='store_true',help=argparse.SUPPRESS)
+ graph_schedule=graph_sp.add_parser('schedule',help='inspect, install, or remove the opt-in user-level Graphify sweep schedule')
+ graph_schedule_sp=graph_schedule.add_subparsers(dest='schedule_action',required=True)
+ graph_schedule_sp.add_parser('status',help='show whether the native user-level Graphify schedule is installed')
+ graph_schedule_install=graph_schedule_sp.add_parser('install',help='install an opt-in user-level schedule for registered-root sweeps')
+ graph_schedule_install.add_argument('--interval-hours',type=int,required=True,help='repeat interval from 1 to 23 hours')
+ graph_schedule_sp.add_parser('remove',help='remove only the verified AEC-owned user-level schedule')
+ graph_schedule_run=graph_schedule_sp.add_parser('run',help='run one bounded sync against an external Graphify storage root')
+ graph_schedule_run.add_argument('--graph-home',required=True,help='absolute external Graphify storage root')
+ graph_schedule_run.add_argument('--aec-schedule-owner',choices=('aec-graph-schedule-v1',),help=argparse.SUPPRESS)
  graph_storage=graph_sp.add_parser('storage',help='show allocated Graphify storage and quota thresholds')
  graph_storage.add_argument('root',nargs='?',help='optional selected project root for per-project usage')
  graph_storage.add_argument('--json',action='store_true',help=argparse.SUPPRESS)
@@ -873,7 +889,7 @@ def main():
  graph_query.add_argument('root',help='selected project root; must have an external Graphify shard')
  graph_query.add_argument('question',help='bounded Graphify query for the selected project')
  graph_query.add_argument('--depth',type=int,default=1,help='maximum traversal depth (1-6; default 1; set 2-6 explicitly for broader traversal)')
- graph_query.add_argument('--budget',type=int,default=10000,help='total token budget shared across selected and sibling shards (default 10000; selected-shard recovery may grow to 20000)')
+ graph_query.add_argument('--budget',type=int,default=None,help='optional explicit token budget; omitted uses Graphify native defaults for each queried shard')
  graph_query.add_argument('--seed',action='append',default=[],help='task-relevant Graphify node ID for a focused query; may be repeated')
  graph_query.add_argument('--temporary-view',action='store_true',help='query relevant linked shards through a quota-checked temporary merged view')
  graph_query.add_argument('--json',action='store_true',help='emit the complete machine-readable query result')
@@ -1029,11 +1045,16 @@ def main():
   return run_memory_command(a,ROOT,H)
  if c=='graph':
   sys.path.insert(0,str(ROOT/'scripts'))
-  from graphify_registry import _link_current_status, _registry_file, _root_readiness_blockers, _semantic_pending_documents, add_cross_shard_link, load_registry, parent_graph_status, query_parent_first, refresh_registered_root, register_root, render_query_summary, resolve_registered_root, restore_graph_snapshot, storage_usage, sync_registered_graphs
+  from graphify_registry import _link_current_status, _registry_file, _root_readiness_blockers, _semantic_pending_documents, add_cross_shard_link, load_registry, parent_graph_status, query_parent_first, refresh_registered_root, register_root, register_roots, render_query_summary, resolve_registered_root, restore_graph_snapshot, storage_usage, sync_registered_graphs
   try:
-   if a.graph_action=='register':
+   if a.graph_action=='schedule':
+    from graph_schedule import cli_main as graph_schedule_main
+    return graph_schedule_main(a)
+   elif a.graph_action=='register':
     record=register_root(a.root,label=a.label)
     result={'status':'REGISTERED','root':record}
+   elif a.graph_action=='register-many':
+    result=register_roots(a.roots,dry_run=a.dry_run)
    elif a.graph_action=='refresh':
     result=refresh_registered_root(a.root,preserve_sources=a.preserve_source)
    elif a.graph_action=='rollback':
@@ -1047,7 +1068,7 @@ def main():
     result=query_parent_first(a.root,a.question,depth=a.depth,budget=a.budget,seeds=seeds,temporary_view=a.temporary_view)
     result['seeds']=seeds
    elif a.graph_action=='storage':
-    result={'status':'OK','storage':storage_usage(project_root=a.root) if a.root else storage_usage()}
+    result={'status':'OK','storage':storage_usage(project_root=a.root,include_breakdown=bool(a.root)) if a.root else storage_usage()}
     if result['storage']['status']=='LIMIT': result['status']='LIMIT'
     elif result['storage']['status']=='WARNING': result['status']='WARNING'
    elif a.graph_action=='sync':
@@ -1168,7 +1189,8 @@ def main():
   from skill_manager import check as check_skills, manage, manage_all, manage_registered_all, sync_catalog
   from skill_sources import apply_local_patches, materialize_github_skill, materialize_github_skills
   def backup_skill(paths,label):
-   return backup([*paths,STATE_ROOT/'reports/SKILLS_CATALOG.md'],label)
+   return backup([*paths,STATE_ROOT/'reports/SKILLS_CATALOG.md'],label,
+                 resolve_external_skills_home(ROOT).parent/'backups')
   try:
    if a.skill_action=='check':
     result=check_skills(ROOT,H)
@@ -1382,28 +1404,30 @@ def main():
  if c=='backup':
   paths=[CODEX_HOME/'AGENTS.md']+list((CODEX_HOME/'skills').glob('aec-*'))+list((AGENTS_SKILLS_HOME).glob('aec-*'))+list((CLAUDE_HOME/'skills').glob('aec-*')); print(backup(paths,'manual')); return 0
  if c=='rollback':
-  backup_root=(STATE_ROOT/'backups').resolve()
+  backup_roots=[(STATE_ROOT/'backups').resolve(),
+                (resolve_external_skills_home(ROOT).parent/'backups').resolve()]
+  backup_roots=list(dict.fromkeys(backup_roots))
   if a.path=='.':
-   manifests=sorted(backup_root.glob('*/manifest.json'))
+   manifests=sorted((manifest for backup_root in backup_roots
+                     for manifest in backup_root.glob('*/manifest.json')),
+                    key=lambda path:path.stat().st_mtime)
   else:
    selected=Path(a.path).expanduser().resolve()
    if selected.is_file() and selected.name=='manifest.json':selected=selected.parent
-   try:selected.relative_to(backup_root)
-   except ValueError:
-    print('Rollback refused; select a backup directory inside '+str(backup_root),file=sys.stderr); return 2
+   if not any(selected==backup_root or backup_root in selected.parents for backup_root in backup_roots):
+    print('Rollback refused; select a backup directory inside a managed backup root.',file=sys.stderr); return 2
    manifest=selected/'manifest.json'
    if manifest.is_symlink() or not manifest.is_file():
     print('Rollback backup manifest is missing or unsafe: '+str(manifest),file=sys.stderr); return 2
    manifests=[manifest]
   if not manifests:print('No backup manifest found.',file=sys.stderr); return 2
   manifest_path=manifests[-1].resolve()
-  try:manifest_path.relative_to(backup_root)
-  except ValueError:
-   print('Rollback refused; manifest resolves outside the managed backup directory.',file=sys.stderr); return 2
+  if not any(backup_root in manifest_path.parents for backup_root in backup_roots):
+   print('Rollback refused; manifest resolves outside managed backup directories.',file=sys.stderr); return 2
   m=readj(manifest_path,None)
   if not isinstance(m,dict) or not isinstance(m.get('items'),list) or not m['items']:
    print('Rollback backup manifest is invalid or empty.',file=sys.stderr); return 2
-  allowed_roots=[CODEX_HOME.resolve(),AGENTS_SKILLS_HOME.resolve(),CLAUDE_HOME.resolve(),STATE_ROOT.resolve(),ROOT.resolve()]
+  allowed_roots=[CODEX_HOME.resolve(),AGENTS_SKILLS_HOME.resolve(),CLAUDE_HOME.resolve(),STATE_ROOT.resolve(),ROOT.resolve(),resolve_external_skills_home(ROOT).resolve()]
   for item in m['items']:
    if not isinstance(item,dict) or item.get('kind') not in ('file','symlink','absent') or not isinstance(item.get('existed'),bool):
     print('Rollback backup manifest contains an invalid item.',file=sys.stderr); return 2

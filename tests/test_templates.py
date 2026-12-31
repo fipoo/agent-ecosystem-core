@@ -236,7 +236,8 @@ class TemplateTests(unittest.TestCase):
                 self.assertIn('rights metadata', source)
                 self.assertIn('workflow order', source)
                 self.assertTrue('do not install automatically' in source
-                                or 'do not install skills automatically' in source)
+                                or 'do not install skills automatically' in source
+                                or 'do not install graphify or skills automatically' in source)
 
         worker_sources = [
             ROOT/'adapters/codex/agents/aec-worker.toml',
@@ -268,7 +269,7 @@ class TemplateTests(unittest.TestCase):
 
     def test_docs_explain_bounded_graphify_and_retrievable_test_logs(self):
         graph_docs = (ROOT/'README.md').read_text(encoding="utf-8").lower() + (ROOT/'core/PROJECT_DISCOVERY.md').read_text(encoding="utf-8").lower()
-        for phrase in ('depth 1', '10,000-token', '20,000-token', 'task-matching node seed', '--json', 'truncation state'):
+        for phrase in ('depth 1', 'native default', 'path::symbol', 'same-file symbol', 'task-matching node seed', '--json', 'truncation state'):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, graph_docs)
         readme = (ROOT/'README.md').read_text(encoding="utf-8").lower()
@@ -277,7 +278,7 @@ class TemplateTests(unittest.TestCase):
         self.assertIn('8 mib per stream', readme)
         self.assertIn('excess output is drained but not retained', readme)
 
-    def test_graphify_is_installed_from_official_source_when_required_and_missing(self):
+    def test_graphify_cli_gate_blocks_when_missing_without_auto_install(self):
         core=(ROOT/'core/ENGINEERING_RULES.md').read_text(encoding="utf-8").lower()
         discovery=(ROOT/'core/PROJECT_DISCOVERY.md').read_text(encoding="utf-8").lower()
         skill=(ROOT/'skills/aec-project-discovery/SKILL.md').read_text(encoding="utf-8").lower()
@@ -286,12 +287,12 @@ class TemplateTests(unittest.TestCase):
         for source in (core,*templates):
             self.assertIn('graphify',source)
             self.assertIn('external',source)
-        details=discovery+'\n'+skill
-        for phrase in ['graphify cli','active-client skill','graphify-labs/graphify',
-                       'uv tool install graphifyy','graphify install --platform codex',
-                       'never use `graphify install --project`',
-                       'bare `graphify install`','defaults to claude code',
-                       'application dependency','lightweight','network','permissions']:
+        details='\n'.join([discovery, skill, *templates])
+        for phrase in ['graphify cli', 'record its version',
+                       'client graphify skill is optional',
+                       'stop project-specific work',
+                       'do not install graphify or skills automatically',
+                       'application dependency', 'lightweight']:
             self.assertIn(phrase,details)
         for phrase in ['no graph','corpus warning','scope-choice']:
             self.assertIn(phrase,details)
@@ -312,7 +313,8 @@ class TemplateTests(unittest.TestCase):
         for source in policy_sources[1:3]:
             for phrase in ['aec_graph_home','user data directory',
                            'project key','external graph workspace',
-                           'graphify install --platform codex', 'aec graph sync',
+                           'client graphify skill is optional',
+                           'do not install graphify or skills automatically', 'aec graph sync',
                            'read-only', 'membership edge']:
                 self.assertIn(phrase,source.lower())
             self.assertIn('graphify query',source.lower())
@@ -350,28 +352,73 @@ class TemplateTests(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, rules)
 
+    def test_aec_pull_request_metadata_describes_the_complete_diff(self):
+        rules=(ROOT/'core/ENGINEERING_RULES.md').read_text(encoding="utf-8").lower()
+        publication=(ROOT/'docs/GITHUB_REPOSITORY.md').read_text(encoding="utf-8").lower()
+        for phrase in [
+            'before opening or updating an aec pull request',
+            'inspect the complete diff against its target base',
+            'title that summarizes the whole change',
+            'describe every included feature and fix in the body',
+            'exact head/base refs',
+            'do not call a change documentation-only when code or tests are included',
+            'does not authorize a merge or another git action',
+        ]:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, rules)
+        self.assertIn('complete diff against the target base', publication)
+        self.assertIn('describe every included feature and fix', publication)
+
+    def test_readme_starts_with_plain_language_orientation_and_quick_start(self):
+        readme=(ROOT/'README.md').read_text(encoding="utf-8")
+        lower=readme.lower()
+        self.assertLess(readme.index('## What AEC does'), 1200)
+        self.assertLess(readme.index('## Quick start'), readme.index('## Useful commands'))
+        for phrase in [
+            '## What AEC does',
+            '## Quick start',
+            '## How a request flows',
+            'The active AI client controls its model, provider, skill activation, tools, account access, and permissions.',
+            'python3 scripts/aec doctor',
+            'python3 scripts/aec scan /path/to/project',
+            'docs/architecture-updates/INDEX.md',
+            'docs/INSTALLATION.md',
+        ]:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase.lower(), lower)
+
     def test_aec_architecture_parent_index_and_update_record_are_linked(self):
         parent=ROOT/'ARCHITECTURE.md'
         index=ROOT/'docs/architecture-updates/INDEX.md'
         record=ROOT/'docs/architecture-updates/2026-12-29-aec-rules-lifecycle.md'
+        graphify_record=ROOT/'docs/architecture-updates/2026-12-31-aec-graphify-incremental-isolation.md'
         readme=ROOT/'README.md'
         readme_text=readme.read_text(encoding="utf-8")
         parent_text=parent.read_text(encoding="utf-8")
         index_text=index.read_text(encoding="utf-8")
         record_text=record.read_text(encoding="utf-8")
+        graphify_record_text=graphify_record.read_text(encoding="utf-8")
         self.assertIn('[System architecture parent](ARCHITECTURE.md)', readme_text)
         self.assertIn('[Architecture update index](docs/architecture-updates/INDEX.md)', readme_text)
+        self.assertIn('[GSFI-05 update and Mermaid](docs/architecture-updates/2026-12-31-aec-graphify-incremental-isolation.md)', readme_text)
         self.assertIn('AEC change, test, and documentation lifecycle', parent_text)
+        self.assertIn('Incremental shard refresh and isolation', parent_text)
         self.assertIn('flowchart TD', parent_text)
         self.assertLess(parent_text.index('Update parent, index, Mermaid record and README'),
                         parent_text.index('Refresh affected AEC Graphify sources'))
         self.assertIn('[Open update record](2026-12-29-aec-rules-lifecycle.md)', index_text)
+        self.assertIn('[Open update record](2026-12-31-aec-graphify-incremental-isolation.md)', index_text)
         for phrase in ('AEC-RULES-01', 'AEC-RULES-06', 'Mermaid delta', 'Graphify evidence',
                        'Hosted CI', 'NO_NEW_COMPONENTS', 'Next action', '```mermaid'):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, record_text)
+        for phrase in ('GSFI-05', 'Mermaid delta', 'Graphify-registry suite passed **144/144**',
+                       'Hosted CI', 'NO_NEW_COMPONENTS', '```mermaid'):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, graphify_record_text)
         for owner, markdown in ((readme, readme_text), (parent, parent_text),
-                                (index, index_text), (record, record_text)):
+                                (index, index_text), (record, record_text),
+                                (graphify_record, graphify_record_text)):
             for target in re.findall(r'\[[^]]*\]\(([^)]+)\)', markdown):
                 if target.startswith(('http:', 'https:', '#', 'mailto:')):
                     continue

@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from skill_router import recommend_skills
+from skill_router import _RULES, _WORKFLOW_PHASE, recommend_skills
 
 
 class SkillRouterTests(unittest.TestCase):
@@ -302,11 +302,43 @@ class SkillRouterTests(unittest.TestCase):
         self.assertEqual([r["name"] for r in result["recommendations"]],
                          ["aec-linux-diagnostics", "aec-quality-assurance"])
 
+    def test_router_root_cause_work_uses_matt_without_ui_false_activation(self):
+        self.add_skills("mattpocock-diagnosing-bugs", "aec-uiux-browser", "design-taste-frontend")
+        self.set_skill_description("aec-uiux-browser", "Review and improve frontend interface usability.")
+        self.set_skill_description("design-taste-frontend", "Design polished visual systems for frontend work.")
+        result = recommend_skills(
+            self.root,
+            "Find the root cause of a false UI skill activation in the router.",
+            (self.skills,),
+        )
+        self.assertEqual(
+            [item["name"] for item in result["recommendations"]],
+            ["mattpocock-diagnosing-bugs"],
+        )
+
     def test_skill_review_ignores_generic_frontend_terms(self):
         self.add_skills("aec-quality-assurance", "design-taste-frontend")
         self.set_skill_description("design-taste-frontend", "Improve every existing frontend layout.")
         result = recommend_skills(self.root, "Analyze the existing skill in every section.", (self.skills,))
         self.assertEqual([r["name"] for r in result["recommendations"]], ["aec-quality-assurance"])
+
+    def test_frontend_availability_policy_does_not_activate_visual_design_noun(self):
+        self.add_skills("aec-uiux-browser", "design-taste-frontend")
+        self.set_skill_description("aec-uiux-browser", "Review and improve frontend interface usability.")
+        self.set_skill_description("design-taste-frontend", "Design polished visual systems for frontend work.")
+
+        for prompt in (
+            "Keep visual-design skills available for future frontend requests.",
+            "Keep visual design skills available for future frontend requests.",
+        ):
+            with self.subTest(prompt=prompt):
+                result = recommend_skills(self.root, prompt, (self.skills,))
+                self.assertEqual(result["recommendations"], [])
+
+        active = recommend_skills(
+            self.root, "Design a visual-design system for the current frontend.", (self.skills,)
+        )
+        self.assertIn("aec-uiux-browser", [item["name"] for item in active["recommendations"]])
 
     def test_prompt_anchor_joins_graph_source_to_installed_skill(self):
         project = self.root / "billing"
@@ -1035,7 +1067,372 @@ class SkillRouterTests(unittest.TestCase):
 
         concise_change = recommend_skills(project, "Implement this change and keep it minimal.", (self.skills,))
         self.assertEqual([item["name"] for item in concise_change["recommendations"]],
-                         ["aec-implementation", "ponytail", "aec-quality-assurance"])
+                         ["ponytail", "aec-implementation", "aec-quality-assurance"])
+
+    def test_phase_leads_cover_root_cause_minimal_change_and_bilingual_task_closeout(self):
+        project = self.root / "skill-phase-project"
+        project.mkdir()
+        self.add_skills("graphify", "mattpocock-diagnosing-bugs", "systematic-debugging",
+                        "ponytail", "aec-implementation", "aec-quality-assurance",
+                        "diagnosing-superpowers", "design-taste-frontend")
+        self.set_skill_description(
+            "design-taste-frontend",
+            "Use a visual design gate only for frontend layout work.",
+        )
+
+        diagnosis_prompts = (
+            "Graphify retries keep failing after repeated fixes; the root cause is unclear.",
+            "Retry Graphify tetap gagal setelah beberapa perbaikan; akar masalahnya belum jelas.",
+            ("Diagnose why a focused Graphify query exhausts three native-default retries with a broad seed, "
+             "fix the retry or seed selection safely, and measure multi-root scale only after the gate returns grounded READY."),
+            "Diagnosa kenapa retry Graphify tetap gagal setelah perbaikan sebelumnya.",
+        )
+        for prompt in diagnosis_prompts:
+            with self.subTest(prompt=prompt):
+                result = recommend_skills(project, prompt, (self.skills,))
+                self.assertEqual(result["recommendations"][0]["name"], "mattpocock-diagnosing-bugs")
+                self.assertNotIn("design-taste-frontend", [item["name"] for item in result["recommendations"]])
+
+        minimal_prompts = (
+            "Make the smallest code fix for Graphify retry seed ambiguity, then verify the change.",
+            "Buat perbaikan kode paling kecil untuk ambiguitas seed retry Graphify, lalu verifikasi hasilnya.",
+        )
+        for prompt in minimal_prompts:
+            with self.subTest(prompt=prompt):
+                result = recommend_skills(project, prompt, (self.skills,))
+                names = [item["name"] for item in result["recommendations"]]
+                self.assertEqual(names[0], "ponytail")
+                self.assertIn("aec-implementation", names)
+                self.assertIn("aec-quality-assurance", names)
+                self.assertLess(names.index("aec-implementation"), names.index("aec-quality-assurance"))
+                qa = next(item for item in result["recommendations"]
+                          if item["name"] == "aec-quality-assurance")
+                self.assertEqual(qa["load_when"], "task_close")
+                self.assertEqual(qa["phase"], 3)
+                implementation = next(item for item in result["recommendations"]
+                                      if item["name"] == "aec-implementation")
+                self.assertLess(implementation["phase"], qa["phase"])
+
+        closeout_prompts = (
+            "The task is finished; check acceptance evidence and record the result.",
+            "Tugas selesai; cek bukti penerimaan dan catat hasilnya.",
+        )
+        for prompt in closeout_prompts:
+            with self.subTest(prompt=prompt):
+                result = recommend_skills(project, prompt, (self.skills,))
+                self.assertEqual(result["recommendations"][0]["name"], "aec-quality-assurance")
+
+        skill_miss_prompts = (
+            "Why did the skill never come out?",
+            "Kenapa skill itu tidak pernah muncul? Cari tahu mengapa router melewatkan skill yang dibutuhkan.",
+        )
+        for prompt in skill_miss_prompts:
+            with self.subTest(prompt=prompt):
+                result = recommend_skills(project, prompt, (self.skills,))
+                self.assertEqual(result["recommendations"][0]["name"], "diagnosing-superpowers")
+
+    def test_skill_name_aliases_resolve_matt_and_ponytail_without_copying_payloads(self):
+        project = self.root / "skill-alias-project"
+        project.mkdir()
+        self.add_skills("mattpocock-diagnosing-bugs", "ponytail")
+
+        cases = (
+            ("Use the Matt Pocock skill.", "mattpocock-diagnosing-bugs"),
+            ("Gunakan skill Pony Tail.", "ponytail"),
+        )
+        for prompt, expected in cases:
+            with self.subTest(prompt=prompt):
+                result = recommend_skills(project, prompt, (self.skills,))
+                self.assertEqual(result["recommendations"][0]["name"], expected)
+                self.assertEqual(result["recommendations"][0]["match_source"], "explicit_skill_name")
+
+    def test_matt_pocock_primary_role_routes_root_cause_diagnosis_without_action_word(self):
+        project = self.root / "matt-primary-role-routing"
+        project.mkdir()
+        self.add_skills("mattpocock-diagnosing-bugs", "systematic-debugging", "aec-quality-assurance")
+
+        result = recommend_skills(
+            project,
+            "Keep Matt Pocock as the primary diagnosis skill for this code bug.",
+            (self.skills,),
+        )
+
+        self.assertEqual(result["recommendations"][0]["name"], "mattpocock-diagnosing-bugs")
+
+    def test_qa_closeout_survives_five_skill_cap_with_many_competing_matches(self):
+        project = self.root / "qa-closeout-skill-cap"
+        project.mkdir()
+        self.add_skills(
+            "aec-architecture", "aec-context-efficiency", "aec-uiux-browser", "graphify",
+            "mattpocock-diagnosing-bugs", "ponytail", "systematic-debugging",
+            "aec-implementation", "aec-quality-assurance",
+        )
+
+        result = recommend_skills(
+            project,
+            "Optimize Graphify skill routing and compact repeated prompt context. Keep Matt Pocock "
+            "primary for root-cause diagnosis; use Ponytail for the smallest code change, then test "
+            "and verify acceptance with QA before task close. Keep frontend skills available when "
+            "projects need actual UI work.",
+            (self.skills,),
+            max_skills=5,
+        )
+        names = [item["name"] for item in result["recommendations"]]
+
+        self.assertLessEqual(len(names), 5)
+        self.assertEqual(names[0], "mattpocock-diagnosing-bugs")
+        self.assertIn("aec-quality-assurance", names)
+
+    def test_frontend_policy_mention_does_not_trigger_ui_work_but_actual_ui_does(self):
+        project = self.root / "frontend-policy-routing"
+        project.mkdir()
+        self.add_skills("aec-uiux-browser", "design-taste-frontend")
+
+        policy_prompts = (
+            "Keep frontend skills available when a project needs UI work; preserve this support.",
+            "Keep aec-uiux-browser available when frontend projects need actual UI work.",
+        )
+        actual_ui = recommend_skills(
+            project,
+            "Make the settings page responsive and improve keyboard navigation.",
+            (self.skills,),
+        )
+
+        for prompt in policy_prompts:
+            with self.subTest(prompt=prompt):
+                policy = recommend_skills(project, prompt, (self.skills,))
+                self.assertFalse(policy["recommendations"])
+        self.assertEqual(actual_ui["recommendations"][0]["name"], "aec-uiux-browser")
+
+    def test_negated_code_intent_does_not_recommend_implementation(self):
+        project = self.root / "negative-code-intent-project"
+        project.mkdir()
+        self.add_skills("aec-architecture", "aec-implementation")
+
+        for prompt in (
+            "Do not implement a feature; only explain the current architecture.",
+            "Jangan ubah kode project; cukup jelaskan arsitektur yang ada.",
+        ):
+            with self.subTest(prompt=prompt):
+                result = recommend_skills(project, prompt, (self.skills,))
+                names = [item["name"] for item in result["recommendations"]]
+                self.assertEqual(names, ["aec-architecture"])
+
+    def test_linux_network_diagnostic_does_not_trigger_project_implementation(self):
+        project = self.root / "linux-network-diagnostic-project"
+        project.mkdir()
+        self.add_skills("aec-linux-diagnostics", "aec-implementation")
+
+        result = recommend_skills(
+            project, "Cek penggunaan jaringan Linux saja; jangan ubah kode project.", (self.skills,)
+        )
+        names = [item["name"] for item in result["recommendations"]]
+        self.assertEqual(names[0], "aec-linux-diagnostics")
+        self.assertNotIn("aec-implementation", names)
+
+    def test_linux_readonly_mount_and_rw_failures_route_to_host_diagnostics(self):
+        project = self.root / "linux-mount-diagnostic-project"
+        project.mkdir()
+        self.add_skills("aec-linux-diagnostics", "aec-implementation", "mattpocock-diagnosing-bugs")
+
+        cases = (
+            "Check Linux mount read-only status and diagnose failed writes.",
+            "Cek mount Linux rw; HDD saya tidak bisa ditulis.",
+        )
+        for prompt in cases:
+            with self.subTest(prompt=prompt):
+                result = recommend_skills(project, prompt, (self.skills,))
+                names = [item["name"] for item in result["recommendations"]]
+                self.assertEqual(names[0], "aec-linux-diagnostics")
+                self.assertNotIn("aec-implementation", names)
+
+    def test_cross_sector_routing_keeps_host_sandbox_review_ui_and_session_boundaries(self):
+        project = self.root / "cross-sector-boundaries"
+        project.mkdir()
+        self.add_skills(
+            "aec-linux-diagnostics", "mattpocock-diagnosing-bugs", "aec-desktop-bridge",
+            "aec-uiux-browser", "design-taste-frontend", "aec-quality-assurance",
+            "requesting-code-review", "receiving-code-review", "diagnosing-superpowers",
+            "systematic-debugging", "graphify",
+        )
+        cases = (
+            ("linux_host", "Diagnose why Linux mount /dev/sdb2 is read-only even though NTFS supports read/write.",
+             "aec-linux-diagnostics", "mattpocock-diagnosing-bugs"),
+            ("sandbox_bridge", "Probe the workspace.write client permission bridge; the sandbox is read-only.",
+             "aec-desktop-bridge", "aec-linux-diagnostics"),
+            ("general_review", "Review these code changes and report correctness findings.",
+             "aec-quality-assurance", "requesting-code-review"),
+            ("request_review", "Prepare a bounded request for another reviewer to inspect the implementation.",
+             "requesting-code-review", "receiving-code-review"),
+            ("frontend", "Make the settings page responsive and improve keyboard focus.",
+             "aec-uiux-browser", "aec-desktop-bridge"),
+            ("desktop", "Inspect the VS Code window and click its Allow dialog after I confirm.",
+             "aec-desktop-bridge", "aec-uiux-browser"),
+            ("session_failure", "The Codex session repeatedly crashes and loses context; investigate the session issue.",
+             "diagnosing-superpowers", "aec-desktop-bridge"),
+        )
+        for label, prompt, expected_primary, forbidden in cases:
+            with self.subTest(case=label):
+                result = recommend_skills(project, prompt, (self.skills,))
+                names = [item["name"] for item in result["recommendations"]]
+                self.assertTrue(names, result)
+                self.assertEqual(names[0], expected_primary)
+                self.assertNotIn(forbidden, names)
+
+        difficult = recommend_skills(
+            project,
+            "Linux NTFS mount stays read-only after several failed fixes; find the root cause.",
+            (self.skills,),
+        )
+        self.assertIn("mattpocock-diagnosing-bugs",
+                      [item["name"] for item in difficult["recommendations"]])
+
+    def test_mixed_linux_mount_and_sandbox_prompt_keeps_both_scopes(self):
+        project = self.root / "mixed-host-sandbox-boundary"
+        project.mkdir()
+        self.add_skills("aec-linux-diagnostics", "aec-desktop-bridge")
+
+        result = recommend_skills(
+            project,
+            "Linux mount is read-only, but workspace.write says the client approval is missing.",
+            (self.skills,),
+        )
+        names = [item["name"] for item in result["recommendations"]]
+        self.assertIn("aec-linux-diagnostics", names)
+        self.assertIn("aec-desktop-bridge", names)
+
+    def test_every_router_rule_has_an_explicit_workflow_phase(self):
+        names = {rule[0] for rule in _RULES}
+        self.assertEqual(names - set(_WORKFLOW_PHASE), set())
+        self.assertTrue(all(isinstance(value, int) and 0 <= value <= 4
+                            for value in _WORKFLOW_PHASE.values()))
+
+    def test_context_efficiency_routes_for_token_and_repetition_goals(self):
+        project = self.root / "context-efficiency-routing"
+        project.mkdir()
+        self.add_skills("aec-context-efficiency", "aec-quality-assurance")
+
+        for prompt in (
+            "Optimize AEC context efficiency and token usage; avoid repeated context.",
+            "Optimalkan efisiensi konteks dan penggunaan token; hindari pengulangan konteks.",
+        ):
+            with self.subTest(prompt=prompt):
+                result = recommend_skills(project, prompt, (self.skills,))
+                names = [item["name"] for item in result["recommendations"]]
+                self.assertEqual(names[0], "aec-context-efficiency")
+
+    def test_plain_code_review_routes_to_qa(self):
+        project = self.root / "plain-code-review-project"
+        project.mkdir()
+        self.add_skills("aec-quality-assurance", "requesting-code-review", "finishing-a-development-branch")
+
+        for prompt in ("Review these changes and provide a code review.",
+                       "Tinjau perubahan kode ini dan cari defect."):
+            with self.subTest(prompt=prompt):
+                result = recommend_skills(project, prompt, (self.skills,))
+                self.assertEqual(result["recommendations"][0]["name"], "aec-quality-assurance")
+
+    def test_frontend_checks_do_not_route_desktop_without_browser_action(self):
+        project = self.root / "frontend-without-desktop-project"
+        project.mkdir()
+        self.add_skills("aec-uiux-browser", "design-taste-frontend", "aec-desktop-bridge")
+
+        frontend = recommend_skills(project, "Make the page responsive and improve accessibility checks.",
+                                   (self.skills,))
+        browser = recommend_skills(project, "Use computer use to open a website and inspect keyboard navigation.",
+                                   (self.skills,))
+
+        self.assertNotIn("aec-desktop-bridge", [item["name"] for item in frontend["recommendations"]])
+        self.assertIn("aec-desktop-bridge", [item["name"] for item in browser["recommendations"]])
+
+    def test_graphify_root_cause_does_not_route_skill_session_diagnosis(self):
+        project = self.root / "graphify-root-cause-project"
+        project.mkdir()
+        self.add_skills("mattpocock-diagnosing-bugs", "diagnosing-superpowers", "graphify")
+
+        result = recommend_skills(project,
+            "Diagnose why Graphify retries stay blocked after repeated fixes.", (self.skills,))
+        names = [item["name"] for item in result["recommendations"]]
+        self.assertEqual(names[0], "mattpocock-diagnosing-bugs")
+        self.assertNotIn("diagnosing-superpowers", names)
+
+    def test_every_registered_rule_has_positive_and_explicit_negative_coverage(self):
+        project = self.root / "all-skill-route-matrix-project"
+        project.mkdir()
+        names = tuple(name for name, _, _ in _RULES)
+        self.add_skills(*names)
+        indonesian_prompts = {
+            "aec-linux-diagnostics": "Linux lambat",
+            "aec-dev-environment": "Build gagal di CI",
+            "aec-skill-gap": "Skill apa yang kurang untuk tugas ini?",
+            "aec-career-profile": "Perbaiki profil karier saya",
+            "linkedin-profile-editor": "Perbaiki profil LinkedIn saya",
+            "aec-project-discovery": "Pahami struktur project ini",
+            "aec-product-requirements": "Susun kebutuhan produk ini",
+            "aec-architecture": "Tinjau arsitektur sistem",
+            "aec-engineering-governance": "Periksa tata kelola engineering",
+            "aec-desktop-bridge": "Lakukan otomasi desktop",
+            "aec-security-performance": "Cek keamanan aplikasi",
+            "systematic-debugging": "Cari akar masalah error ini",
+            "mattpocock-diagnosing-bugs": "Akar masalahnya belum jelas setelah beberapa perbaikan gagal",
+            "diagnosing-superpowers": "Kenapa skill itu tidak pernah muncul?",
+            "aec-uiux-browser": "Periksa aksesibilitas antarmuka",
+            "design-taste-frontend": "Buat desain visual yang kuat",
+            "aec-quality-assurance": "Jalankan tes terakhir",
+            "verification-before-completion": "Lakukan verifikasi akhir",
+            "test-driven-development": "Buat tes sebelum implementasi",
+            "aec-release-readiness": "Pastikan siap rilis",
+            "aec-context-efficiency": "Ringkas riwayat chat",
+            "aec-image-generation": "Buat gambar untuk aplikasi",
+            "graphify": "Telusuri graf pengetahuan proyek",
+            "cli-hub-meta-skill": "Cari alat CLI yang sesuai",
+            "using-superpowers": "Pakai skill Superpowers",
+            "reverse-engineer-anything": "Lakukan rekayasa balik aplikasi",
+            "ui-ux-pro-max": "Gunakan UI UX Pro Max",
+            "writing-plans": "Susun rencana implementasi",
+            "brainstorming": "Curah ide untuk fitur ini",
+            "executing-plans": "Jalankan rencana yang disetujui",
+            "dispatching-parallel-agents": "Jalankan beberapa agent secara paralel",
+            "subagent-driven-development": "Gunakan subagent untuk implementasi",
+            "finishing-a-development-branch": "Selesaikan branch ini",
+            "using-git-worktrees": "Buat worktree terpisah",
+            "requesting-code-review": "Minta review kode sebelum merge",
+            "receiving-code-review": "Tanggapi komentar code review yang aku terima",
+            "writing-skills": "Tulis skill baru",
+            "antislop": "Hindari tulisan AI yang generik",
+            "ponytail": "Buat perubahan paling kecil",
+            "aec-implementation": "Implementasi fitur ini",
+        }
+        self.assertEqual(set(indonesian_prompts), set(names))
+
+        for name, _, triggers in _RULES:
+            with self.subTest(skill=name, kind="positive"):
+                result = recommend_skills(project, triggers[0], (self.skills,))
+                routed_names = [item["name"] for item in result["recommendations"]]
+                self.assertIn(name, routed_names)
+
+            with self.subTest(skill=name, kind="indonesian-positive"):
+                result = recommend_skills(project, indonesian_prompts[name], (self.skills,))
+                routed_names = [item["name"] for item in result["recommendations"]]
+                self.assertIn(name, routed_names)
+
+            with self.subTest(skill=name, kind="negative"):
+                result = recommend_skills(
+                    project, f"Do not use {name}; tell me a joke about a sleepy cat.", (self.skills,)
+                )
+                routed_names = [item["name"] for item in result["recommendations"]]
+                self.assertNotIn(name, routed_names)
+
+            with self.subTest(skill=name, kind="indonesian-negative"):
+                result = recommend_skills(
+                    project, f"Jangan gunakan {name}; ceritakan lelucon tentang kucing.", (self.skills,)
+                )
+                routed_names = [item["name"] for item in result["recommendations"]]
+                self.assertNotIn(name, routed_names)
+
+        unrelated = recommend_skills(project, "Tell me a joke about a sleepy cat.", (self.skills,))
+        self.assertEqual(unrelated["status"], "ASK_CLIENT")
+        self.assertEqual(unrelated["recommendations"], [])
 
     def test_cli_exposes_project_and_request_recommendation(self):
         project = self.root / "web-app"

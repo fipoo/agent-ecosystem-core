@@ -60,6 +60,32 @@ class PortablePathTests(unittest.TestCase):
             self.assertEqual(resolve('resolve_agents_skills_home', home, {'AGENTS_SKILLS_HOME': str(custom)}), custom.resolve())
             self.assertEqual(resolve('resolve_agents_skills_home', home, {}), (home / '.agents/skills').resolve())
 
+    def test_external_skill_storage_defaults_outside_aec_source(self):
+        with tempfile.TemporaryDirectory(prefix='AEC external skills ') as tmp:
+            home = Path(tmp)
+            root = home / 'source'
+            expected = (home / '.local/state/ai-engineering/third-party-skills').resolve()
+            self.assertEqual(resolve('resolve_external_skills_home', root, home, {}, 'Linux'), expected)
+            self.assertNotIn(root.resolve(), expected.parents)
+
+    def test_external_skill_storage_override_must_stay_outside_aec_source(self):
+        with tempfile.TemporaryDirectory(prefix='AEC external override ') as tmp:
+            home = Path(tmp)
+            root = home / 'source'
+            selected = root / 'skills/external'
+            with self.assertRaisesRegex(ValueError, 'outside the AEC source tree'):
+                resolve('resolve_external_skills_home', root, home,
+                        {'AEC_EXTERNAL_SKILLS_HOME': str(selected)}, 'Linux')
+
+    def test_external_skill_storage_accepts_out_of_tree_override(self):
+        with tempfile.TemporaryDirectory(prefix='AEC external override ') as tmp:
+            home = Path(tmp)
+            root = home / 'source'
+            selected = home / 'shared skills'
+            self.assertEqual(resolve('resolve_external_skills_home', root, home,
+                                     {'AEC_EXTERNAL_SKILLS_HOME': str(selected)}, 'Linux'),
+                             selected.resolve())
+
 
 if __name__ == '__main__':
     unittest.main()

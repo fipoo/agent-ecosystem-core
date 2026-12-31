@@ -60,17 +60,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Debian 13, image: debian:13, install: 'apt-get update && apt-get install -y python3' }
-          - { name: Fedora 45, image: fedora:45, install: 'dnf install -y python3' }
-          - { name: Arch Linux, image: archlinux:latest, install: 'pacman -Sy --noconfirm python' }
+          - { name: Debian 13, image: debian:13, install: 'apt-get update && apt-get install -y git python3' }
+          - { name: Fedora 45, image: fedora:45, install: 'dnf install -y git python3' }
+          - { name: Arch Linux, image: archlinux:latest, install: 'pacman -Sy --noconfirm git python' }
     container:
       image: ${{ matrix.image }}
     steps:
+      - name: Install Git and Python
+        run: ${{ matrix.install }}
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Install Python
-        run: ${{ matrix.install }}
+      - name: Trust checkout for benchmark Git reads
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Run unit and portability suite
         run: python3 -m unittest discover -s tests -p 'test_*.py' -v
       - name: Compile Python sources
