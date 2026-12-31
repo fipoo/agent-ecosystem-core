@@ -22,14 +22,17 @@ class HostedCiWorkflowTests(unittest.TestCase):
                 self.assertIn(command, linux_matrix)
 
         install = linux_matrix.index("name: Install Git and Python")
+        checkout = linux_matrix.index("uses: actions/checkout@v7")
+        trust_checkout = linux_matrix.index(
+            'git config --global --add safe.directory "$GITHUB_WORKSPACE"'
+        )
+        test_suite = linux_matrix.index("name: Run unit and portability suite")
         self.assertLess(
             install,
-            linux_matrix.index("uses: actions/checkout@v7"),
+            checkout,
         )
-        self.assertLess(
-            install,
-            linux_matrix.index("name: Run unit and portability suite"),
-        )
+        self.assertLess(checkout, trust_checkout)
+        self.assertLess(trust_checkout, test_suite)
 
 
 if __name__ == "__main__":

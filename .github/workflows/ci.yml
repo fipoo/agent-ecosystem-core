@@ -71,6 +71,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Trust checkout for benchmark Git reads
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Run unit and portability suite
         run: python3 -m unittest discover -s tests -p 'test_*.py' -v
       - name: Compile Python sources
