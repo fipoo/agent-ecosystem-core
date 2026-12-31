@@ -1061,15 +1061,23 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         api, record, _, _ = self.registered_link()
         graph_path = self.graph_store / record["project_id"] / "graphify-out" / "graph.json"
         before = api._sha256_file(graph_path)
-        incompatible = self.base / "incompatible-graphify"
-        incompatible.write_text(
+        incompatible_script = self.base / "incompatible-graphify.py" if os.name == "nt" else self.base / "incompatible-graphify"
+        incompatible_script.write_text(
             "#!/usr/bin/env python3\n"
             "import sys\n"
             "print('unknown Graphify command: query', file=sys.stderr)\n"
             "raise SystemExit(2)\n",
             encoding="utf-8",
         )
-        incompatible.chmod(0o755)
+        if os.name == "nt":
+            incompatible = self.base / "incompatible-graphify.cmd"
+            incompatible.write_text(
+                '@echo off\n"' + sys.executable + '" "%~dp0incompatible-graphify.py" %*\n',
+                encoding="utf-8",
+            )
+        else:
+            incompatible_script.chmod(0o755)
+            incompatible = incompatible_script
 
         result = api.query_parent_first(
             self.project, "How does this project work?",
@@ -1324,9 +1332,9 @@ class GraphifyRegistryApiTests(unittest.TestCase):
         return manifest
 
     def write_fake_graphify_extractor(self):
-        executable = self.base / "fake graphify"
+        script = self.base / ("fake graphify.py" if os.name == "nt" else "fake graphify")
         env_record = self.base / "extract environment.json"
-        executable.write_text(
+        script.write_text(
             "#!" + sys.executable + "\n" + r'''import hashlib, json, os, sys
 from pathlib import Path
 
@@ -1353,7 +1361,15 @@ digest = hashlib.md5(source.read_bytes(), usedforsecurity=False).hexdigest()
 ''',
             encoding="utf-8",
         )
-        executable.chmod(0o700)
+        if os.name == "nt":
+            executable = self.base / "fake graphify.cmd"
+            executable.write_text(
+                '@echo off\n"' + sys.executable + '" "%~dp0fake graphify.py" %*\n',
+                encoding="utf-8",
+            )
+        else:
+            script.chmod(0o700)
+            executable = script
         return executable, env_record
 
     def test_sync_rebuilds_registered_missing_shard_offline_in_external_storage(self):

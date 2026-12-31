@@ -114,7 +114,8 @@ def _atomic_user_file(path: Path, content: str, home: Path) -> None:
     fd, temp_name = tempfile.mkstemp(prefix=".aec-graph-schedule-", dir=parent)
     temp_path = Path(temp_name)
     try:
-        os.fchmod(fd, 0o600)
+        # mkstemp already creates private files on POSIX. Windows uses the
+        # containing user's ACL and does not expose os.fchmod.
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(content)
             handle.flush()

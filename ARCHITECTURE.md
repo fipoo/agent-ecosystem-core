@@ -733,6 +733,8 @@ Both scripts write to the ignored `images-render/` directory. A fresh clone can 
 
 This flow governs changes to AEC itself. It keeps each task tied to current Graphify evidence, the `testing-ai` branch, tests, and a concise architecture update. A blocked or incomplete check leaves the task open and the successor unprepared. A main-readiness report is evidence for review; it is not permission to update `main`.
 
+The hosted portability matrix installs Git alongside Python in its Debian, Fedora, and Arch containers because the full test suite includes a paired routing benchmark that reads the committed baseline from Git. The native GitHub-hosted runners already provide Git. This is a CI test-environment dependency; the AEC runtime does not require Git for its normal CLI or routing paths.
+
 The `aec-architecture` and `aec-quality-assurance` skills provide component-scoped design and acceptance handoffs for this lifecycle: source-backed design, Mermaid deltas or unchanged-flow reasons, and coordinator-owned test and Graphify acceptance. They point back to this parent flow; skill routing alone does not prove live client activation or task acceptance.
 
 Before opening or updating an AEC pull request, inspect its full diff against the target base. The title names the overall change, and the body lists every included feature and fix with the affected behavior, documentation/tests, exact refs, verification, Graphify state, rights/provenance impact, and blockers. Refresh the description after each push and keep merge authorization separate.

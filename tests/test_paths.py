@@ -64,9 +64,9 @@ class PortablePathTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='AEC external skills ') as tmp:
             home = Path(tmp)
             root = home / 'source'
-            expected = home / '.local/state/ai-engineering/third-party-skills'
+            expected = (home / '.local/state/ai-engineering/third-party-skills').resolve()
             self.assertEqual(resolve('resolve_external_skills_home', root, home, {}, 'Linux'), expected)
-            self.assertNotIn(root.resolve(), expected.resolve().parents)
+            self.assertNotIn(root.resolve(), expected.parents)
 
     def test_external_skill_storage_override_must_stay_outside_aec_source(self):
         with tempfile.TemporaryDirectory(prefix='AEC external override ') as tmp:

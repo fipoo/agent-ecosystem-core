@@ -60,9 +60,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Debian 13, image: debian:13, install: 'apt-get update && apt-get install -y python3' }
-          - { name: Fedora 45, image: fedora:45, install: 'dnf install -y python3' }
-          - { name: Arch Linux, image: archlinux:latest, install: 'pacman -Sy --noconfirm python' }
+          - { name: Debian 13, image: debian:13, install: 'apt-get update && apt-get install -y git python3' }
+          - { name: Fedora 45, image: fedora:45, install: 'dnf install -y git python3' }
+          - { name: Arch Linux, image: archlinux:latest, install: 'pacman -Sy --noconfirm git python' }
     container:
       image: ${{ matrix.image }}
     steps:

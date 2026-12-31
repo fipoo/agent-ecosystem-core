@@ -1,0 +1,31 @@
+"""Contracts for dependencies used by the hosted portability matrix."""
+
+from pathlib import Path
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class HostedCiWorkflowTests(unittest.TestCase):
+    def test_linux_distribution_images_install_git_for_repository_benchmarks(self):
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        linux_matrix = workflow.split("  linux-distributions:", 1)[1]
+
+        commands = (
+            "apt-get update && apt-get install -y git python3",
+            "dnf install -y git python3",
+            "pacman -Sy --noconfirm git python",
+        )
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertIn(command, linux_matrix)
+
+        self.assertLess(
+            linux_matrix.index("name: Install Python"),
+            linux_matrix.index("name: Run unit and portability suite"),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

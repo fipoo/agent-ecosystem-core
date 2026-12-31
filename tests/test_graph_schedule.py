@@ -1,4 +1,6 @@
 import plistlib
+import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -41,6 +43,17 @@ class GraphScheduleTests(unittest.TestCase):
             self.assertEqual(calls, [])
             self.assertEqual(list(home.iterdir()), [])
 
+    def test_atomic_scheduler_file_does_not_require_fchmod(self):
+        with tempfile.TemporaryDirectory(prefix="aec-scheduler-file-mode-") as temp:
+            home = Path(temp).resolve()
+            path = home / ".config" / "systemd" / "user" / graph_schedule.LINUX_SERVICE
+            with patch.object(graph_schedule.os, "fchmod", side_effect=AttributeError, create=True):
+                graph_schedule._atomic_user_file(path, graph_schedule.MANAGED_MARKER + "\n", home)
+
+            self.assertEqual(path.read_text(encoding="utf-8"), graph_schedule.MANAGED_MARKER + "\n")
+            if os.name != "nt":
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+
     def test_linux_install_status_and_remove_are_user_scoped_and_owned(self):
         with tempfile.TemporaryDirectory(prefix="aec-scheduler-linux-") as temp:
             home = Path(temp) / "user"
@@ -70,8 +83,11 @@ class GraphScheduleTests(unittest.TestCase):
             timer_text = timer.read_text(encoding="utf-8")
 
             self.assertEqual(result["status"], "INSTALLED")
-            self.assertIn(str(graph_home), service_text)
-            self.assertIn(str(aec), service_text)
+            self.assertIn(
+                graph_schedule._systemd_quote("AEC_GRAPH_HOME=" + str(graph_home.resolve(strict=False))),
+                service_text,
+            )
+            self.assertIn(graph_schedule._systemd_quote(str(aec.resolve(strict=False))), service_text)
             self.assertIn("OnUnitActiveSec=PT6H", timer_text)
             self.assertTrue(result["state"]["active"])
             self.assertTrue(all(path.parent.is_relative_to(home) for path in (service, timer)))
@@ -138,8 +154,10 @@ class GraphScheduleTests(unittest.TestCase):
             aec = self._aec_script(base)
             installed = False
             graph_home = base / "graphs"
+            resolved_aec = aec.resolve(strict=False)
+            resolved_graph_home = graph_home.resolve(strict=False)
             expected_args = subprocess.list2cmdline([
-                "-B", str(aec), "graph", "schedule", "run", "--graph-home", str(graph_home),
+                "-B", str(resolved_aec), "graph", "schedule", "run", "--graph-home", str(resolved_graph_home),
                 "--aec-schedule-owner", "aec-graph-schedule-v1",
             ])
             action_xml = ("<Task><Actions><Exec><Command>" + escape(sys.executable)
