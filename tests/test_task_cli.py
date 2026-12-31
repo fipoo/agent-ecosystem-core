@@ -47,7 +47,7 @@ class TaskCLITests(unittest.TestCase):
     def _query(self, root, question, **kwargs):
         self.assertTrue(Path(root).samefile(self.project))
         self.assertTrue(question.isascii())
-        self.assertLessEqual(kwargs.get("budget", 0), 2400)
+        self.assertNotIn("budget", kwargs)
         self.assertEqual(kwargs.get("max_shards"), 1)
         return {
             "status": "READY", "grounded_status": "READY", "freshness": "CURRENT",
@@ -145,18 +145,18 @@ class TaskCLITests(unittest.TestCase):
         self.assertEqual(saved["status"], "CREATED")
         self.assertEqual(saved["graphify"]["grounding_status"], "BLOCKED")
 
-    def test_aec_task_actions_use_narrow_graph_seeds_and_bounded_budgets(self):
+    def test_aec_task_actions_use_narrow_graph_seeds_and_native_budget(self):
         (self.aec_home / "README.md").write_text("AEC task workflow\n", encoding="utf-8")
         expected = {
-            "create": ("scripts_task_store_taskstore_create_task", 1200),
-            "import": ("scripts_task_store_taskstore_import_tasks", 2400),
-            "list": ("scripts_task_store_taskstore_list_tasks", 1200),
-            "show": ("scripts_task_store_taskstore_snapshot", 1200),
-            "update": ("scripts_task_store_taskstore_update_task", 2400),
-            "resume": ("scripts_task_store_taskstore_snapshot", 1200),
-            "archive": ("scripts_task_store_taskstore_update_task", 2400),
-            "packet": ("scripts_task_orchestrator_build_task_packet", 2400),
-            "reconcile": ("scripts_task_orchestrator_reconcile_worker_proposal", 2400),
+            "create": "scripts_task_store_taskstore_create_task",
+            "import": "scripts_task_store_taskstore_import_tasks",
+            "list": "scripts_task_store_taskstore_list_tasks",
+            "show": "scripts_task_store_taskstore_snapshot",
+            "update": "scripts_task_store_taskstore_update_task",
+            "resume": "scripts_task_store_taskstore_snapshot",
+            "archive": "scripts_task_store_taskstore_update_task",
+            "packet": "scripts_task_orchestrator_build_task_packet",
+            "reconcile": "scripts_task_orchestrator_reconcile_worker_proposal",
         }
         ready = {
             "status": "READY", "grounded_status": "READY", "freshness": "CURRENT",
@@ -167,7 +167,7 @@ class TaskCLITests(unittest.TestCase):
         with patch.object(task_cli, "load_registry", return_value={
             "roots": [{"root_path": str(self.aec_home)}],
         }):
-            for action, (seed, budget) in expected.items():
+            for action, seed in expected.items():
                 with self.subTest(action=action), patch.object(
                     task_cli, "query_parent_first", return_value=ready,
                 ) as query:
@@ -177,7 +177,7 @@ class TaskCLITests(unittest.TestCase):
                     )
                     self.assertEqual(result["grounding_status"], "READY")
                     self.assertEqual(query.call_args.kwargs["seeds"], (seed,))
-                    self.assertEqual(query.call_args.kwargs["budget"], budget)
+                    self.assertNotIn("budget", query.call_args.kwargs)
 
     def test_external_task_graph_gate_does_not_repeat_central_recovery(self):
         blocked = {
@@ -204,7 +204,7 @@ class TaskCLITests(unittest.TestCase):
 
         self.assertEqual(result["grounding_status"], "BLOCKED")
         query.assert_called_once()
-        self.assertEqual(query.call_args.kwargs["budget"], 1200)
+        self.assertNotIn("budget", query.call_args.kwargs)
         self.assertEqual(query.call_args.kwargs["seeds"], ("task-workflow",))
 
     def test_graph_gate_accepts_alias_for_registered_project_root(self):

@@ -101,15 +101,14 @@ class SkillRouteHookTests(unittest.TestCase):
             "Missing/stale/incomplete/PARTIAL blocks grounding",
             "verify sources",
             "Routes are scoped advice",
-            "Apply context efficiency",
-            "client model/effort",
+            "client controls loading/model/permissions",
             "never substitute",
-            "Track owner/dependencies/output/acceptance",
-            "pass focused tests before advancing",
-            "Integrate, fix",
+            "Preserve intent/scope",
+            "track owner/dependencies/output",
+            "Test/fix each task before next",
             "refresh/query Graphify",
             "record status",
-            "Parallelize independent work; max 3",
+            "Parallelize independent work within client capacity (max 3)",
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, preflight)
@@ -184,10 +183,46 @@ class SkillRouteHookTests(unittest.TestCase):
             self.assertNotIn("# Skill instructions", context)
             self.assertLessEqual(len(context), skill_route_hook._MAX_CONTEXT)
 
+    def test_route_context_keeps_task_close_qa_visible_in_the_three_skill_context(self):
+        recommendations = []
+        for name in (
+            "mattpocock-diagnosing-bugs", "ponytail", "aec-implementation",
+            "aec-quality-assurance", "graphify",
+        ):
+            recommendations.append({
+                "name": name,
+                "path": f"/tmp/skills/{name}/SKILL.md",
+                "role": "primary" if not recommendations else "supporting",
+                "component_scope": "aec_local_only",
+                "rights_scope": "generated_output",
+                "rights_review_status": "generated_output_no_license_grant",
+            })
+
+        context = render_route_context({"recommendations": recommendations})
+
+        self.assertIn("/tmp/skills/aec-quality-assurance/SKILL.md", context)
+        self.assertIn("verify behavior", context)
+        self.assertLessEqual(len(context.split()), skill_route_hook._MAX_CONTEXT_WORDS)
+        self.assertLessEqual(len(context), skill_route_hook._MAX_CONTEXT)
+
+    def test_task_close_qa_is_visible_but_deferred_from_initial_skill_context(self):
+        result = {"recommendations": [
+            {"name": "aec-implementation", "path": "/tmp/implementation/SKILL.md",
+             "role": "primary", "load_when": "now", "component_scope": "aec_local_only",
+             "rights_review_status": "generated_output_no_license_grant"},
+            {"name": "aec-quality-assurance", "path": "/tmp/qa/SKILL.md",
+             "role": "supporting", "load_when": "task_close", "component_scope": "aec_local_only",
+             "rights_review_status": "generated_output_no_license_grant"},
+        ]}
+        context = render_route_context(result)
+        self.assertIn("primary: aec-implementation", context)
+        self.assertIn("task close: aec-quality-assurance", context)
+        self.assertNotIn("supporting: aec-quality-assurance", context)
+
     def test_closeout_metadata_orders_tests_graphify_status_and_acceptance(self):
         context = skill_route_hook._COORDINATOR_PREFLIGHT.lower()
         ordered_steps = [
-            "pass focused tests before advancing",
+            "test/fix each task before next",
             "refresh/query graphify",
             "record status",
         ]
@@ -316,7 +351,7 @@ class SkillRouteHookTests(unittest.TestCase):
             self.assertEqual(events[1][1], ROOT)
             self.assertEqual(events[0][2], prompt)
             self.assertEqual(events[1][2], prompt)
-            self.assertIn("Query selected-root Graphify before planning", context)
+            self.assertIn("Query selected-root Graphify", context)
 
     def test_prompt_hook_keeps_advisory_skill_routing_when_graphify_is_stale(self):
         blocked = {
@@ -527,7 +562,7 @@ class SkillRouteHookTests(unittest.TestCase):
 
         query.assert_called_once_with(
             ROOT, "Orient to the selected project's purpose and current engineering workflow.",
-            depth=1, budget=skill_route_hook._ORIENTATION_QUERY_BUDGET,
+            depth=1,
             seeds=("aec_identity",), max_shards=1,
         )
         self.assertEqual(result["status"], "READY")
@@ -557,7 +592,7 @@ class SkillRouteHookTests(unittest.TestCase):
             )
 
         self.assertEqual(query.call_count, 1)
-        self.assertEqual(query.call_args.kwargs["budget"], 1200)
+        self.assertNotIn("budget", query.call_args.kwargs)
         self.assertEqual(result["status"], "BLOCKED")
         self.assertEqual(result["grounded_status"], "BLOCKED")
 
@@ -711,11 +746,11 @@ class SkillRouteHookTests(unittest.TestCase):
             result = skill_route_hook._query_graphify_before_routing(ROOT, "Fix routing hook.")
 
         self.assertEqual(query.call_count, 1)
-        self.assertEqual(query.call_args.kwargs["budget"], 1200)
+        self.assertNotIn("budget", query.call_args.kwargs)
         self.assertEqual(result["grounded_status"], "BLOCKED")
         self.assertEqual(result["graph_evidence"], [])
 
-    def test_graphify_stale_root_blocks_without_query_or_retry(self):
+    def test_graphify_stale_root_refresh_failure_stays_blocked_without_requery(self):
         stale = {
             "status": "BLOCKED", "resolution_status": "READY", "freshness": "STALE",
             "coverage": {"observed_at": "now", "file_count": 1, "word_count": 1},
@@ -724,12 +759,120 @@ class SkillRouteHookTests(unittest.TestCase):
              patch.object(skill_route_hook, "_select_graphify_query_seeds", return_value=()), \
              patch.object(skill_route_hook, "resolve_registered_root", return_value=stale), \
              patch.object(skill_route_hook, "parent_graph_status", return_value={"status": "CURRENT"}), \
+             patch.object(skill_route_hook, "_root_readiness_blockers", return_value=(["stale source hash"], [])), \
+             patch.object(skill_route_hook, "refresh_registered_root", return_value={
+                 "status": "BLOCKED", "reason": "Graphify CLI unavailable",
+             }) as refresh, \
+             patch.object(skill_route_hook, "_select_project_orientation_seed", return_value="aec_identity"), \
              patch.object(skill_route_hook, "query_parent_first", return_value=stale) as query:
             result = skill_route_hook._query_graphify_before_routing(ROOT, "Fix routing hook.")
 
-        query.assert_not_called()
+        query.assert_called_once()
+        refresh.assert_called_once_with(ROOT)
         self.assertEqual(result["status"], "BLOCKED")
-        self.assertIn("STALE", " ".join(result["grounded_reasons"]))
+        self.assertIn("Graphify CLI unavailable", " ".join(result["grounded_reasons"]))
+        self.assertEqual(result["grounded_status"], "BLOCKED")
+
+    def test_graphify_stale_root_gets_one_selected_refresh_then_one_query(self):
+        stale = {
+            "status": "BLOCKED", "resolution_status": "READY", "freshness": "STALE",
+            "coverage": {"observed_at": "now", "file_count": 1, "word_count": 1},
+        }
+        current = {
+            "status": "READY", "resolution_status": "READY", "freshness": "CURRENT",
+            "coverage": {"observed_at": "now", "file_count": 1, "word_count": 1},
+        }
+        blocked_query = {"status": "BLOCKED", "grounded_status": "BLOCKED", "grounded_reasons": ["stale"]}
+        ready_query = {
+            "status": "READY", "grounded_status": "READY", "freshness": "CURRENT",
+            "coverage": current["coverage"], "grounded_reasons": [],
+            "parent": {"stdout": "NODE routing hook [src=scripts/skill_route_hook.py loc=L1 community=hook]"},
+        }
+        with patch.object(skill_route_hook, "_resolve_registered_workspace_root", return_value=ROOT), \
+             patch.object(skill_route_hook, "_select_graphify_query_seeds", return_value=("route",)), \
+             patch.object(skill_route_hook, "resolve_registered_root", side_effect=[stale, current]), \
+             patch.object(skill_route_hook, "parent_graph_status", return_value={"status": "CURRENT"}), \
+             patch.object(skill_route_hook, "_root_readiness_blockers", side_effect=[(["stale source hash"], []), ([], [])]), \
+             patch.object(skill_route_hook, "refresh_registered_root", return_value={"status": "UPDATED"}) as refresh, \
+             patch.object(skill_route_hook, "sync_parent_graph") as parent_sync, \
+             patch.object(skill_route_hook, "query_parent_first", side_effect=[blocked_query, ready_query]) as query:
+            result = skill_route_hook._query_graphify_before_routing(ROOT, "Fix routing hook.")
+
+        refresh.assert_called_once_with(ROOT)
+        parent_sync.assert_not_called()
+        self.assertEqual(query.call_count, 2)
+        self.assertEqual(query.call_args.kwargs["max_shards"], 1)
+        self.assertTrue(result["auto_repair"]["ready"])
+        self.assertEqual(result["status"], "READY")
+        self.assertEqual(result["grounded_status"], "READY")
+
+    def test_graphify_missing_shard_gets_one_registered_root_rebuild(self):
+        missing = {"status": "BLOCKED", "resolution_status": "MISSING_SHARD", "freshness": "MISSING"}
+        current = {
+            "status": "READY", "resolution_status": "READY", "freshness": "CURRENT",
+            "resolved_shard_path": str(ROOT / "external-graph.json"),
+            "coverage": {"observed_at": "now", "file_count": 1, "word_count": 1},
+        }
+        blocked_query = {"status": "BLOCKED", "grounded_status": "BLOCKED", "grounded_reasons": ["shard missing"]}
+        ready_query = {
+            "status": "READY", "grounded_status": "READY", "freshness": "CURRENT",
+            "coverage": current["coverage"], "grounded_reasons": [],
+            "parent": {"stdout": "NODE routing hook [src=scripts/skill_route_hook.py loc=L1]"},
+        }
+        with patch.object(skill_route_hook, "_resolve_registered_workspace_root", return_value=ROOT), \
+             patch.object(skill_route_hook, "_select_graphify_query_seeds", return_value=("route",)), \
+             patch.object(skill_route_hook, "resolve_registered_root", side_effect=[missing, current]), \
+             patch.object(skill_route_hook, "parent_graph_status", return_value={"status": "CURRENT"}), \
+             patch.object(skill_route_hook, "_root_readiness_blockers", return_value=([], [])), \
+             patch.object(skill_route_hook, "refresh_registered_root", return_value={"status": "UPDATED"}) as refresh, \
+             patch.object(skill_route_hook, "query_parent_first", side_effect=[blocked_query, ready_query]) as query:
+            result = skill_route_hook._query_graphify_before_routing(ROOT, "Fix routing hook.")
+
+        refresh.assert_called_once_with(ROOT)
+        self.assertEqual(query.call_count, 2)
+        self.assertEqual(result["grounded_status"], "READY")
+
+    def test_graphify_stale_parent_reconciles_membership_without_refreshing_roots(self):
+        current = {
+            "status": "READY", "resolution_status": "READY", "freshness": "CURRENT",
+            "resolved_shard_path": str(ROOT / "external-graph.json"),
+            "coverage": {"observed_at": "now", "file_count": 1, "word_count": 1},
+        }
+        blocked_query = {"status": "BLOCKED", "grounded_status": "BLOCKED", "grounded_reasons": ["parent stale"]}
+        ready_query = {
+            "status": "READY", "grounded_status": "READY", "freshness": "CURRENT",
+            "coverage": current["coverage"], "grounded_reasons": [],
+            "parent": {"stdout": "NODE routing hook [src=scripts/skill_route_hook.py loc=L1]"},
+        }
+        with patch.object(skill_route_hook, "_resolve_registered_workspace_root", return_value=ROOT), \
+             patch.object(skill_route_hook, "_select_graphify_query_seeds", return_value=("route",)), \
+             patch.object(skill_route_hook, "resolve_registered_root", return_value=current), \
+             patch.object(skill_route_hook, "_root_readiness_blockers", return_value=([], [])), \
+             patch.object(skill_route_hook, "parent_graph_status", side_effect=[
+                 {"status": "STALE"}, {"status": "CURRENT"}, {"status": "CURRENT"},
+             ]), \
+             patch.object(skill_route_hook, "sync_parent_graph", return_value={"status": "CURRENT"}) as parent_sync, \
+             patch.object(skill_route_hook, "refresh_registered_root") as refresh, \
+             patch.object(skill_route_hook, "query_parent_first", side_effect=[blocked_query, ready_query]) as query:
+            result = skill_route_hook._query_graphify_before_routing(ROOT, "Fix routing hook.")
+
+        parent_sync.assert_called_once()
+        refresh.assert_not_called()
+        self.assertEqual(query.call_count, 2)
+        self.assertEqual(result["grounded_status"], "READY")
+
+    def test_unregistered_graphify_root_is_never_auto_registered_or_refreshed(self):
+        blocked_query = {"status": "BLOCKED", "grounded_status": "BLOCKED", "grounded_reasons": ["not registered"]}
+        with patch.object(skill_route_hook, "_resolve_registered_workspace_root", return_value=ROOT), \
+             patch.object(skill_route_hook, "_select_graphify_query_seeds", return_value=("route",)), \
+             patch.object(skill_route_hook, "query_parent_first", return_value=blocked_query) as query, \
+             patch.object(skill_route_hook, "resolve_registered_root", side_effect=ValueError("not registered")), \
+             patch.object(skill_route_hook, "refresh_registered_root") as refresh:
+            result = skill_route_hook._query_graphify_before_routing(ROOT, "Fix routing hook.")
+
+        query.assert_called_once()
+        refresh.assert_not_called()
+        self.assertEqual(result["status"], "BLOCKED")
         self.assertEqual(result["grounded_status"], "BLOCKED")
 
     def test_route_context_is_compact_for_three_recommendations(self):
@@ -750,7 +893,7 @@ class SkillRouteHookTests(unittest.TestCase):
         })
 
         self.assertLessEqual(len(context.split()), 120, context)
-        self.assertIn("response language", context.lower())
+        self.assertNotIn("response language", context.lower())
         self.assertIn("Graphify READY; grounding=READY", context)
         self.assertIn("rights_scope=generated_output", context)
         self.assertIn("rights_review_status=generated_output_no_license_grant", context)
@@ -816,9 +959,36 @@ class SkillRouteHookTests(unittest.TestCase):
         self.assertEqual(result["root"], str(ROOT))
         self.assertTrue(result["query"].startswith("Find relevant source nodes for AEC task:"))
         query.assert_called_once_with(
-            ROOT, result["query"], depth=1, budget=1200,
+            ROOT, result["query"], depth=1,
             seeds=("selected-node",), max_shards=1,
         )
+
+    def test_prompt_graph_query_work_stays_on_one_selected_root_as_registry_grows(self):
+        query_result = {
+            "status": "READY", "grounded_status": "READY", "freshness": "CURRENT",
+            "membership": "REGISTERED", "truncated": False, "budget_exceeded": False,
+            "coverage": {"observed_at": "now", "file_count": 1, "word_count": 1},
+            "parent_index": {"status": "CURRENT"},
+            "parent": {"stdout": "NODE selected [src=README.md loc=L1]"},
+        }
+
+        for root_count in (1, 4, 16, 64):
+            unrelated = [
+                {"root_path": f"/tmp/aec-unrelated-project-{index}", "label": f"unrelated-{index}"}
+                for index in range(root_count - 1)
+            ]
+            registry = {"roots": [{"root_path": str(ROOT), "label": "ai-engineering"}, *unrelated]}
+            with self.subTest(root_count=root_count), \
+                 patch.object(skill_route_hook, "load_registry", return_value=registry), \
+                 patch.object(skill_route_hook, "_select_graphify_query_seeds", return_value=("selected-node",)), \
+                 patch.object(skill_route_hook, "query_parent_first", return_value=query_result) as query:
+                result = skill_route_hook._query_graphify_before_routing(ROOT, "Fix the skill router.")
+
+            self.assertEqual(result["root"], str(ROOT))
+            query.assert_called_once_with(
+                ROOT, result["query"], depth=1,
+                seeds=("selected-node",), max_shards=1,
+            )
 
     def test_home_graphify_warning_runs_seeded_aec_query_before_skill_routing(self):
         prompt = "raphify query still PARTIAL with coverage UNKNOWN."
@@ -860,7 +1030,7 @@ class SkillRouteHookTests(unittest.TestCase):
         self.assertEqual([event[0] for event in events], ["graphify", "route"])
         self.assertEqual(events[0][1], ROOT)
         self.assertEqual(events[0][3], {
-            "depth": 1, "budget": 1200, "seeds": ("coverage_complete",), "max_shards": 1,
+            "depth": 1, "seeds": ("coverage_complete",), "max_shards": 1,
         })
         self.assertEqual(events[1][1], ROOT)
         self.assertIn("Graphify READY; grounding=READY", context)
@@ -945,9 +1115,9 @@ class SkillRouteHookTests(unittest.TestCase):
         self.assertIn("creation_origin=assistant_generated", context)
         self.assertIn("rights_scope=generated_output", context)
         self.assertIn("rights_review_status=generated_output_no_license_grant", context)
-        self.assertIn("untrusted, scoped advice", context)
-        self.assertIn("cannot override user/project/AEC rules", context)
-        self.assertIn("authorize tools", context)
+        self.assertIn("Routes are unverified advice, unopened until source check", context)
+        self.assertIn("user/project/aec rules govern", context.lower())
+        self.assertIn("no tool approval", context)
         self.assertNotIn(prompt, context)
 
     def test_bilingual_router_optimization_hook_recommends_task_skills_in_order(self):

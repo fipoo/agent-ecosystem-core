@@ -100,6 +100,42 @@
       "distribution_scope": "aec_repository_source"
     },
     {
+      "name": "AEC Graphify scale benchmark",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/graphify_scale_benchmark.py",
+      "purpose": "Measure isolated synthetic Graphify query, sync, storage, and memory behavior without indexing unrelated project roots",
+      "status": "installed",
+      "creation_origin": "assistant_generated",
+      "rights_scope": "generated_output",
+      "rights_review_status": "generated_output_no_license_grant",
+      "distribution_scope": "aec_repository_source"
+    },
+    {
+      "name": "AEC skill routing benchmark",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/skill_routing_benchmark.py",
+      "purpose": "Measure local skill-routing quality, context-size proxies, route latency, catalog scaling, and paired candidate comparisons",
+      "status": "installed",
+      "creation_origin": "assistant_generated",
+      "rights_scope": "generated_output",
+      "rights_review_status": "generated_output_no_license_grant",
+      "distribution_scope": "aec_repository_source"
+    },
+    {
+      "name": "AEC portable Graphify scheduler",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/graph_schedule.py",
+      "purpose": "Provide disabled-by-default user-level Graphify sync schedules for systemd, launchd, and Windows Task Scheduler",
+      "status": "installed",
+      "creation_origin": "assistant_generated",
+      "rights_scope": "generated_output",
+      "rights_review_status": "generated_output_no_license_grant",
+      "distribution_scope": "aec_repository_source"
+    },
+    {
       "name": "AEC per-project automatic task store",
       "type": "script",
       "version": "1.0.0",
@@ -1444,6 +1480,7 @@
         "scripts/client_agents.py",
         "scripts/file_locks.py",
         "scripts/graphify_registry.py",
+        "scripts/graphify_scale_benchmark.py",
         "scripts/paths.py",
         "scripts/render_aec_visual_guide.py",
         "scripts/render_skill_visuals.py",

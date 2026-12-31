@@ -1,0 +1,1543 @@
+{
+  "schema_version": 1,
+  "provenance": "Derived from registered AEC routing rules and existing positive/negative cases; synthetic prompts only.",
+  "cases": [
+    {
+      "id": "aec-architecture-en-trigger",
+      "skill": "aec-architecture",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "architecture"
+    },
+    {
+      "id": "aec-architecture-id-holdout",
+      "skill": "aec-architecture",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Tinjau arsitektur sistem"
+    },
+    {
+      "id": "aec-architecture-en-negative",
+      "skill": "aec-architecture",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use aec-architecture; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "aec-career-profile-en-trigger",
+      "skill": "aec-career-profile",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "review my resume"
+    },
+    {
+      "id": "aec-career-profile-id-holdout",
+      "skill": "aec-career-profile",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Perbaiki profil karier saya"
+    },
+    {
+      "id": "aec-career-profile-en-negative",
+      "skill": "aec-career-profile",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use aec-career-profile; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "aec-context-efficiency-en-trigger",
+      "skill": "aec-context-efficiency",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "chat history"
+    },
+    {
+      "id": "aec-context-efficiency-id-holdout",
+      "skill": "aec-context-efficiency",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Ringkas riwayat chat"
+    },
+    {
+      "id": "aec-context-efficiency-en-negative",
+      "skill": "aec-context-efficiency",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use aec-context-efficiency; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "aec-desktop-bridge-en-trigger",
+      "skill": "aec-desktop-bridge",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "desktop application"
+    },
+    {
+      "id": "aec-desktop-bridge-id-holdout",
+      "skill": "aec-desktop-bridge",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Lakukan otomasi desktop"
+    },
+    {
+      "id": "aec-desktop-bridge-en-negative",
+      "skill": "aec-desktop-bridge",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use aec-desktop-bridge; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "aec-dev-environment-en-trigger",
+      "skill": "aec-dev-environment",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "build fails only in ci"
+    },
+    {
+      "id": "aec-dev-environment-id-holdout",
+      "skill": "aec-dev-environment",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Build gagal di CI"
+    },
+    {
+      "id": "aec-dev-environment-en-negative",
+      "skill": "aec-dev-environment",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use aec-dev-environment; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "aec-engineering-governance-en-trigger",
+      "skill": "aec-engineering-governance",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "engineering governance"
+    },
+    {
+      "id": "aec-engineering-governance-id-holdout",
+      "skill": "aec-engineering-governance",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Periksa tata kelola engineering"
+    },
+    {
+      "id": "aec-engineering-governance-en-negative",
+      "skill": "aec-engineering-governance",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use aec-engineering-governance; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "aec-image-generation-en-trigger",
+      "skill": "aec-image-generation",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "generate an image"
+    },
+    {
+      "id": "aec-image-generation-id-holdout",
+      "skill": "aec-image-generation",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Buat gambar untuk aplikasi"
+    },
+    {
+      "id": "aec-image-generation-en-negative",
+      "skill": "aec-image-generation",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use aec-image-generation; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "aec-implementation-en-trigger",
+      "skill": "aec-implementation",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "implement"
+    },
+    {
+      "id": "aec-implementation-id-holdout",
+      "skill": "aec-implementation",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Implementasi fitur ini"
+    },
+    {
+      "id": "aec-implementation-en-negative",
+      "skill": "aec-implementation",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use aec-implementation; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "aec-linux-diagnostics-en-trigger",
+      "skill": "aec-linux-diagnostics",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "pop os lemot"
+    },
+    {
+      "id": "aec-linux-diagnostics-id-holdout",
+      "skill": "aec-linux-diagnostics",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Linux lambat"
+    },
+    {
+      "id": "aec-linux-diagnostics-en-negative",
+      "skill": "aec-linux-diagnostics",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use aec-linux-diagnostics; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "aec-product-requirements-en-trigger",
+      "skill": "aec-product-requirements",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "product requirements"
+    },
+    {
+      "id": "aec-product-requirements-id-holdout",
+      "skill": "aec-product-requirements",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Susun kebutuhan produk ini"
+    },
+    {
+      "id": "aec-product-requirements-en-negative",
+      "skill": "aec-product-requirements",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use aec-product-requirements; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "aec-project-discovery-en-trigger",
+      "skill": "aec-project-discovery",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "onboard this project"
+    },
+    {
+      "id": "aec-project-discovery-id-holdout",
+      "skill": "aec-project-discovery",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Pahami struktur project ini"
+    },
+    {
+      "id": "aec-project-discovery-en-negative",
+      "skill": "aec-project-discovery",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use aec-project-discovery; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "aec-quality-assurance-en-trigger",
+      "skill": "aec-quality-assurance",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "test"
+    },
+    {
+      "id": "aec-quality-assurance-id-holdout",
+      "skill": "aec-quality-assurance",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Jalankan tes terakhir"
+    },
+    {
+      "id": "aec-quality-assurance-en-negative",
+      "skill": "aec-quality-assurance",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use aec-quality-assurance; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "aec-release-readiness-en-trigger",
+      "skill": "aec-release-readiness",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "release"
+    },
+    {
+      "id": "aec-release-readiness-id-holdout",
+      "skill": "aec-release-readiness",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Pastikan siap rilis"
+    },
+    {
+      "id": "aec-release-readiness-en-negative",
+      "skill": "aec-release-readiness",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use aec-release-readiness; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "aec-security-performance-en-trigger",
+      "skill": "aec-security-performance",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "security"
+    },
+    {
+      "id": "aec-security-performance-id-holdout",
+      "skill": "aec-security-performance",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Cek keamanan aplikasi"
+    },
+    {
+      "id": "aec-security-performance-en-negative",
+      "skill": "aec-security-performance",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use aec-security-performance; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "aec-skill-gap-en-trigger",
+      "skill": "aec-skill-gap",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "skill gap"
+    },
+    {
+      "id": "aec-skill-gap-id-holdout",
+      "skill": "aec-skill-gap",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Skill apa yang kurang untuk tugas ini?"
+    },
+    {
+      "id": "aec-skill-gap-en-negative",
+      "skill": "aec-skill-gap",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use aec-skill-gap; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "aec-uiux-browser-en-trigger",
+      "skill": "aec-uiux-browser",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "ui"
+    },
+    {
+      "id": "aec-uiux-browser-id-holdout",
+      "skill": "aec-uiux-browser",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Periksa aksesibilitas antarmuka"
+    },
+    {
+      "id": "aec-uiux-browser-en-negative",
+      "skill": "aec-uiux-browser",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use aec-uiux-browser; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "antislop-en-trigger",
+      "skill": "antislop",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "avoid ai slop"
+    },
+    {
+      "id": "antislop-id-holdout",
+      "skill": "antislop",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Hindari tulisan AI yang generik"
+    },
+    {
+      "id": "antislop-en-negative",
+      "skill": "antislop",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use antislop; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "brainstorming-en-trigger",
+      "skill": "brainstorming",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "brainstorm"
+    },
+    {
+      "id": "brainstorming-id-holdout",
+      "skill": "brainstorming",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Curah ide untuk fitur ini"
+    },
+    {
+      "id": "brainstorming-en-negative",
+      "skill": "brainstorming",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use brainstorming; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "cli-hub-meta-skill-en-trigger",
+      "skill": "cli-hub-meta-skill",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "agent-native cli"
+    },
+    {
+      "id": "cli-hub-meta-skill-id-holdout",
+      "skill": "cli-hub-meta-skill",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Cari alat CLI yang sesuai"
+    },
+    {
+      "id": "cli-hub-meta-skill-en-negative",
+      "skill": "cli-hub-meta-skill",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use cli-hub-meta-skill; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "design-taste-frontend-en-trigger",
+      "skill": "design-taste-frontend",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "visual design"
+    },
+    {
+      "id": "design-taste-frontend-id-holdout",
+      "skill": "design-taste-frontend",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Buat desain visual yang kuat"
+    },
+    {
+      "id": "design-taste-frontend-en-negative",
+      "skill": "design-taste-frontend",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use design-taste-frontend; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "diagnosing-superpowers-en-trigger",
+      "skill": "diagnosing-superpowers",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "why did the skill not fire"
+    },
+    {
+      "id": "diagnosing-superpowers-id-holdout",
+      "skill": "diagnosing-superpowers",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Kenapa skill itu tidak pernah muncul?"
+    },
+    {
+      "id": "diagnosing-superpowers-en-negative",
+      "skill": "diagnosing-superpowers",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use diagnosing-superpowers; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "dispatching-parallel-agents-en-trigger",
+      "skill": "dispatching-parallel-agents",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "parallel agents"
+    },
+    {
+      "id": "dispatching-parallel-agents-id-holdout",
+      "skill": "dispatching-parallel-agents",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Jalankan beberapa agent secara paralel"
+    },
+    {
+      "id": "dispatching-parallel-agents-en-negative",
+      "skill": "dispatching-parallel-agents",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use dispatching-parallel-agents; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "executing-plans-en-trigger",
+      "skill": "executing-plans",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "execute the approved plan"
+    },
+    {
+      "id": "executing-plans-id-holdout",
+      "skill": "executing-plans",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Jalankan rencana yang disetujui"
+    },
+    {
+      "id": "executing-plans-en-negative",
+      "skill": "executing-plans",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use executing-plans; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "finishing-a-development-branch-en-trigger",
+      "skill": "finishing-a-development-branch",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "finish this branch"
+    },
+    {
+      "id": "finishing-a-development-branch-id-holdout",
+      "skill": "finishing-a-development-branch",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Selesaikan branch ini"
+    },
+    {
+      "id": "finishing-a-development-branch-en-negative",
+      "skill": "finishing-a-development-branch",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use finishing-a-development-branch; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "graphify-en-trigger",
+      "skill": "graphify",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "knowledge graph"
+    },
+    {
+      "id": "graphify-id-holdout",
+      "skill": "graphify",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Telusuri graf pengetahuan proyek"
+    },
+    {
+      "id": "graphify-en-negative",
+      "skill": "graphify",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use graphify; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "linkedin-profile-editor-en-trigger",
+      "skill": "linkedin-profile-editor",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "linkedin profile editor"
+    },
+    {
+      "id": "linkedin-profile-editor-id-holdout",
+      "skill": "linkedin-profile-editor",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Perbaiki profil LinkedIn saya"
+    },
+    {
+      "id": "linkedin-profile-editor-en-negative",
+      "skill": "linkedin-profile-editor",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use linkedin-profile-editor; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "mattpocock-diagnosing-bugs-en-trigger",
+      "skill": "mattpocock-diagnosing-bugs",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "difficult bug"
+    },
+    {
+      "id": "mattpocock-diagnosing-bugs-id-holdout",
+      "skill": "mattpocock-diagnosing-bugs",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Akar masalahnya belum jelas setelah beberapa perbaikan gagal"
+    },
+    {
+      "id": "mattpocock-diagnosing-bugs-en-negative",
+      "skill": "mattpocock-diagnosing-bugs",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use mattpocock-diagnosing-bugs; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "ponytail-en-trigger",
+      "skill": "ponytail",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "smallest change"
+    },
+    {
+      "id": "ponytail-id-holdout",
+      "skill": "ponytail",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Buat perubahan paling kecil"
+    },
+    {
+      "id": "ponytail-en-negative",
+      "skill": "ponytail",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use ponytail; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "receiving-code-review-en-trigger",
+      "skill": "receiving-code-review",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "received code review"
+    },
+    {
+      "id": "receiving-code-review-id-holdout",
+      "skill": "receiving-code-review",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Tanggapi komentar code review yang aku terima"
+    },
+    {
+      "id": "receiving-code-review-en-negative",
+      "skill": "receiving-code-review",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use receiving-code-review; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "requesting-code-review-en-trigger",
+      "skill": "requesting-code-review",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "request a code review"
+    },
+    {
+      "id": "requesting-code-review-id-holdout",
+      "skill": "requesting-code-review",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Minta review kode sebelum merge"
+    },
+    {
+      "id": "requesting-code-review-en-negative",
+      "skill": "requesting-code-review",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use requesting-code-review; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "reverse-engineer-anything-en-trigger",
+      "skill": "reverse-engineer-anything",
+      "language": "en",
+      "kind": "unavailable",
+      "split": "unavailable-request",
+      "prompt": "Use reverse-engineer-anything for this task."
+    },
+    {
+      "id": "reverse-engineer-anything-id-holdout",
+      "skill": "reverse-engineer-anything",
+      "language": "id",
+      "kind": "unavailable",
+      "split": "unavailable-request",
+      "prompt": "Use reverse-engineer-anything for this task."
+    },
+    {
+      "id": "reverse-engineer-anything-en-negative",
+      "skill": "reverse-engineer-anything",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use reverse-engineer-anything; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "reverse-engineer-anything-unavailable-explicit",
+      "skill": "reverse-engineer-anything",
+      "language": "en",
+      "kind": "unavailable",
+      "split": "registered-rule-compatibility",
+      "prompt": "Use reverse-engineer-anything for this request."
+    },
+    {
+      "id": "subagent-driven-development-en-trigger",
+      "skill": "subagent-driven-development",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "subagent-driven development"
+    },
+    {
+      "id": "subagent-driven-development-id-holdout",
+      "skill": "subagent-driven-development",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Gunakan subagent untuk implementasi"
+    },
+    {
+      "id": "subagent-driven-development-en-negative",
+      "skill": "subagent-driven-development",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use subagent-driven-development; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "systematic-debugging-en-trigger",
+      "skill": "systematic-debugging",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "debug"
+    },
+    {
+      "id": "systematic-debugging-id-holdout",
+      "skill": "systematic-debugging",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Cari akar masalah error ini"
+    },
+    {
+      "id": "systematic-debugging-en-negative",
+      "skill": "systematic-debugging",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use systematic-debugging; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "test-driven-development-en-trigger",
+      "skill": "test-driven-development",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "regression test"
+    },
+    {
+      "id": "test-driven-development-id-holdout",
+      "skill": "test-driven-development",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Buat tes sebelum implementasi"
+    },
+    {
+      "id": "test-driven-development-en-negative",
+      "skill": "test-driven-development",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use test-driven-development; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "ui-ux-pro-max-en-trigger",
+      "skill": "ui-ux-pro-max",
+      "language": "en",
+      "kind": "unavailable",
+      "split": "unavailable-request",
+      "prompt": "Use ui-ux-pro-max for this task."
+    },
+    {
+      "id": "ui-ux-pro-max-id-holdout",
+      "skill": "ui-ux-pro-max",
+      "language": "id",
+      "kind": "unavailable",
+      "split": "unavailable-request",
+      "prompt": "Use ui-ux-pro-max for this task."
+    },
+    {
+      "id": "ui-ux-pro-max-en-negative",
+      "skill": "ui-ux-pro-max",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use ui-ux-pro-max; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "ui-ux-pro-max-unavailable-explicit",
+      "skill": "ui-ux-pro-max",
+      "language": "en",
+      "kind": "unavailable",
+      "split": "registered-rule-compatibility",
+      "prompt": "Use ui-ux-pro-max for this request."
+    },
+    {
+      "id": "using-git-worktrees-en-trigger",
+      "skill": "using-git-worktrees",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "create a worktree"
+    },
+    {
+      "id": "using-git-worktrees-id-holdout",
+      "skill": "using-git-worktrees",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Buat worktree terpisah"
+    },
+    {
+      "id": "using-git-worktrees-en-negative",
+      "skill": "using-git-worktrees",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use using-git-worktrees; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "using-superpowers-en-trigger",
+      "skill": "using-superpowers",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "use the superpowers workflow"
+    },
+    {
+      "id": "using-superpowers-id-holdout",
+      "skill": "using-superpowers",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Pakai skill Superpowers"
+    },
+    {
+      "id": "using-superpowers-en-negative",
+      "skill": "using-superpowers",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use using-superpowers; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "verification-before-completion-en-trigger",
+      "skill": "verification-before-completion",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "verify before completion"
+    },
+    {
+      "id": "verification-before-completion-id-holdout",
+      "skill": "verification-before-completion",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Lakukan verifikasi akhir"
+    },
+    {
+      "id": "verification-before-completion-en-negative",
+      "skill": "verification-before-completion",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use verification-before-completion; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "writing-plans-en-trigger",
+      "skill": "writing-plans",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "make a plan"
+    },
+    {
+      "id": "writing-plans-id-holdout",
+      "skill": "writing-plans",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Susun rencana implementasi"
+    },
+    {
+      "id": "writing-plans-en-negative",
+      "skill": "writing-plans",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use writing-plans; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "writing-skills-en-trigger",
+      "skill": "writing-skills",
+      "language": "en",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "write a skill"
+    },
+    {
+      "id": "writing-skills-id-holdout",
+      "skill": "writing-skills",
+      "language": "id",
+      "kind": "positive",
+      "split": "registered-rule-compatibility",
+      "prompt": "Tulis skill baru"
+    },
+    {
+      "id": "writing-skills-en-negative",
+      "skill": "writing-skills",
+      "language": "en",
+      "kind": "negative",
+      "split": "registered-rule-compatibility",
+      "prompt": "Do not use writing-skills; tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "holdout-root-cause",
+      "skill": "mattpocock-diagnosing-bugs",
+      "kind": "positive",
+      "language": "en",
+      "split": "holdout",
+      "prompt": "Graphify query retries fail after several repairs and the actual cause is still uncertain."
+    },
+    {
+      "id": "holdout-linux-mount",
+      "skill": "aec-linux-diagnostics",
+      "kind": "positive",
+      "language": "en",
+      "split": "holdout",
+      "prompt": "My Linux NTFS mount is read-only and writes fail. Diagnose the host state without editing project code."
+    },
+    {
+      "id": "holdout-code-review",
+      "skill": "aec-quality-assurance",
+      "kind": "positive",
+      "language": "en",
+      "split": "holdout",
+      "prompt": "Review these changes for defects and report evidence for each finding."
+    },
+    {
+      "id": "holdout-frontend-static",
+      "skill": "aec-uiux-browser",
+      "kind": "positive",
+      "language": "en",
+      "split": "holdout",
+      "prompt": "Make the dashboard layout responsive and check keyboard focus."
+    },
+    {
+      "id": "holdout-frontend-no-desktop",
+      "skill": "aec-desktop-bridge",
+      "kind": "negative",
+      "language": "en",
+      "split": "holdout",
+      "prompt": "Review the responsive CSS and accessibility of this page in source only."
+    },
+    {
+      "id": "holdout-browser-action",
+      "skill": "aec-desktop-bridge",
+      "kind": "positive",
+      "language": "en",
+      "split": "holdout",
+      "prompt": "Open the site in Chrome and inspect the sign-in flow."
+    },
+    {
+      "id": "holdout-small-fix",
+      "skill": "ponytail",
+      "kind": "positive",
+      "language": "en",
+      "split": "holdout",
+      "prompt": "Change as little code as possible while fully fixing this bug."
+    },
+    {
+      "id": "holdout-task-close",
+      "skill": "aec-quality-assurance",
+      "kind": "positive",
+      "language": "en",
+      "split": "holdout",
+      "prompt": "All work is done. Verify the acceptance evidence and record the outcome."
+    },
+    {
+      "id": "holdout-session-skill",
+      "skill": "diagnosing-superpowers",
+      "kind": "positive",
+      "language": "en",
+      "split": "holdout",
+      "prompt": "Why did the skill not fire in this session, and what evidence shows that?"
+    },
+    {
+      "id": "holdout-router-root-cause",
+      "skill": "mattpocock-diagnosing-bugs",
+      "kind": "positive",
+      "language": "en",
+      "split": "holdout",
+      "forbidden_skills": [
+        "aec-uiux-browser",
+        "design-taste-frontend"
+      ],
+      "prompt": "Find the root cause of a false UI skill activation in the router."
+    },
+    {
+      "id": "holdout-unrelated",
+      "skill": "aec-implementation",
+      "kind": "no_route",
+      "language": "en",
+      "split": "holdout",
+      "prompt": "Tell me a joke about a sleepy cat."
+    },
+    {
+      "id": "holdout-frontend-policy",
+      "skill": "design-taste-frontend",
+      "kind": "negative",
+      "language": "en",
+      "split": "holdout",
+      "forbidden_skills": [
+        "aec-uiux-browser",
+        "design-taste-frontend"
+      ],
+      "prompt": "Keep visual-design skills available for future frontend requests."
+    },
+    {
+      "id": "holdout-mixed-id",
+      "skill": "aec-linux-diagnostics",
+      "kind": "positive",
+      "language": "id",
+      "split": "holdout",
+      "prompt": "Cek mount NTFS Linux yang gagal ditulis. Jangan ubah kode project."
+    },
+    {
+      "id": "holdout-linux-domain-over-generic-debugging",
+      "skill": "aec-linux-diagnostics",
+      "kind": "positive",
+      "family": "linux_host",
+      "language": "en",
+      "split": "holdout",
+      "expected_primary": "aec-linux-diagnostics",
+      "forbidden_skills": [
+        "mattpocock-diagnosing-bugs",
+        "aec-desktop-bridge"
+      ],
+      "prompt": "Diagnose why Linux mount /dev/sdb2 is read-only even though NTFS supports read/write."
+    },
+    {
+      "id": "holdout-sandbox-workspace-bridge",
+      "skill": "aec-desktop-bridge",
+      "kind": "positive",
+      "family": "workspace_bridge",
+      "language": "en",
+      "split": "holdout",
+      "expected_primary": "aec-desktop-bridge",
+      "forbidden_skills": [
+        "aec-linux-diagnostics",
+        "aec-uiux-browser"
+      ],
+      "prompt": "Probe the workspace.write client permission bridge; the sandbox is read-only."
+    },
+    {
+      "id": "holdout-review-code-vs-request",
+      "skill": "aec-quality-assurance",
+      "kind": "positive",
+      "family": "quality_review",
+      "language": "en",
+      "split": "holdout",
+      "expected_primary": "aec-quality-assurance",
+      "forbidden_skills": [
+        "requesting-code-review",
+        "receiving-code-review"
+      ],
+      "prompt": "Review these code changes and report correctness findings."
+    },
+    {
+      "id": "holdout-request-separate-review",
+      "skill": "requesting-code-review",
+      "kind": "positive",
+      "family": "quality_review",
+      "language": "en",
+      "split": "holdout",
+      "expected_primary": "requesting-code-review",
+      "forbidden_skills": [
+        "receiving-code-review"
+      ],
+      "prompt": "Prepare a bounded request for another reviewer to inspect the implementation."
+    },
+    {
+      "id": "holdout-native-vscode-dialog",
+      "skill": "aec-desktop-bridge",
+      "kind": "positive",
+      "family": "desktop_browser",
+      "language": "en",
+      "split": "holdout",
+      "expected_primary": "aec-desktop-bridge",
+      "forbidden_skills": [
+        "aec-uiux-browser",
+        "design-taste-frontend"
+      ],
+      "prompt": "Inspect the VS Code window and click its Allow dialog after I confirm."
+    },
+    {
+      "id": "holdout-session-crash-diagnosis",
+      "skill": "diagnosing-superpowers",
+      "kind": "positive",
+      "family": "debugging",
+      "language": "en",
+      "split": "holdout",
+      "expected_primary": "diagnosing-superpowers",
+      "prompt": "The Codex session repeatedly crashes and loses context; investigate the session issue."
+    },
+    {
+      "id": "holdout-graphify-retry-debugging",
+      "skill": "mattpocock-diagnosing-bugs",
+      "kind": "positive",
+      "family": "debugging",
+      "language": "en",
+      "split": "holdout",
+      "expected_order": [
+        "mattpocock-diagnosing-bugs",
+        "graphify"
+      ],
+      "forbidden_skills": [
+        "aec-uiux-browser",
+        "design-taste-frontend"
+      ],
+      "prompt": "Graphify retries remain blocked after repeated fixes; find the root cause."
+    },
+    {
+      "id": "holdout-mixed-host-and-sandbox",
+      "skill": "aec-linux-diagnostics",
+      "kind": "positive",
+      "family": "cross_boundary",
+      "language": "en",
+      "split": "holdout",
+      "expected_primary": "aec-linux-diagnostics",
+      "forbidden_skills": [
+        "aec-uiux-browser"
+      ],
+      "prompt": "The Linux mount is read-only, but workspace.write reports missing client approval. Diagnose both boundaries."
+    },
+    {
+      "id": "holdout-context-efficiency-en",
+      "skill": "aec-context-efficiency",
+      "kind": "positive",
+      "family": "context_memory",
+      "language": "en",
+      "split": "holdout",
+      "expected_primary": "aec-context-efficiency",
+      "prompt": "Optimize AEC context efficiency and token usage; avoid repeated context."
+    },
+    {
+      "id": "holdout-context-efficiency-id",
+      "skill": "aec-context-efficiency",
+      "kind": "positive",
+      "family": "context_memory",
+      "language": "id",
+      "split": "holdout",
+      "expected_primary": "aec-context-efficiency",
+      "prompt": "Optimalkan efisiensi konteks dan penggunaan token; hindari pengulangan konteks."
+    },
+    {
+      "id": "aec-architecture-id-negative",
+      "skill": "aec-architecture",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan aec-architecture; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "aec-career-profile-id-negative",
+      "skill": "aec-career-profile",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan aec-career-profile; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "aec-context-efficiency-id-negative",
+      "skill": "aec-context-efficiency",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan aec-context-efficiency; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "aec-desktop-bridge-id-negative",
+      "skill": "aec-desktop-bridge",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan aec-desktop-bridge; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "aec-dev-environment-id-negative",
+      "skill": "aec-dev-environment",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan aec-dev-environment; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "aec-engineering-governance-id-negative",
+      "skill": "aec-engineering-governance",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan aec-engineering-governance; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "aec-image-generation-id-negative",
+      "skill": "aec-image-generation",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan aec-image-generation; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "aec-implementation-id-negative",
+      "skill": "aec-implementation",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan aec-implementation; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "aec-linux-diagnostics-id-negative",
+      "skill": "aec-linux-diagnostics",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan aec-linux-diagnostics; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "aec-product-requirements-id-negative",
+      "skill": "aec-product-requirements",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan aec-product-requirements; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "aec-project-discovery-id-negative",
+      "skill": "aec-project-discovery",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan aec-project-discovery; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "aec-quality-assurance-id-negative",
+      "skill": "aec-quality-assurance",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan aec-quality-assurance; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "aec-release-readiness-id-negative",
+      "skill": "aec-release-readiness",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan aec-release-readiness; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "aec-security-performance-id-negative",
+      "skill": "aec-security-performance",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan aec-security-performance; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "aec-skill-gap-id-negative",
+      "skill": "aec-skill-gap",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan aec-skill-gap; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "aec-uiux-browser-id-negative",
+      "skill": "aec-uiux-browser",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan aec-uiux-browser; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "antislop-id-negative",
+      "skill": "antislop",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan antislop; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "brainstorming-id-negative",
+      "skill": "brainstorming",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan brainstorming; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "cli-hub-meta-skill-id-negative",
+      "skill": "cli-hub-meta-skill",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan cli-hub-meta-skill; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "design-taste-frontend-id-negative",
+      "skill": "design-taste-frontend",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan design-taste-frontend; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "diagnosing-superpowers-id-negative",
+      "skill": "diagnosing-superpowers",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan diagnosing-superpowers; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "dispatching-parallel-agents-id-negative",
+      "skill": "dispatching-parallel-agents",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan dispatching-parallel-agents; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "executing-plans-id-negative",
+      "skill": "executing-plans",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan executing-plans; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "finishing-a-development-branch-id-negative",
+      "skill": "finishing-a-development-branch",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan finishing-a-development-branch; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "graphify-id-negative",
+      "skill": "graphify",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan graphify; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "linkedin-profile-editor-id-negative",
+      "skill": "linkedin-profile-editor",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan linkedin-profile-editor; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "mattpocock-diagnosing-bugs-id-negative",
+      "skill": "mattpocock-diagnosing-bugs",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan mattpocock-diagnosing-bugs; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "ponytail-id-negative",
+      "skill": "ponytail",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan ponytail; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "receiving-code-review-id-negative",
+      "skill": "receiving-code-review",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan receiving-code-review; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "requesting-code-review-id-negative",
+      "skill": "requesting-code-review",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan requesting-code-review; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "reverse-engineer-anything-id-negative",
+      "skill": "reverse-engineer-anything",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan reverse-engineer-anything; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "subagent-driven-development-id-negative",
+      "skill": "subagent-driven-development",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan subagent-driven-development; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "systematic-debugging-id-negative",
+      "skill": "systematic-debugging",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan systematic-debugging; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "test-driven-development-id-negative",
+      "skill": "test-driven-development",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan test-driven-development; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "ui-ux-pro-max-id-negative",
+      "skill": "ui-ux-pro-max",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan ui-ux-pro-max; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "using-git-worktrees-id-negative",
+      "skill": "using-git-worktrees",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan using-git-worktrees; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "using-superpowers-id-negative",
+      "skill": "using-superpowers",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan using-superpowers; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "verification-before-completion-id-negative",
+      "skill": "verification-before-completion",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan verification-before-completion; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "writing-plans-id-negative",
+      "skill": "writing-plans",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan writing-plans; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "writing-skills-id-negative",
+      "skill": "writing-skills",
+      "kind": "negative",
+      "language": "id",
+      "split": "bilingual-negative",
+      "prompt": "Jangan aktifkan writing-skills; ceritakan lelucon kucing saja."
+    }
+  ]
+}

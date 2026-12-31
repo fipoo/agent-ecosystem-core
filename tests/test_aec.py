@@ -12,7 +12,8 @@ import shutil
 
 AEC = Path(__file__).resolve().parents[1] / 'scripts' / 'aec'
 
-def run(home: Path, *args, aec_home=None, codex_home=None, claude_config_dir=None, state_home=None):
+def run(home: Path, *args, aec_home=None, codex_home=None, claude_config_dir=None,
+        state_home=None, external_skills_home=None):
     env = os.environ.copy()
     env['HOME'] = str(home)
     env['USERPROFILE'] = str(home)
@@ -29,6 +30,8 @@ def run(home: Path, *args, aec_home=None, codex_home=None, claude_config_dir=Non
         # Keep integration-test state inside the isolated fixture installation.
         # Production installs use the normal per-user state directory.
         env['AEC_STATE_HOME'] = str(home / '.config/ai-engineering')
+    env['AEC_EXTERNAL_SKILLS_HOME'] = str(
+        external_skills_home or home / '.local/state/ai-engineering/third-party-skills')
     env.pop('AEC_GRAPH_HOME', None)
     env['XDG_DATA_HOME'] = str(home / 'data')
     env['LOCALAPPDATA'] = str(home / 'AppData/Local')
@@ -44,23 +47,45 @@ class AECTests(unittest.TestCase):
         self.codex = self.home / '.codex'
         self.codex.mkdir()
         self.agents_skills = self.home / '.agents/skills'
+        self.external_skills = self.home / '.local/state/ai-engineering/third-party-skills'
+        self.previous_external_skills_home = os.environ.get('AEC_EXTERNAL_SKILLS_HOME')
+        os.environ['AEC_EXTERNAL_SKILLS_HOME'] = str(self.external_skills)
         source_root=Path(__file__).resolve().parents[1]
         for name in ('core','skills','templates','adapters','integrations','schemas','scripts','defaults'):
             shutil.copytree(source_root/name,self.root/name)
-        local_external = self.root / 'skills' / 'brainstorming'
-        local_external.mkdir(parents=True, exist_ok=True)
-        (local_external / 'SKILL.md').write_text(
-            '---\nname: brainstorming\ndescription: Synthetic local external test fixture.\n---\n'
-            '\n# Synthetic fixture\n\nThis test-only file represents a locally installed external skill.\n',
-            encoding='utf-8',
-        )
-        (local_external / 'LICENSE').write_text('Synthetic upstream license fixture.\n', encoding='utf-8')
         (self.root/'installation').mkdir(parents=True,exist_ok=True)
         shutil.copy2(self.root/'defaults/registry.json',self.root/'installation/registry.json')
         shutil.copy2(self.root/'defaults/config.toml',self.root/'config.toml')
         shutil.copy2(source_root/'README.md',self.root/'README.md')
         shutil.copy2(source_root/'VERSION',self.root/'VERSION')
         shutil.copy2(source_root/'manifest.json',self.root/'manifest.json')
+
+    def make_local_external_skill(self, name='brainstorming'):
+        local_external = self.root / 'skills' / name
+        local_external.mkdir(parents=True, exist_ok=True)
+        (local_external / 'SKILL.md').write_text(
+            f'---\nname: {name}\ndescription: Synthetic local external test fixture.\n---\n'
+            '\n# Synthetic fixture\n\nThis test-only file represents a third-party skill.\n',
+            encoding='utf-8',
+        )
+        (local_external / 'LICENSE').write_text('Synthetic upstream license fixture.\n', encoding='utf-8')
+        return local_external
+
+    def make_installed_external_skill(self, name='brainstorming'):
+        external = self.external_skills / name
+        external.mkdir(parents=True, exist_ok=True)
+        (external / 'SKILL.md').write_text(
+            f'---\nname: {name}\ndescription: Synthetic local external test fixture.\n---\n'
+            '\n# Synthetic fixture\n\nThis test-only file represents a third-party skill.\n',
+            encoding='utf-8',
+        )
+        (external / 'LICENSE').write_text('Synthetic upstream license fixture.\n', encoding='utf-8')
+        self.agents_skills.mkdir(parents=True, exist_ok=True)
+        (self.agents_skills / name).symlink_to(external, target_is_directory=True)
+        return external
+
+    def managed_skill(self, name):
+        return self.external_skills / name
 
     def mark_bundle_rights_verified_for_test(self, root):
         manifest_path = root / 'manifest.json'
@@ -151,6 +176,31 @@ class AECTests(unittest.TestCase):
         self.assertEqual(blocked_sync.returncode, 3)
         self.assertEqual(json.loads(blocked_sync.stdout)['status'], 'BLOCKED')
         self.assertTrue(stale_link.is_symlink())
+
+    def test_setup_never_links_third_party_payloads_from_the_aec_tree(self):
+        external = self.make_local_external_skill()
+
+        setup = run(self.home, 'setup')
+
+        self.assertEqual(setup.returncode, 0, setup.stderr)
+        for client_root in (self.agents_skills, self.codex/'skills', self.home/'.claude/skills'):
+            link = client_root/'brainstorming'
+            self.assertFalse(link.exists() or link.is_symlink(), str(link))
+        checked = run(self.home, 'skill', 'check')
+        self.assertEqual(checked.returncode, 1, checked.stderr)
+        report = json.loads(checked.stdout)
+        self.assertTrue(any('third-party skill payload must remain outside the AEC source tree' in issue
+                            for issue in report['issues']))
+        self.assertTrue((external/'SKILL.md').is_file())
+
+    def test_aec_checkout_has_no_local_external_skill_payloads(self):
+        manifest = json.loads((self.root/'manifest.json').read_text(encoding='utf-8'))
+        external = [row for row in manifest['components']
+                    if row.get('type') == 'skill' and row.get('distribution_scope') == 'local_external']
+        self.assertEqual(len(external), 19)
+        for component in external:
+            with self.subTest(skill=component['name']):
+                self.assertFalse((self.root/component['path']).exists())
 
     def test_update_refuses_unresolved_aec_bundle_rights_even_with_force(self):
         self.assertEqual(run(self.home, 'setup').returncode, 0)
@@ -288,12 +338,13 @@ class AECTests(unittest.TestCase):
 
     def test_update_never_copies_local_external_or_unregistered_skill_payloads(self):
         self.assertEqual(run(self.home, 'setup').returncode, 0)
-        preserved = self.root / 'skills/brainstorming/SKILL.md'
-        original = preserved.read_bytes()
         source = self.home / 'release-candidate'
         shutil.copytree(self.root, source)
         self.mark_bundle_rights_verified_for_test(source)
-        (source / 'skills/brainstorming/SKILL.md').write_text('third-party payload must stay local\n')
+        third_party = source / 'skills/brainstorming'
+        third_party.mkdir()
+        (third_party / 'SKILL.md').write_text('third-party payload must stay external\n')
+        (third_party / 'LICENSE').write_text('Synthetic upstream license.\n')
         unknown = source / 'skills/unregistered-release-skill'
         unknown.mkdir()
         (unknown / 'SKILL.md').write_text(
@@ -302,7 +353,7 @@ class AECTests(unittest.TestCase):
         updated = run(self.home, 'update', '--source', str(source), '--force')
 
         self.assertEqual(updated.returncode, 0, updated.stderr)
-        self.assertEqual(preserved.read_bytes(), original)
+        self.assertFalse((self.root / 'skills/brainstorming').exists())
         self.assertFalse((self.root / 'skills/unregistered-release-skill').exists())
         managed = json.loads((self.root / 'installation/managed-files.json').read_text(encoding="utf-8"))
         self.assertFalse(any(path.startswith('skills/brainstorming/') for path in managed['files']))
@@ -310,8 +361,6 @@ class AECTests(unittest.TestCase):
 
     def test_update_rejects_third_party_skill_mislabeled_as_aec_bundle_even_with_force(self):
         self.assertEqual(run(self.home, 'setup').returncode, 0)
-        preserved = self.root / 'skills/brainstorming/SKILL.md'
-        original = preserved.read_bytes()
         source = self.home / 'release-candidate-with-conflicting-rights'
         shutil.copytree(self.root, source)
         manifest_path = source / 'manifest.json'
@@ -320,13 +369,15 @@ class AECTests(unittest.TestCase):
                          if row.get('name') == 'brainstorming' and row.get('type') == 'skill')
         component['distribution_scope'] = 'aec_bundle'
         manifest_path.write_text(json.dumps(manifest, indent=2) + '\n')
-        (source / 'skills/brainstorming/SKILL.md').write_text('unlicensed third-party payload\n')
+        third_party = source / 'skills/brainstorming'
+        third_party.mkdir()
+        (third_party / 'SKILL.md').write_text('unlicensed third-party payload\n')
 
         updated = run(self.home, 'update', '--source', str(source), '--force')
 
         self.assertEqual(updated.returncode, 2, updated.stderr)
         self.assertIn('third-party skill brainstorming must use local_external', updated.stderr)
-        self.assertEqual(preserved.read_bytes(), original)
+        self.assertFalse((self.root / 'skills/brainstorming').exists())
         managed = json.loads((self.root / 'installation/managed-files.json').read_text(encoding="utf-8"))
         self.assertFalse(any(path.startswith('skills/brainstorming/') for path in managed['files']))
 
@@ -393,6 +444,10 @@ class AECTests(unittest.TestCase):
                 self.assertNotIn('purpose', component)
 
     def tearDown(self):
+        if self.previous_external_skills_home is None:
+            os.environ.pop('AEC_EXTERNAL_SKILLS_HOME', None)
+        else:
+            os.environ['AEC_EXTERNAL_SKILLS_HOME'] = self.previous_external_skills_home
         self.tmp.cleanup()
 
     def test_version_help_doctor_and_status(self):
@@ -1084,19 +1139,28 @@ class AECTests(unittest.TestCase):
         source=self.make_skill_source('aec-mobile-review')
         preview=run(self.home,'skill','add','aec-mobile-review',str(source),'--dry-run')
         self.assertEqual(preview.returncode,0,preview.stderr)
-        self.assertFalse((self.root/'skills/aec-mobile-review').exists())
+        self.assertFalse((self.external_skills/'aec-mobile-review').exists())
         added=run(self.home,'skill','add','aec-mobile-review',str(source))
         self.assertEqual(added.returncode,0,added.stderr)
         self.assertTrue((self.codex/'skills/aec-mobile-review').is_symlink())
         self.assertTrue((self.agents_skills/'aec-mobile-review').is_symlink())
         listing=json.loads(run(self.home,'skill','list').stdout)
         row=next(x for x in listing['skills'] if x['name']=='aec-mobile-review')
-        self.assertEqual(row['management_scope'],'aec_source_tree')
+        self.assertEqual(row['management_scope'],'aec_managed_external')
         self.assertNotIn('owner',row)
         self.assertTrue(row['managed_lifecycle'])
         self.assertEqual(row['rights_handling'],'authorship_unresolved')
         self.assertEqual(row['agents_link'],'linked')
-        self.assertEqual((self.root/'skills/aec-mobile-review/references/notes.md').read_text(encoding="utf-8"),'supporting content\n')
+        self.assertFalse((self.root/'skills/aec-mobile-review').exists())
+        self.assertEqual((self.agents_skills/'aec-mobile-review').resolve(),
+                         (self.external_skills/'aec-mobile-review').resolve())
+        self.assertEqual((self.external_skills/'aec-mobile-review/references/notes.md').read_text(encoding="utf-8"),'supporting content\n')
+        routed=json.loads(run(self.home,'skill','route','--project',str(self.root),
+                              '--task','Use aec-mobile-review for a mobile interface review.').stdout)
+        recommendation=next(item for item in routed['recommendations'] if item['name']=='aec-mobile-review')
+        self.assertEqual(recommendation['component_scope'],'aec_managed_external')
+        self.assertEqual(Path(recommendation['path']).resolve().parent,
+                         (self.external_skills/'aec-mobile-review').resolve())
         catalog=(self.root/'reports/SKILLS_CATALOG.md').read_text(encoding="utf-8")
         self.assertIn('aec-mobile-review',catalog)
         self.assertIn('| Rights handling |',catalog)
@@ -1109,7 +1173,7 @@ class AECTests(unittest.TestCase):
                   claude_config_dir=claude_home)
         self.assertEqual(added.returncode,0,added.stderr)
         self.assertEqual((claude_home/'skills/aec-claude-review').resolve(),
-                         (self.root/'skills/aec-claude-review').resolve())
+                         (self.external_skills/'aec-claude-review').resolve())
         payload=json.loads(added.stdout)
         self.assertIn('.claude/skills',payload['integrated_clients'])
         listing=json.loads(run(self.home,'skill','list',claude_config_dir=claude_home).stdout)
@@ -1121,7 +1185,7 @@ class AECTests(unittest.TestCase):
                     claude_config_dir=claude_home)
         self.assertEqual(updated.returncode,0,updated.stderr)
         self.assertEqual((claude_home/'skills/aec-claude-review/SKILL.md').read_text(encoding="utf-8"),
-                         (self.root/'skills/aec-claude-review/SKILL.md').read_text(encoding="utf-8"))
+                         (self.external_skills/'aec-claude-review/SKILL.md').read_text(encoding="utf-8"))
         removed=run(self.home,'skill','remove','aec-claude-review',claude_config_dir=claude_home)
         self.assertEqual(removed.returncode,0,removed.stderr)
         self.assertFalse((claude_home/'skills/aec-claude-review').exists())
@@ -1137,7 +1201,7 @@ class AECTests(unittest.TestCase):
         self.assertEqual(added.returncode,2)
         self.assertIn('global skill path belongs to another skill',added.stderr)
         self.assertEqual((existing/'SKILL.md').read_text(encoding="utf-8"),'User-managed skill stays untouched.\n')
-        self.assertFalse((self.root/'skills/aec-conflict-review').exists())
+        self.assertFalse((self.external_skills/'aec-conflict-review').exists())
 
     def test_claude_only_skill_is_visible_with_unverified_client_activation(self):
         claude_home=self.home/'custom-claude-config'
@@ -1192,6 +1256,7 @@ class AECTests(unittest.TestCase):
         self.assertEqual(row['claude_link'],'linked')
 
     def test_skill_inventory_separates_authorship_from_upstream_license_evidence(self):
+        self.make_installed_external_skill()
         listing=json.loads(run(self.home,'skill','list').stdout)
         rows={row['name']:row for row in listing['skills']}
         project_created={name for name,row in rows.items()
@@ -1206,7 +1271,8 @@ class AECTests(unittest.TestCase):
         self.assertEqual(rows['aec-desktop-bridge']['rights_handling'],'generated_output_no_license_grant')
         self.assertEqual(rows['aec-desktop-bridge']['distribution_scope'],'aec_local_only')
         self.assertEqual(rows['brainstorming']['rights_handling'],'license_file_source_unverified')
-        self.assertTrue((self.root/'skills/brainstorming/LICENSE').is_file())
+        self.assertTrue((self.external_skills/'brainstorming/LICENSE').is_file())
+        self.assertFalse((self.root/'skills/brainstorming').exists())
 
         external=self.codex/'skills'/'graphify'
         external.mkdir(parents=True)
@@ -1265,12 +1331,12 @@ class AECTests(unittest.TestCase):
         self.assertEqual(row['license'],'MIT')
         self.assertEqual(row['source_revision'],revision)
 
-        (self.root/'skills/licensed-managed/LICENSE').write_text('Changed local license text.\n')
+        (self.external_skills/'licensed-managed/LICENSE').write_text('Changed local license text.\n')
         listing=json.loads(run(self.home,'skill','list').stdout)
         row=next(x for x in listing['skills'] if x['name']=='licensed-managed')
         self.assertEqual(row['rights_handling'],'license_file_source_unverified')
 
-        license_file=self.root/'skills/licensed-managed/LICENSE'
+        license_file=self.external_skills/'licensed-managed/LICENSE'
         original_license=self.root/'external-original-license.txt'
         original_license.write_text('MIT text from a pinned upstream component.\n')
         license_file.unlink()
@@ -1300,7 +1366,7 @@ class AECTests(unittest.TestCase):
         self.assertEqual(row['license'],'MIT')
         self.assertEqual(row['source_revision'],'main')
 
-        (self.root/'skills/licensed-managed/LICENSE').write_text('Changed local license text.\n')
+        (self.external_skills/'licensed-managed/LICENSE').write_text('Changed local license text.\n')
         listing=json.loads(run(self.home,'skill','list').stdout)
         row=next(x for x in listing['skills'] if x['name']=='licensed-managed')
         self.assertEqual(row['rights_handling'],'license_file_source_unverified')
@@ -1344,7 +1410,7 @@ class AECTests(unittest.TestCase):
         self.assertEqual(run(self.home,'setup').returncode,0)
         first=self.make_skill_source('review-flow')
         self.assertEqual(run(self.home,'skill','add','review-flow',str(first)).returncode,0)
-        installed=self.root/'skills/review-flow/SKILL.md'
+        installed=self.external_skills/'review-flow/SKILL.md'
         installed.write_text(installed.read_text(encoding="utf-8")+'\nlocal edit\n')
         newer=self.make_skill_source('review-flow',body='Updated approved workflow.')
         blocked=run(self.home,'skill','update','review-flow',str(newer))
@@ -1354,7 +1420,7 @@ class AECTests(unittest.TestCase):
         self.assertEqual(updated.returncode,0,updated.stderr)
         self.assertIn('Updated approved workflow.',installed.read_text(encoding="utf-8"))
         self.assertTrue((self.agents_skills/'review-flow').is_symlink())
-        manifests=list((self.root/'backups').glob('*/manifest.json'))
+        manifests=list((self.external_skills.parent/'backups').glob('*/manifest.json'))
         self.assertTrue(any(json.loads(p.read_text(encoding="utf-8")).get('label')=='skill-update' for p in manifests))
 
     def test_global_skill_update_reuses_saved_local_source(self):
@@ -1364,7 +1430,7 @@ class AECTests(unittest.TestCase):
         (source/'SKILL.md').write_text((source/'SKILL.md').read_text(encoding="utf-8").replace('Do the work carefully.','Updated from saved source.'))
         updated=run(self.home,'skill','update','saved-source')
         self.assertEqual(updated.returncode,0,updated.stderr)
-        self.assertIn('Updated from saved source.',(self.root/'skills/saved-source/SKILL.md').read_text(encoding="utf-8"))
+        self.assertIn('Updated from saved source.',(self.external_skills/'saved-source/SKILL.md').read_text(encoding="utf-8"))
 
     def test_global_skill_update_preserves_registered_metadata(self):
         self.assertEqual(run(self.home,'setup').returncode,0)
@@ -1394,7 +1460,7 @@ class AECTests(unittest.TestCase):
         (source/'LICENSE').unlink()
         updated=run(self.home,'skill','update','licensed-skill')
         self.assertEqual(updated.returncode,0,updated.stderr)
-        self.assertEqual((self.root/'skills/licensed-skill/LICENSE').read_text(encoding="utf-8"),'Example license text\n')
+        self.assertEqual((self.external_skills/'licensed-skill/LICENSE').read_text(encoding="utf-8"),'Example license text\n')
 
     def test_global_skill_update_all_reuses_saved_sources_without_a_bundle_argument(self):
         self.assertEqual(run(self.home,'setup').returncode,0)
@@ -1411,14 +1477,14 @@ class AECTests(unittest.TestCase):
         self.assertEqual(json.loads(updated.stdout)['status'],'UPDATED_ALL')
         self.assertIn('saved-one',(self.root/'reports/SKILLS_CATALOG.md').read_text(encoding="utf-8"))
         for name in ('saved-one','saved-two'):
-            self.assertIn('Updated all from saved source.',(self.root/'skills'/name/'SKILL.md').read_text(encoding="utf-8"))
+            self.assertIn('Updated all from saved source.',(self.external_skills/name/'SKILL.md').read_text(encoding="utf-8"))
 
     def test_skill_update_all_reports_every_local_edit_before_writing(self):
         self.assertEqual(run(self.home,'setup').returncode,0)
         for name in ('dirty-one','dirty-two'):
             source=self.make_skill_source(name)
             self.assertEqual(run(self.home,'skill','add',name,str(source)).returncode,0)
-            installed=self.root/'skills'/name/'SKILL.md'
+            installed=self.external_skills/name/'SKILL.md'
             installed.write_text(installed.read_text(encoding="utf-8")+'\nlocal edit\n')
         dry_run=run(self.home,'skill','update-all','--dry-run')
         self.assertEqual(dry_run.returncode,2)
@@ -1426,7 +1492,7 @@ class AECTests(unittest.TestCase):
         self.assertIn('dirty-one',dry_run.stderr)
         self.assertIn('dirty-two',dry_run.stderr)
         for name in ('dirty-one','dirty-two'):
-            self.assertIn('local edit',(self.root/'skills'/name/'SKILL.md').read_text(encoding="utf-8"))
+            self.assertIn('local edit',(self.external_skills/name/'SKILL.md').read_text(encoding="utf-8"))
 
     def test_global_skill_update_all_rolls_back_after_late_registry_write_failure(self):
         import importlib
@@ -1439,7 +1505,7 @@ class AECTests(unittest.TestCase):
             sources[name]=self.make_skill_source(name,body='Replacement workflow.')
         registry=self.root/'installation/skills.json'
         original_registry=registry.read_bytes()
-        original_files={name:(self.root/'skills'/name/'SKILL.md').read_bytes() for name in sources}
+        original_files={name:(self.external_skills/name/'SKILL.md').read_bytes() for name in sources}
         original_links={path:os.readlink(path) for name in sources
                         for path in (self.agents_skills/name,self.codex/'skills'/name)}
         sys.path.insert(0,str(self.root/'scripts'))
@@ -1462,7 +1528,7 @@ class AECTests(unittest.TestCase):
         self.assertEqual(result['failed_skill'],'rollback-two')
         self.assertEqual(registry.read_bytes(),original_registry)
         for name in sources:
-            self.assertEqual((self.root/'skills'/name/'SKILL.md').read_bytes(),original_files[name])
+            self.assertEqual((self.external_skills/name/'SKILL.md').read_bytes(),original_files[name])
             for path in (self.agents_skills/name,self.codex/'skills'/name):
                 self.assertTrue(path.is_symlink())
                 self.assertEqual(os.readlink(path),original_links[path])
@@ -1480,7 +1546,7 @@ class AECTests(unittest.TestCase):
             shutil.copytree(replacement,bundle/name)
         registry=self.root/'installation/skills.json'
         original_registry=registry.read_bytes()
-        original_files={name:(self.root/'skills'/name/'SKILL.md').read_bytes() for name in names}
+        original_files={name:(self.external_skills/name/'SKILL.md').read_bytes() for name in names}
         sys.path.insert(0,str(self.root/'scripts'))
         manager=importlib.import_module('skill_manager')
         real_atomic_json=manager._atomic_json
@@ -1500,8 +1566,8 @@ class AECTests(unittest.TestCase):
         self.assertEqual(result['failed_skill'],names[1])
         self.assertEqual(registry.read_bytes(),original_registry)
         for name in names:
-            self.assertEqual((self.root/'skills'/name/'SKILL.md').read_bytes(),original_files[name])
-        self.assertFalse(list((self.root/'skills').glob('.aec-skill-batch-*')))
+            self.assertEqual((self.external_skills/name/'SKILL.md').read_bytes(),original_files[name])
+        self.assertFalse(list((self.external_skills.parent/'skill-batch-transactions').glob('.aec-skill-batch-*')))
 
     def test_skill_update_all_preserves_recovery_snapshot_when_rollback_fails(self):
         import importlib
@@ -1512,7 +1578,7 @@ class AECTests(unittest.TestCase):
             initial=self.make_skill_source(name,body='Original installed workflow.')
             self.assertEqual(run(self.home,'skill','add',name,str(initial)).returncode,0)
             sources[name]=self.make_skill_source(name,body='Replacement workflow.')
-        original=(self.root/'skills/recovery-two/SKILL.md').read_bytes()
+        original=(self.external_skills/'recovery-two/SKILL.md').read_bytes()
         sys.path.insert(0,str(self.root/'scripts'))
         manager=importlib.import_module('skill_manager')
         real_atomic_json=manager._atomic_json
@@ -1540,7 +1606,7 @@ class AECTests(unittest.TestCase):
         recovery=Path(result['recovery_snapshot'])
         self.assertTrue((recovery/'.registry.json').is_file())
         self.assertEqual((recovery/'recovery-two/SKILL.md').read_bytes(),original)
-        self.assertEqual((self.root/'skills/recovery-two/SKILL.md').read_bytes(),original)
+        self.assertEqual((self.external_skills/'recovery-two/SKILL.md').read_bytes(),original)
 
     def test_cli_returns_failure_for_rolled_back_update_all(self):
         import importlib.machinery, importlib.util
@@ -1555,7 +1621,7 @@ class AECTests(unittest.TestCase):
             sources[name]=source
         registry=self.root/'installation/skills.json'
         original_registry=registry.read_bytes()
-        original_files={name:(self.root/'skills'/name/'SKILL.md').read_bytes() for name in sources}
+        original_files={name:(self.external_skills/name/'SKILL.md').read_bytes() for name in sources}
         for source in sources.values():
             manifest=source/'SKILL.md'
             manifest.write_text(manifest.read_text(encoding="utf-8").replace('Original installed workflow.','Replacement workflow.'))
@@ -1584,7 +1650,7 @@ class AECTests(unittest.TestCase):
         self.assertIn('ROLLED_BACK',output.getvalue())
         self.assertEqual(registry.read_bytes(),original_registry)
         for name in sources:
-            self.assertEqual((self.root/'skills'/name/'SKILL.md').read_bytes(),original_files[name])
+            self.assertEqual((self.external_skills/name/'SKILL.md').read_bytes(),original_files[name])
 
     def test_global_skill_add_all_preflights_and_links_every_skill(self):
         self.assertEqual(run(self.home,'setup').returncode,0)
@@ -1594,13 +1660,13 @@ class AECTests(unittest.TestCase):
             shutil.copytree(source,bundle/name)
         preview=run(self.home,'skill','add-all',str(bundle),'--dry-run')
         self.assertEqual(preview.returncode,0,preview.stderr)
-        self.assertFalse((self.root/'skills/review-one').exists())
+        self.assertFalse((self.external_skills/'review-one').exists())
         added=run(self.home,'skill','add-all',str(bundle))
         self.assertEqual(added.returncode,0,added.stderr)
         result=json.loads(added.stdout)
         self.assertEqual(result['status'],'ADDED_ALL')
         for name in ('review-one','review-two'):
-            self.assertTrue((self.root/'skills'/name/'SKILL.md').is_file())
+            self.assertTrue((self.external_skills/name/'SKILL.md').is_file())
             self.assertTrue((self.codex/'skills'/name).is_symlink())
             self.assertTrue((self.agents_skills/name).is_symlink())
 
@@ -1615,24 +1681,24 @@ class AECTests(unittest.TestCase):
         for name in ('review-one','review-two'):
             source=self.make_skill_source(name,body='Updated approved workflow.')
             shutil.copytree(source,bundle/name)
-        installed=self.root/'skills/review-two/SKILL.md'
+        installed=self.external_skills/'review-two/SKILL.md'
         installed.write_text(installed.read_text(encoding="utf-8")+'\nlocal edit\n')
         blocked=run(self.home,'skill','update-all',str(bundle))
         self.assertEqual(blocked.returncode,2)
         self.assertIn('local edits',blocked.stderr)
-        self.assertNotIn('Updated approved workflow.',(self.root/'skills/review-one/SKILL.md').read_text(encoding="utf-8"))
+        self.assertNotIn('Updated approved workflow.',(self.external_skills/'review-one/SKILL.md').read_text(encoding="utf-8"))
         installed.write_text(installed.read_text(encoding="utf-8").replace('\nlocal edit\n',''))
         missing=self.home/'incomplete-bundle'; missing.mkdir()
         shutil.copytree(bundle/'review-one',missing/'review-one')
         rejected=run(self.home,'skill','update-all',str(missing))
         self.assertEqual(rejected.returncode,2)
         self.assertIn('missing source',rejected.stderr)
-        self.assertNotIn('Updated approved workflow.',(self.root/'skills/review-one/SKILL.md').read_text(encoding="utf-8"))
+        self.assertNotIn('Updated approved workflow.',(self.external_skills/'review-one/SKILL.md').read_text(encoding="utf-8"))
         updated=run(self.home,'skill','update-all',str(bundle))
         self.assertEqual(updated.returncode,0,updated.stderr)
         self.assertEqual(json.loads(updated.stdout)['status'],'UPDATED_ALL')
         for name in ('review-one','review-two'):
-            self.assertIn('Updated approved workflow.',(self.root/'skills'/name/'SKILL.md').read_text(encoding="utf-8"))
+            self.assertIn('Updated approved workflow.',(self.external_skills/name/'SKILL.md').read_text(encoding="utf-8"))
             self.assertTrue((self.agents_skills/name).is_symlink())
 
     def test_global_skill_remove_requires_confirmation_and_preserves_other_skills(self):
@@ -1643,14 +1709,14 @@ class AECTests(unittest.TestCase):
         personal_link=self.agents_skills/'personal-skill'; personal_link.symlink_to(personal,target_is_directory=True)
         preview=run(self.home,'skill','remove','temporary-review','--dry-run')
         self.assertEqual(preview.returncode,0,preview.stderr)
-        self.assertTrue((self.root/'skills/temporary-review').exists())
+        self.assertTrue((self.external_skills/'temporary-review').exists())
         removed=run(self.home,'skill','remove','temporary-review')
         self.assertEqual(removed.returncode,0,removed.stderr)
-        self.assertFalse((self.root/'skills/temporary-review').exists())
+        self.assertFalse((self.external_skills/'temporary-review').exists())
         self.assertFalse((self.agents_skills/'temporary-review').exists())
         self.assertTrue(personal_link.is_symlink())
         self.assertNotIn('temporary-review',(self.root/'reports/SKILLS_CATALOG.md').read_text(encoding="utf-8"))
-        manifests=list((self.root/'backups').glob('*/manifest.json'))
+        manifests=list((self.external_skills.parent/'backups').glob('*/manifest.json'))
         self.assertTrue(any(json.loads(p.read_text(encoding="utf-8")).get('label')=='skill-remove' for p in manifests))
 
     def test_global_skill_rejects_manifest_name_mismatch_and_built_in_delete(self):
@@ -1723,7 +1789,7 @@ class AECTests(unittest.TestCase):
         self.assertEqual(run(self.home,'setup').returncode,0)
         source=self.make_skill_source('integrity-check')
         self.assertEqual(run(self.home,'skill','add','integrity-check',str(source)).returncode,0)
-        skill=self.root/'skills/integrity-check'
+        skill=self.external_skills/'integrity-check'
         original=skill/'references/notes.md'
         original.unlink()
         (skill/'added.md').write_text('untracked local content\n')
@@ -1749,18 +1815,18 @@ class AECTests(unittest.TestCase):
         source=self.make_skill_source('symlink-check')
         self.assertEqual(run(self.home,'skill','add','symlink-check',str(source)).returncode,0)
         target=self.home/'outside'; target.write_text('outside content')
-        (self.root/'skills/symlink-check/extra-link').symlink_to(target)
+        (self.external_skills/'symlink-check/extra-link').symlink_to(target)
         newer=self.make_skill_source('symlink-check',body='Updated source.')
         refused=run(self.home,'skill','update','symlink-check',str(newer))
         self.assertEqual(refused.returncode,2)
         self.assertIn('local edits',refused.stderr)
-        self.assertTrue((self.root/'skills/symlink-check/extra-link').is_symlink())
+        self.assertTrue((self.external_skills/'symlink-check/extra-link').is_symlink())
 
     def test_skill_lifecycle_refuses_symlinked_installed_root(self):
         self.assertEqual(run(self.home,'setup').returncode,0)
         source=self.make_skill_source('root-symlink-check')
         self.assertEqual(run(self.home,'skill','add','root-symlink-check',str(source)).returncode,0)
-        installed=self.root/'skills/root-symlink-check'
+        installed=self.external_skills/'root-symlink-check'
         outside=self.home/'outside-skill'
         os.replace(installed,outside)
         installed.symlink_to(outside,target_is_directory=True)
@@ -1815,7 +1881,7 @@ class AECTests(unittest.TestCase):
         remove=run(self.home,'skill','remove','parent-symlink-check','--confirm','--force')
         self.assertEqual(remove.returncode,2)
         self.assertIn('symlink',remove.stderr.lower())
-        self.assertTrue((outside/'parent-symlink-check/SKILL.md').is_file())
+        self.assertTrue((self.external_skills/'parent-symlink-check/SKILL.md').is_file())
 
     def test_skill_check_reports_missing_builtin_from_release_baseline(self):
         self.assertEqual(run(self.home,'setup').returncode,0)
@@ -1957,8 +2023,8 @@ class AECTests(unittest.TestCase):
                                    source_reference=str(newer))
         self.assertEqual(updated['status'],'UPDATED')
         self.assertIn('cleanup_warning',updated)
-        self.assertIn('Committed update.',(self.root/'skills/cleanup-check/SKILL.md').read_text(encoding="utf-8"))
-        self.assertTrue(any(p.name.startswith('.aec-skill-old-') for p in (self.root/'skills').iterdir()))
+        self.assertIn('Committed update.',(self.external_skills/'cleanup-check/SKILL.md').read_text(encoding="utf-8"))
+        self.assertTrue(any(p.name.startswith('.aec-skill-old-') for p in self.external_skills.iterdir()))
 
         def fail_retired_cleanup(path,*args,**kwargs):
             if Path(path).name.startswith('.aec-skill-remove-'):
@@ -1970,7 +2036,7 @@ class AECTests(unittest.TestCase):
                                    confirm=True)
         self.assertEqual(removed['status'],'REMOVED')
         self.assertIn('cleanup_warning',removed)
-        self.assertFalse((self.root/'skills/cleanup-check').exists())
+        self.assertFalse((self.external_skills/'cleanup-check').exists())
 
     def test_global_skill_accepts_standard_folded_description_frontmatter(self):
         source=self.make_skill_source('folded-description')
@@ -1998,6 +2064,7 @@ class AECTests(unittest.TestCase):
         self.assertEqual(result.returncode,2)
         self.assertIn('nonempty Markdown body',result.stderr)
         self.assertFalse((self.root/'skills/empty-body').exists())
+        self.assertFalse((self.external_skills/'empty-body').exists())
 
     def test_registration_is_idempotent(self):
         p = self.home / 'existing'; p.mkdir(); (p / 'package.json').write_text('{}')
@@ -2273,6 +2340,22 @@ class AECTests(unittest.TestCase):
         refresh_live=run(self.home,'quality','--refresh')
         self.assertEqual(refresh_live.returncode,1,refresh_live.stderr)
         self.assertEqual(json.loads((self.root/'installation/quality-assessment.json').read_text(encoding="utf-8"))['last_refresh']['affected_criteria'],[])
+
+class GraphifyGateInstructionTests(unittest.TestCase):
+    def test_missing_graphify_cli_blocks_project_work_without_auto_install(self):
+        root = Path(__file__).resolve().parents[1]
+        rules = (root / 'core' / 'ENGINEERING_RULES.md').read_text(encoding='utf-8')
+        discovery = (root / 'skills' / 'aec-project-discovery' / 'SKILL.md').read_text(encoding='utf-8')
+        readme = (root / 'README.md').read_text(encoding='utf-8')
+
+        self.assertIn('If the CLI is missing, stop project-specific work', rules)
+        self.assertIn('do not install Graphify or skills automatically', rules)
+        self.assertIn('Resolve Graphify conflicts locally before AI-assisted troubleshooting', rules)
+        self.assertIn('If the CLI is missing, stop project-specific work', discovery)
+        self.assertIn('do not install Graphify or skills automatically', discovery)
+        self.assertIn('client Graphify skill is optional', readme)
+        self.assertIn('do not install Graphify or skills automatically', readme)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

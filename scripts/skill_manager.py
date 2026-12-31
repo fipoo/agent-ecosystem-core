@@ -9,7 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 from paths import (resolve_codex_home, resolve_state_home, resolve_agents_skills_home,
-                   resolve_claude_config_dir)
+                   resolve_claude_config_dir, resolve_external_skills_home)
 from skill_components import validate_skill_distribution_rights
 
 
@@ -313,6 +313,30 @@ def _component_distribution_scopes(root):
     return {name: component["distribution_scope"] for name, component in metadata.items()}
 
 
+def _managed_skill_path(root, name):
+    """Keep AEC-owned components in the checkout and every added skill outside it."""
+    root = Path(root).resolve()
+    scope = _component_distribution_scopes(root).get(name)
+    if scope in {"aec_bundle", "aec_local_only"}:
+        return root / "skills" / name
+    return resolve_external_skills_home(root) / name
+
+
+def _external_skill_integrity(directory, expected):
+    directory = Path(directory)
+    if directory.is_symlink():
+        return {"status": "unsafe_symlink", "added_files": [], "deleted_files": [], "modified_files": []}
+    if not directory.is_dir():
+        return {"status": "missing", "added_files": [], "deleted_files": [], "modified_files": []}
+    actual = _current_hashes(directory)
+    expected = expected if isinstance(expected, dict) else {}
+    added = sorted(set(actual) - set(expected))
+    deleted = sorted(set(expected) - set(actual))
+    modified = sorted(key for key in set(actual) & set(expected) if actual[key] != expected[key])
+    status = "clean" if not (added or deleted or modified) else "modified" if modified else "added" if added else "deleted"
+    return {"status": status, "added_files": added, "deleted_files": deleted, "modified_files": modified}
+
+
 def _skill_integrity(root, name, state, managed_files):
     skill_root = Path(root) / "skills"
     directory = skill_root / name
@@ -410,6 +434,7 @@ def inventory(root, home):
     built_in_names = {name for name, scope in distribution_scopes.items()
                       if scope in {"aec_bundle", "aec_local_only"}}
     central_rows = {}
+    central_paths = {}
     for source in sorted(skill_root.iterdir()) if skill_root.is_dir() else []:
         if not source.is_dir() or not (source / "SKILL.md").is_file():
             continue
@@ -458,6 +483,7 @@ def inventory(root, home):
                      "claude_link": _client_link_status(links[2], source, client_roots[2])}
         rows.append(row)
         central_rows[source.name.casefold()] = row
+        central_paths[source.name.casefold()] = source
     for name in sorted(built_in_names - set(state["managed"]) - seen):
         links = _links(home, name)
         client_roots = (resolve_agents_skills_home(home),
@@ -480,6 +506,7 @@ def inventory(root, home):
                "claude_link": _client_link_status(links[2], skill_root / name, client_roots[2])}
         rows.append(row)
         central_rows[name.casefold()] = row
+        central_paths[name.casefold()] = skill_root / name
         seen.add(name.casefold())
     for name, entry in sorted(state["managed"].items()):
         if name.casefold() not in seen:
@@ -487,19 +514,40 @@ def inventory(root, home):
             client_roots = (resolve_agents_skills_home(home),
                             resolve_codex_home(home) / "skills",
                             resolve_claude_config_dir(home) / "skills")
-            row = {"name": name, "management_scope": "aec_source_tree", "managed_lifecycle": True,
-                   "origin": "managed_addition", "rights_handling": _rights_handling(name),
-                   "source": entry.get("source", ""), "license": entry.get("license", ""),
-                   "source_revision": entry.get("source_revision", ""), "description": "",
-                   "integrity": _skill_integrity(root, name, state, managed_files),
-                   "qa": {"status": "format_failed", "error": "managed skill directory is missing"},
+            managed_path = _managed_skill_path(root, name)
+            component = component_metadata.get(name, {})
+            metadata = {**component, **entry}
+            external_managed = managed_path.parent == resolve_external_skills_home(root)
+            exists = managed_path.is_dir() and not managed_path.is_symlink()
+            qa = _skill_qa(managed_path, name) if exists else {
+                "status": "format_failed", "error": "managed skill directory is missing"}
+            rights_scope = component.get("rights_scope", entry.get("rights_scope", "unresolved"))
+            row = {"name": name,
+                   "management_scope": "aec_managed_external" if external_managed else "aec_source_tree",
+                   "managed_lifecycle": True,
+                   "origin": "managed_addition",
+                   "distribution_scope": component.get("distribution_scope", "local_external" if external_managed else ""),
+                   "creation_origin": component.get("creation_origin", ""),
+                   "rights_scope": rights_scope,
+                   "rights_handling": _rights_handling(name, managed_path if exists else None, metadata),
+                   "source": entry.get("source", component.get("source", "")),
+                   "license": entry.get("license", component.get("license", "")),
+                   "source_revision": entry.get("source_revision", component.get("source_revision", "")),
+                   "description": qa.get("description", ""),
+                   "integrity": ({"status": "unsafe_symlink", "added_files": [],
+                                  "deleted_files": [], "modified_files": []}
+                                 if external_managed and skill_root.is_symlink() else
+                                 _external_skill_integrity(managed_path, entry.get("files", {}))
+                                 if external_managed else _skill_integrity(root, name, state, managed_files)),
+                   "qa": qa,
                    "activation": "not_checked",
                    "aec_routing_status": routing_status(name),
-                   "agents_link": _client_link_status(links[0], root / "skills" / name, client_roots[0]),
-                   "codex_compat_link": _client_link_status(links[1], root / "skills" / name, client_roots[1]),
-                   "claude_link": _client_link_status(links[2], root / "skills" / name, client_roots[2])}
+                   "agents_link": _client_link_status(links[0], managed_path, client_roots[0]),
+                   "codex_compat_link": _client_link_status(links[1], managed_path, client_roots[1]),
+                   "claude_link": _client_link_status(links[2], managed_path, client_roots[2])}
             rows.append(row)
             central_rows[name.casefold()] = row
+            central_paths[name.casefold()] = managed_path
             seen.add(name.casefold())
     external = {}
     for client_name, directory in (("agents", resolve_agents_skills_home(home)),
@@ -511,7 +559,7 @@ def inventory(root, home):
                     continue
                 central = central_rows.get(entry.name.casefold())
                 if central:
-                    central_path = (skill_root / central["name"]).resolve()
+                    central_path = central_paths[entry.name.casefold()].resolve()
                     client_path = entry.resolve()
                     if client_path != central_path:
                         central["discovery_conflict"] = True
@@ -570,6 +618,8 @@ def check(root, home):
     for row in report["skills"]:
         rights_status = row["rights_handling"]
         rights_counts[rights_status] = rights_counts.get(rights_status, 0) + 1
+        if row["management_scope"] == "third_party_component":
+            issues.append(row["name"] + ": third-party skill payload must remain outside the AEC source tree")
         if rights_status not in VERIFIED_RIGHTS_HANDLING:
             entry = {
                 "name": row["name"],
@@ -673,17 +723,22 @@ def sync_catalog(root, home):
 
 def manage(root, home, operation, name=None, source=None, dry_run=False, confirm=False, force=False, backup_fn=None, source_reference=None):
     root = Path(root).resolve(); home = Path(home).resolve()
-    skill_root = root / "skills"
+    aec_skill_root = root / "skills"
     registry_path, state = _state(root)
     if operation == "list":
         return inventory(root, home)
-    if skill_root.is_symlink():
+    if aec_skill_root.is_symlink():
         raise ValueError("AEC skills directory is a symlink; inspect and repair it before changing skills")
     if not isinstance(name, str) or not NAME_RE.fullmatch(name):
         raise ValueError("skill name must use lowercase letters, digits, and single hyphens")
-    dest = skill_root / name
+    dest = _managed_skill_path(root, name)
+    skill_root = dest.parent
+    source_tree_copy = aec_skill_root / name
     links = _links(home, name)
     tracked = name in state["managed"]
+
+    if dest != source_tree_copy and (source_tree_copy.exists() or source_tree_copy.is_symlink()):
+        raise ValueError("third-party or external skill payload exists inside the AEC source tree; move it outside before managing it")
 
     if operation in ("disable", "enable"):
         disabled = list(state.get("disabled_for_routing", []))
@@ -778,6 +833,9 @@ def manage(root, home, operation, name=None, source=None, dry_run=False, confirm
                 if not link.exists() and not link.is_symlink():
                     link.symlink_to(dest, target_is_directory=True); created_links.append(link)
             state["managed"][name] = {**state["managed"].get(name, {}),
+                                      "distribution_scope": _component_distribution_scopes(root).get(name, "local_external"),
+                                      "rights_scope": _skill_component_metadata(root).get(name, {}).get(
+                                          "rights_scope", state["managed"].get(name, {}).get("rights_scope", "unresolved")),
                                       "source": source_reference or str(src),
                                       "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                                       "files": _current_hashes(dest)}
@@ -896,12 +954,13 @@ def manage_all(root, home, operation, source_root, dry_run=False, force=False, b
 
 def _snapshot_update_batch(root, home, names):
     root = Path(root)
-    skill_root = root / "skills"
+    transaction_root = resolve_external_skills_home(root).parent / "skill-batch-transactions"
+    transaction_root.mkdir(parents=True, exist_ok=True)
     registry_path, _ = _state(root)
-    transaction = Path(tempfile.mkdtemp(prefix=".aec-skill-batch-", dir=skill_root))
+    transaction = Path(tempfile.mkdtemp(prefix=".aec-skill-batch-", dir=transaction_root))
     try:
         for name in names:
-            source = skill_root / name
+            source = _managed_skill_path(root, name)
             if source.is_symlink() or not source.is_dir():
                 raise ValueError(f"managed skill changed after preflight: {name}")
             shutil.copytree(source, transaction / name, symlinks=True)
@@ -922,10 +981,9 @@ def _snapshot_update_batch(root, home, names):
 
 def _restore_update_batch(root, names, transaction, links, registry_bytes, registry_mode):
     root = Path(root)
-    skill_root = root / "skills"
     errors = []
     for name in reversed(names):
-        dest = skill_root / name
+        dest = _managed_skill_path(root, name)
         saved = transaction / name
         displaced = transaction / (".current-" + name)
         try:
@@ -950,7 +1008,7 @@ def _restore_update_batch(root, names, transaction, links, registry_bytes, regis
                 link.symlink_to(target, target_is_directory=True)
         except Exception as exc:
             errors.append(f"{link}: {exc}")
-    registry_path = root / "installation" / "skills.json"
+    registry_path, _ = _state(root)
     temporary = None
     try:
         fd, temporary = tempfile.mkstemp(prefix=".aec-skills-restore-", dir=registry_path.parent)

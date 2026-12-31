@@ -2,17 +2,17 @@
 
 `AI Engineering Core` is a legacy internal name only. Public product identity and license scope use **Agent Ecosystem Core (AEC)**.
 
-**Current-state parent:** Checkpoint 2026-12-30. PR #2's `testing-ai` head `0c99589` merged into `main` as `995bc53`; this checkout remains on `testing-ai` at `0c99589` with the current rules and README update in progress. Runtime maps and capability details retain the 2026-12-12 source-review baseline; see the [architecture update index](docs/architecture-updates/INDEX.md) for later verified deltas.
+**Current-state parent:** Checkpoint 2026-12-31. PR #2's `testing-ai` head `0c99589` merged into `main` as `995bc53`; this `testing-ai` checkout remains at `57fb1b21750db2641c2420936343f3514e9d4a1a` with uncommitted local changes. GSFI-02's measured 1/4/16/64-root envelope is Linux-only and synthetic. GSFI-03 adds fresh-install, interrupted-recovery, external-store, and existing-state preservation evidence. GSFI-04 adds explicit preview and bounded bulk registration without project scanning or shard builds. GSFI-05 proves native incremental refresh and sibling isolation; GSFI-06 tightens prompt-time intent routing while keeping UI skills conditional and task-close QA visible. GSFI-07 adds persistent fair progress and overlap refusal to bounded all-root sync. SRB adds a bilingual 185-case routing matrix, explicit cross-domain exclusions, phase labels, and local route/context benchmarks. Exact evidence and limitations are recorded in the [architecture update index](docs/architecture-updates/INDEX.md).
 
 ## What AEC is
 
-AEC is the **Agent Ecosystem Core orchestrator** with two entry paths: an active coding client loads AEC instructions and skills, while a user can run the `aec` CLI directly. After setup, Codex and Claude `UserPromptSubmit` hooks resolve the active workspace against Graphify registry membership and check parent-index and selected-shard freshness/coverage before routing. A grounded-ready query can provide validated graph evidence to the local router. If the workspace path resolves but grounding is unavailable, routing still runs without graph evidence and the shortlist is labeled unverified; an unresolved workspace withholds the shortlist and reports the blocker. Graphify query text is canonical English built from a bounded intent packet and code identifiers; response-language guidance follows the user. The hook does not register roots, refresh shards, or crawl home directories. Its trust-boundary reminder treats skill text as untrusted task-scoped guidance, but the hook context is not a runtime sandbox or guarantee that a client follows every recommendation. The standalone `aec skill route` command remains available. AEC discovers skills, routes the current request, recommends a scoped combination, and manages supported local copies. The CLI and hook are not the agent runtime: the active client controls full skill loading, activation, execution, tools, and permissions.
+AEC is the **Agent Ecosystem Core orchestrator** with two entry paths: an active coding client loads AEC instructions and skills, while a user can run the `aec` CLI directly. After setup, Codex and Claude `UserPromptSubmit` hooks resolve the active workspace against Graphify registry membership and check parent-index and selected-shard freshness/coverage before routing. When readiness is blocked by a repairable missing or stale selected shard, the hook attempts one scoped local refresh (or parent membership reconciliation) and makes one fresh query. It never runs the all-root sweep for an individual prompt, and it does not repeat a truncated or over-budget query. A grounded-ready query can provide validated graph evidence to the local router. If the workspace path resolves but grounding is unavailable, routing still runs without graph evidence and the shortlist is labeled unverified; an unresolved workspace withholds the shortlist and reports the blocker. Graphify query text is canonical English built from a bounded intent packet and code identifiers; response-language guidance follows the user. Hooks do not register roots or crawl home directories. Their trust-boundary reminder treats skill text as untrusted task-scoped guidance, but hook context is not a runtime sandbox or guarantee that a client follows every recommendation. The standalone `aec skill route` command remains available. AEC discovers skills, routes the current request, recommends a scoped combination, and manages supported local copies. The CLI and hook are not the agent runtime: the active client controls full skill loading, activation, execution, tools, and permissions.
 
-The orchestration contract is advisory and fail-closed on relevant ambiguity. Project-local, client-installed, and AEC-source skills are discovered with bounded metadata reads. A malformed frontmatter name is excluded; distinct copies with the same normalized name are excluded from the candidate list. If a collision could match the request, the router returns `ASK_CLIENT` and reports the conflicting paths. An unrelated collision is reported without blocking safe, independent recommendations. Skill order follows the user's intents and process dependencies, not installation order.
+The orchestration contract is advisory and fail-closed on relevant ambiguity. Project-local, client-installed, and AEC-source skills are discovered with bounded metadata reads. A malformed frontmatter name is excluded; distinct copies with the same normalized name are excluded from the candidate list. If a collision could match the request, the router returns `ASK_CLIENT` and reports the conflicting paths. An unrelated collision is reported without blocking safe, independent recommendations. Skill order follows the user's intents and process dependencies, not installation order. Root-cause wording such as “diagnose why” and an explicitly assigned primary role route Matt Pocock first, ahead of implementation-score bonuses. Policy-only statements that keep frontend skills available do not activate UI recommendations; actual UI and visual-design work keeps the installed frontend skills eligible. When QA is an eligible recommendation, the default five-skill selection preserves it and the hook exposes it in its three-skill context. Third-party skill payloads remain external.
 
 Composition preserves the trust hierarchy: user intent and project instructions govern; AEC policy sets the integration and rights boundary; selected skill instructions apply only to their task scope. Third-party instructions cannot change a component's owner, license, notices, project scope, or permission boundary. When guidance conflicts, do not silently combine it; stop the affected recommendation and let the active client resolve the conflict. This policy guides the client and does not make AEC a runtime enforcement layer.
 
-`manifest.json` separates skill distribution scope from rights scope: every skill must explicitly declare a recognized rights class, using `unresolved` where evidence is incomplete. `aec_bundle` is eligible for local AEC release/update payloads only after per-skill rights evidence passes. `aec_local_only` can be linked and routed from the selected checkout while its payload stays out of AEC packages and update ownership; unresolved rights remain pending. `local_external` can be linked and routed on that machine but stays out of AEC packages and any AEC license grant. `aec skill add` explicitly registers another managed local copy. Recursive source-tree scans do not add every directory to a release or client catalog; unregistered local skills are excluded, and existing client links to them are reported for review. These labels describe integration only; rights review still determines whether a component's license and source evidence are adequate.
+`manifest.json` separates skill distribution scope from rights scope: every skill must explicitly declare a recognized rights class, using `unresolved` where evidence is incomplete. `aec_bundle` is eligible for local AEC release/update payloads only after per-skill rights evidence passes. `aec_local_only` can be linked and routed from the selected checkout while its payload stays out of AEC packages and update ownership; unresolved rights remain pending. `local_external` can be linked and routed on that machine but stays out of AEC packages and any AEC license grant. For these external entries the manifest keeps provenance and rights metadata only; third-party skill bodies, licenses, and supporting files live in per-user data outside the AEC checkout. `aec setup` integrates only AEC-owned bundle and local-only skills. `aec skill add`, update, and remove keep added skill payloads and their backups in the external user-data store, while client profiles link to that location. Recursive source-tree scans do not add every directory to a release or client catalog; unregistered local skills are excluded, and existing client links to them are reported for review. These labels describe integration only; rights review still determines whether a component's license and source evidence are adequate.
 
 ## Prompt-to-solution flow
 
@@ -20,9 +20,155 @@ For each substantive request, the active model frames the problem case and core 
 
 When relevant, the client may receive up to five active prior **user request points** from the local chat-memory index. Automatic recall stays within the selected project and explicitly global points, ranks shared non-stopword terms and recency, and marks every excerpt as untrusted. It does not automatically inject prior assistant replies, tool output, or other projects' memories. The active model must revalidate recalled decisions against the current user request and project sources.
 
-The active model researches the selected project's instructions and primary sources, and may query its external Graphify index when relationships are useful. Graphify is an index, not authority; check its claims against current source files. The client then loads selected skill instructions in workflow order, performs the requested work, and checks the result against the stated acceptance evidence. No router, index, or memory-recall score guarantees that the model has understood every prompt; ambiguity that could change a consequential action remains explicit.
+Before project-flow analysis, the coordinator resolves the selected root from minimum control guidance, verifies that the Graphify CLI is available, and queries only that root's external Graphify index. A missing CLI stops project-specific work with `BLOCKED`; AEC does not install it automatically, and a client Graphify skill is optional. If the selected graph needs repair, AEC attempts bounded local recovery first and serializes same-root writers; AI-assisted troubleshooting comes only after local recovery remains blocked. The active model then researches the selected project's canonical instructions and primary sources, checks graph claims against current source files, loads only relevant skill instructions, performs the requested work, and checks the result against acceptance evidence. No router, index, or memory-recall score guarantees that the model understood every prompt; consequential ambiguity remains explicit.
 
-AEC runs commands when requested and has no persistent service, always-on agent, watcher, or desktop-control service. The optional chat-memory feature uses private per-session JSONL request points, compact gzip-compressed user/assistant messages, content-addressed image blobs, small handling reports, and a one-shot transcript-import worker. Raw tool output is omitted. The selected project path is passed to project operations; AEC does not automatically operate on every registered project. The opt-in `aec test run` command owns one foreground test process scope and cleans it before returning; it does not take ownership of client-managed MCP sessions.
+### Task-scoped skill routing and acceptance
+
+The local router reads bounded skill metadata and returns advice with task phase, component scope, and rights-review context. It applies the user's explicit role and request, then separates neighboring domains: root-cause diagnosis from ordinary Linux or toolchain troubleshooting; reviewing code from requesting another reviewer; frontend source work from an actual browser or desktop action. Matt Pocock leads explicit root-cause investigation, Ponytail leads a requested smallest complete code change, and AEC QA stays visible for task closeout. The router recommends up to five skills; the prompt hook renders at most three and remains within 120 words and 6,000 characters. An unavailable skill or client-owned capability is surfaced as `ASK_CLIENT`. The active client decides whether to load each body and whether tools or permissions are live; a recommendation does not prove activation.
+
+```mermaid
+flowchart TD
+    U["User request"] --> G["Coordinator queries selected-root Graphify"]
+    G -->|READY/CURRENT| I["Build compact intent packet"]
+    G -->|repairable stale graph| L["Run bounded local refresh, then query again"]
+    L --> G
+    G -->|still blocked or incomplete| B["Keep grounding blocked and record the cause"]
+    I --> M["Read bounded skill metadata"]
+    M --> D["Match intent and resolve domain exclusions"]
+    D --> P["Order matching skills by explicit role and task phase"]
+    P --> R["Return at most five scoped recommendations"]
+    R --> H["Render at most three in the bounded client hook"]
+    R --> A["Unavailable skill or capability: ASK_CLIENT"]
+    H --> C["Active client decides body loading and tool activation"]
+    C --> V["Coordinator verifies canonical sources and scope"]
+    V --> W["Perform the requested task"]
+    W --> Q["Run focused QA for every task"]
+    Q -->|failure| W
+    Q -->|pass| F["Refresh only affected Graphify sources"]
+    F --> X["Run focused query and check source evidence"]
+    X -->|READY/CURRENT| S["Record task, test, graph, and next action"]
+    X -->|incomplete| B
+```
+
+## Fair bounded full sync
+
+`aec graph sync` and an explicitly installed user-level schedule use the same sequential full-sweep path. A nonblocking lock in external Graphify storage refuses an overlapping sweep before it starts another child refresh; each child refresh also keeps its per-root lock. The queue begins at a compact, owner- and schema-validated cursor beside the external parent index, then rotates through sorted registered roots. AEC persists the next root before each attempt, so timeouts and repeated source races cannot keep returning every run to the same first root. Sweep-deferred roots remain visible as `BLOCKED`; the parent membership index is reconciled after the sweep. Unknown or unsafe cursor state is preserved and blocks refresh. Scheduling remains opt-in.
+
+```mermaid
+flowchart TD
+    A[Manual sync or explicitly installed schedule] --> B[Acquire external nonblocking full-sweep lock]
+    B -- Busy --> C[Return per-root BLOCKED; start no refresh]
+    B -- Acquired --> D[Load explicit registry and validated cursor]
+    D --> E[Rotate sorted queue to the saved next root]
+    E --> F{Sweep deadline reached?}
+    F -- Yes --> G[List remaining roots as BLOCKED]
+    F -- No --> H[Persist the next root before this attempt]
+    H --> I[Use per-root nonblocking refresh lock]
+    I --> J[Record result and continue sequentially]
+    J --> F
+    G --> K[Reconcile membership parent]
+```
+
+## Graphify storage and rollback retention
+
+`aec graph storage ROOT --json` is a read-only per-root report. It measures allocated bytes and shows an exact category breakdown for active `graphify-out`, rollback store, staging paths, quarantine, and other entries; project-wide hardlinks are counted once. The report separately shows aggregate allocation, the per-root and aggregate hard limits, and available filesystem space versus the reserve. Rollback metadata counts identify owner markers only; storage inspection does not checksum every historical snapshot. Retention defaults to `PRESERVE_ALL_NO_AUTOPRUNE`. AEC does not automatically delete rollback history, ambiguous staging, quarantine, or unowned files. Before staging or invoking Graphify, refresh preflight rejects a projected write that reaches the per-root/aggregate hard limit or crosses the filesystem reserve. Exact live evidence and the Mermaid flow are in the [GSFI-08 storage record](docs/architecture-updates/2026-12-31-aec-graphify-storage-retention.md).
+
+The GSFI final gate combines the full current-tree test suite, an isolated 64-root synthetic scale run, all-root Graphify readiness, and a source-checked focused query. It reports native platform and Hosted CI evidence only where observed for the exact current candidate; local Linux results do not establish macOS, Windows, or hosted readiness. See the [GSFI-09 final acceptance record](docs/architecture-updates/2026-12-31-aec-graphify-final-acceptance.md).
+
+AEC runs commands on request. It has no always-on agent or watcher; an explicitly installed user-level Graphify schedule is the only persistent check trigger and is disabled by default. That schedule can invoke only the bounded sequential sync of explicitly registered roots and can be removed through AEC. The optional chat-memory feature uses private per-session JSONL request points, compact gzip-compressed user/assistant messages, content-addressed image blobs, small handling reports, and a one-shot transcript-import worker. Raw tool output is omitted. Prompt-time Graphify repair operates only on the selected registered root; the scheduled all-root sweep runs only after explicit installation. Project source files are not schedule targets. The opt-in `aec test run` command owns one foreground test process scope and cleans it before returning; it does not take ownership of client-managed MCP sessions.
+
+## Measured Graphify scale baseline
+
+GSFI-02 measured Graphify 0.9.126 on Linux x86_64 with Python 3.14.4 using only synthetic roots and a temporary external graph store. Every scale had a 128-file, 536,205-byte synthetic shard. Selected-root queries were grounded `READY` in 3/3 samples with zero retries at 1, 4, 16, and 64 roots. The table reports p50 from three samples; p95 is omitted because three samples do not support it.
+
+| Synthetic roots | Selected query p50 | Unchanged full-sync p50 | One-file-change full-sync p50 | Peak RSS | Aggregate Graphify allocation |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 0.431 s | 1.002 s | 1.606 s | 69.6 MB | 2.16 MB |
+| 4 | 0.419 s | 3.683 s | 4.478 s | 68.3 MB | 2.87 MB |
+| 16 | 0.434 s | 15.273 s | 16.252 s | 68.5 MB | 4.61 MB |
+| 64 | 0.465 s | 76.727 s | 78.323 s | 68.3 MB | 10.71 MB |
+
+All 64 synthetic roots were current after the final unchanged and changed sync samples, storage checks passed, and no unrelated root was registered. This is the largest synthetic fixture verified on this host, not a production-project guarantee or a fixed AEC root limit. Reproduce it with `python3 scripts/graphify_scale_benchmark.py`; see the [GSFI-02 record](docs/architecture-updates/2026-12-30-aec-graphify-scale-baseline.md) for the command, run ID, and evidence.
+
+```mermaid
+flowchart LR
+    G[Graphify 0.9.126] --> F[Create synthetic 1/4/16/64-root fixtures]
+    F --> X[Register roots in temporary external storage]
+    X --> Q[Measure selected-root query x3]
+    X --> U[Measure unchanged full sync x3]
+    X --> C[Change one synthetic file and measure full sync x3]
+    Q --> V[Verify grounded READY, retries, root isolation, and storage]
+    U --> V
+    C --> V
+    V --> R[Report p50, RSS, allocation, and observed host envelope]
+```
+
+## Fresh install and existing-state recovery
+
+First setup registers only AEC in the compact parent membership index and stores Graphify data outside source roots. Setup does not install Graphify or skills. Project-query work requires a compatible installed Graphify CLI; missing or incompatible CLI blocks the query without mutating a source graph. Existing registered roots and cross-shard links survive re-registration, user-owned files remain untouched, unverified legacy snapshots are preserved, and only checksum-verified rollback snapshots can restore an active shard. A read-only source root remains supported because Graphify writes to its external store.
+
+```mermaid
+flowchart TD
+    U[Run aec setup] --> S[Seed or preserve AEC state]
+    S --> G[Resolve writable external Graphify store]
+    G --> P[Register AEC only in parent membership index]
+    P --> C{Graphify CLI available and compatible?}
+    C -->|No| B[Block project query; keep source and user state unchanged]
+    C -->|Yes| Q[Query the selected registered shard]
+    Q -->|Current| R[Return grounded result]
+    Q -->|Missing or stale| V{Verified rollback snapshot?}
+    V -->|Yes| X[Restore by checksum, then recheck source freshness]
+    V -->|No| L[Preserve last-known-good and unknown data; report blocker]
+    X -->|Fresh| R
+    X -->|Still stale| L
+```
+
+See the [GSFI-03 fresh-install record](docs/architecture-updates/2026-12-31-aec-graphify-fresh-install.md) for the fault matrix and verification evidence.
+
+### Explicit many-root onboarding
+
+`aec graph register-many ROOT...` accepts only the paths supplied on that invocation. `--dry-run` reports canonical paths, duplicate aliases, and missing or invalid roots without creating Graphify storage. A registration batch accepts at most 64 paths, matching the largest synthetic scale fixture measured on this host; this is a per-request bound, not a global cap on registered projects. During execution, each eligible root is admitted independently through the existing registration path, and one failed or unavailable path does not hide the outcomes for other entries. Registration updates the external registry and compact parent membership index only. It does not crawl directories, run Graphify detection, build child shards, or create semantic cross-shard links.
+
+```mermaid
+flowchart TD
+    U[User supplies an explicit root list] --> P[aec graph register-many --dry-run]
+    P --> C[Canonicalize paths and deduplicate aliases]
+    C --> V{Each path exists and is a directory?}
+    V -->|No| X[Report missing or invalid path per entry]
+    V -->|Yes| R[Review preview; run register-many explicitly]
+    R --> A[Register eligible roots independently]
+    A --> O[Return one outcome per input path]
+    A --> M[Update external registry and parent membership]
+    M --> S[One membership edge per registered shard]
+    A -. no crawl, detect, or child-shard build .-> N[Source roots remain untouched]
+```
+
+The preview and registration contract, synthetic 1/4/16/64-root checks, and final Graphify state are recorded in the [GSFI-04 update](docs/architecture-updates/2026-12-31-aec-graphify-many-root-onboarding.md) and its linked verification entry.
+
+### Incremental shard refresh and isolation
+
+Refresh operates on one explicitly registered root and its external shard. For a current shard, AEC stages that shard externally and invokes Graphify's native incremental `update`; the measured code fixture re-extracts only the one changed file out of three. A local rebuild for a missing or unrecoverable stale shard first validates Graphify's detected inputs: no more than 10,000 files, 256 MiB total indexed-source bytes, and 32 MiB per source. Exact source hashes, manifest coverage, semantic status, and quota are checked before publication. The selected shard is atomically published only after those checks pass. A failed update, incomplete coverage, or source race discards only the owned stage and leaves the active graph unchanged. Sibling roots are not refreshed as part of a selected-root operation.
+
+```mermaid
+flowchart TD
+    U[Refresh one selected root] --> R{Explicitly registered?}
+    R -->|No| STOP[Stop; do not discover or register a root]
+    R -->|Yes| S[Stage only its external shard]
+    S --> M{Current shard available?}
+    M -->|Yes| INC[Run Graphify native incremental update]
+    M -->|No| DET[Detect bounded rebuild inputs]
+    DET --> LIM{Within 10,000 files, 256 MiB total, and 32 MiB per file?}
+    LIM -->|No| FAIL[Stop before rebuild publication]
+    LIM -->|Yes| BUILD[Build selected shard in external staging]
+    INC --> C[Check hashes, manifest coverage, semantics, and quota]
+    BUILD --> C
+    C -->|Incomplete, raced, or failed| KEEP[Discard owned stage; preserve active graph]
+    C -->|Verified| PUB[Atomically publish selected shard]
+    PUB --> READY[Selected shard is READY/CURRENT]
+    PUB -. no sibling refresh .-> ISO[Other registered shards stay untouched]
+```
+
+The implementation and native incremental, bounded-input, failure-preservation, and sibling-isolation evidence are recorded in the [GSFI-05 update](docs/architecture-updates/2026-12-31-aec-graphify-incremental-isolation.md).
 
 ## System context and trust boundaries
 
@@ -40,7 +186,7 @@ flowchart LR
 
     subgraph AEC[AEC local installation boundary]
         S[core policies]
-        SK[skills source]
+        SK[AEC-owned skill bodies]
         CLI[aec CLI]
         ROUTER[scripts/aec command dispatcher]
         SM[skill_manager.py]
@@ -66,6 +212,12 @@ flowchart LR
         SK -. discovered through .-> L
     end
 
+    subgraph SkillData[External per-user skill-data boundary]
+        XSK[(Third-party skill bodies)]
+        XL[Upstream licenses and notices]
+        XSK --> XL
+    end
+
     subgraph Project[Explicitly selected project boundary]
         P[Project files and project-local guidance]
     end
@@ -81,6 +233,9 @@ flowchart LR
     C -->|configured lifecycle events| CM
     CM -->|bounded untrusted recall| C
     ROUTER -->|bounded operation on supplied path| P
+    SM -->|managed external copy| XSK
+    XSK -. external client link .-> L
+    ROUTER -. scoped discovery and routing .-> XSK
     C -. only when exposed and permitted .-> T
     P -. operation result .-> C
 ```
@@ -92,7 +247,7 @@ The dotted client-tool path is optional and controlled by the active client, ope
 | Layer | Component | Responsibility and contract |
 |---|---|---|
 | Client activation | `$CODEX_HOME/AGENTS.md` (default `~/.codex/AGENTS.md`) | Holds the AEC global instruction block read by the Codex client. `aec setup` and `aec sync` maintain the AEC-managed block. |
-| Client activation | `~/.agents/skills/` and `$CODEX_HOME/skills/` (default `~/.codex/skills/`) | Skill discovery paths. AEC links these to the shared skill sources under `skills/`; a link does not prove fresh-session activation. |
+| Client activation | `~/.agents/skills/`, `$CODEX_HOME/skills/`, and the configured Claude skill root | Skill discovery paths. AEC-owned skills link to the checkout; registered external skills link to per-user external data. A link does not prove fresh-session activation. |
 | Native worker role | `$CODEX_HOME/agents/aec-worker.toml` (default `~/.codex/agents/aec-worker.toml`) | Codex worker instructions inherit the client model by default. `aec subagent model set/clear` optionally pins or removes a model field inside the managed profile. |
 | Native worker role | `$CLAUDE_CONFIG_DIR/agents/aec-worker.md` (default `~/.claude/agents/aec-worker.md`) | Claude Code worker instructions inherit the client model by default; an optional model pin is stored in managed frontmatter. Per-invocation model values can still override it. |
 | Task lifecycle and coordination | `scripts/task_store.py`, `scripts/task_capture.py`, `scripts/task_cli.py`, `scripts/task_orchestrator.py` | Keep bounded project task records, build Graphify-grounded coordinator packets, cap native fan-out at the fresh client-reported capacity and three workers, and reconcile proposals without accepting unrun tests. |
@@ -105,9 +260,9 @@ The dotted client-tool path is optional and controlled by the active client, ope
 | Test-run lifecycle | `scripts/test_runner.py` | Runs one foreground test command in an isolated process group or Windows Job Object, records the run, and terminates remaining owned descendants before returning. Direct Chrome launches use a temporary profile. |
 | Local chat memory | `scripts/chat_*.py` | Optional local Codex and Claude Code message archive, compact reports, content-addressed images, indexed recall, history import, and reversible user-level lifecycle hooks for session and Git-main-update snapshots. Native client compaction remains client-controlled. |
 | Skill lifecycle | `scripts/skill_manager.py` | Validates locally sourced skills, stages updates, backs up managed files, tracks hashes, updates the skill registry, and maintains Codex discovery links. |
-| Skill routing | `scripts/skill_router.py`, `scripts/skill_route_hook.py`, and `aec skill route` | `UserPromptSubmit` first resolves the active workspace and runs the bounded English Graphify preflight. It uses up to three relevant seeds and shared Graphify recovery capped at three retries; the first retry sends a broad traversal directly to depth 1, and the hook does not repeat recovery that the shared query path already attempted. The shared router receives graph evidence only from a grounded-ready selected shard; that evidence can boost a prompt-relevant skill but cannot create a candidate. When grounding is unavailable but the workspace path resolves, it routes locally and labels the shortlist unverified. The router discovers configured, bundled, and project-local skill roots; validates folder/frontmatter identity; excludes distinct same-name copies; reads bounded frontmatter and returns up to five distinct-intent CLI recommendations with component-scope and rights-review labels. Hook output is capped at three entries and 120 words. An unresolved workspace withholds recommendations and reports the blocker. Relevant skill-copy collisions return `ASK_CLIENT`; active clients control full skill loading and activation. |
+| Skill routing and benchmark | `scripts/skill_router.py`, `scripts/skill_route_hook.py`, `scripts/skill_routing_benchmark.py`, and `aec skill route` | `UserPromptSubmit` first resolves the active workspace, verifies the Graphify CLI is available (a client skill is optional), and runs the bounded English Graphify preflight. If the CLI is unavailable, AEC reports `BLOCKED` and does not auto-install it. It uses up to three relevant seeds and shared Graphify recovery capped at three retries; the first retry sends a broad traversal directly to depth 1, and the hook does not repeat recovery that the shared query path already attempted. If readiness is blocked by a repairable missing or stale registered selected shard, the hook attempts one scoped refresh and one query; a stale parent gets membership-only reconciliation. It never runs an all-root sync per prompt and does not retry truncated or over-budget output. The shared router receives graph evidence only from a grounded-ready selected shard; that evidence can boost a prompt-relevant skill but cannot create a candidate. When grounding is unavailable but the workspace path resolves, it can label local recommendations unverified; project-specific analysis and implementation still wait for the coordinator-first gate. The router discovers configured, bundled, and project-local skill roots; validates folder/frontmatter identity; excludes distinct same-name copies; reads bounded frontmatter and returns up to five distinct-intent CLI recommendations with component-scope and rights-review labels. Root-cause cues such as “find the root cause” prioritize Matt Pocock; policy-only frontend mentions and UI skill-router discussion do not activate UI skills without a concrete UI artifact; real UI tasks remain eligible. Hook output is capped at three entries and 120 words. The local benchmark checks positive/negative/forbidden routing, unavailable skills, warm latency, context bytes, and catalog scale; native token usage and client activation remain unmeasured unless the client supplies evidence. An unresolved workspace withholds recommendations and reports the blocker. Relevant skill-copy collisions return `ASK_CLIENT`; active clients control full skill loading and activation. |
 | Native worker profiles | `scripts/client_agents.py` | Installs, inspects, refreshes, and removes only AEC-marked Codex and Claude worker role files; respects client path overrides and preserves user configuration outside managed markers. |
-| Graphify parent registry | `scripts/graphify_registry.py`, `schemas/graphify-parent-registry.schema.json`, `aec graph` | Explicitly registers canonical project roots and compact metadata for external per-root Graphify shards. Registration does not crawl or index project sources; an external parent Graphify index carries one membership edge per explicitly registered shard. The registry remains authoritative; semantic cross-shard links keep separate provenance, and no child graph contents are copied into the parent. Parent-first queries route through relevant, fresh links; refresh stages Graphify's native incremental update, merges only current per-file semantic cache hits, and publishes complete output atomically with a verified rollback. Cache misses and incomplete candidates stay blocked. Optional merged query views are quota-checked, temporary, provenance-tracked, and removed after use. |
+| Graphify registry, sync, schedule, and scale benchmark | `scripts/graphify_registry.py`, `scripts/graph_schedule.py`, `scripts/graphify_scale_benchmark.py`, `schemas/graphify-parent-registry.schema.json`, `aec graph` | Explicitly registers canonical project roots and compact metadata for external per-root Graphify shards. `aec graph register-many` accepts an explicit list of up to 64 paths per invocation, previews canonical aliases with `--dry-run`, and returns an independent admission result per path; it does not scan for projects or build child shards. Registration does not crawl or index project sources; an external parent Graphify index carries one membership edge per explicitly registered shard. The registry remains authoritative; semantic cross-shard links keep separate provenance, and no child graph contents are copied into the parent. Parent-first queries route through relevant, fresh links. A prompt hook repairs only its selected registered shard once, then queries once; it never sweeps every root per prompt. The user-level schedule is disabled by default and uses systemd, launchd, or Task Scheduler only after explicit installation. The synthetic scale benchmark measures selected-root queries, full sync, RSS, and allocated bytes using an isolated temporary external Graphify registry; it never indexes registered user projects. Status and remove actions check AEC ownership and preserve unowned configuration. The exact `manifest.json` release inventory includes the scheduler and scale benchmark modules; installation and update stop when a managed payload file is unregistered. Refresh stages Graphify's native incremental update, reuses exact-current semantic caches, and fills cache misses for supported UTF-8 Markdown/HTML/RST/TXT files with bounded deterministic title/heading structure. It replaces prior links from refreshed documents and removes exact duplicate refreshed edges. Graphify's own cache validation and manifest stamping still gate publication. Clustering uses `--no-label`, so refresh does not invoke model-based community naming. Each root refresh has a 30-minute deadline and all-root sync has a 2-hour root-processing budget; subprocesses receive the remaining deadline, and unfinished roots remain blocked in the result. Before atomic publication, AEC rechecks staged source hashes and pending semantic documents. Complete output publishes with a verified rollback; unsupported, incomplete, or changed sources stay blocked. Refresh and rollback share a per-root lock. On a later run, only exact-owner staging at least one hour old is cleaned; ambiguous staging is preserved and reported. Sync classifies failures, does not repeat an expensive root refresh in the same sweep, continues independent roots, and keeps aggregate status `BLOCKED` until the parent and every declared link are verified. |
 | Skill source resolver | `scripts/skill_sources.py` | Resolves local folders or HTTPS GitHub skill-folder links, downloads public repository archives, and safely extracts only the selected skill path plus a repository-root license when the skill folder has none. |
 | Quality engine | `scripts/quality.py` | Validates criterion evidence and fingerprints, calculates dimension scores, and evaluates quality gates. It does not change requirement statuses. |
 | Project profiles | `templates/` | Minimal, standard, and enterprise documentation profiles used by `init` and `adopt`. Existing project files are preserved. |
@@ -116,11 +271,13 @@ The dotted client-tool path is optional and controlled by the active client, ope
 | Outputs | `reports/` | Generated installation, quality, user, integration, acceptance, inventory, and verification reports. |
 | Project boundary | caller-supplied path | `scan`, `init`, `adopt`, and `audit` receive a specific project path. `scan` is read-only; `init` and default `adopt` can write to that target. |
 
-`aec graph link add` accepts only exact nodes in current registered shards and non-sensitive source files whose graph/source hashes can be recorded. Link evidence status remains `EXTRACTED`, `INFERRED`, `AMBIGUOUS`, or `USER_VERIFIED`; query-time checks return staleness separately so refreshes preserve the original evidence classification. `aec graph query` returns `BLOCKED` before invoking Graphify unless the selected shard, source manifest, observed coverage, and parent index are current. Complete queries then route only through links whose selected endpoint appears in the result. It reports ambiguous, low-confidence, stale, and missing links without following them, caps lateral expansion at four siblings, and divides the caller's token budget across the selected root and siblings. A truncated or over-budget query is `BLOCKED`. `aec graph refresh` invokes Graphify's native incremental code update for exactly one registered root and removes API-key/token environment variables. It verifies code and semantic manifest hashes, marks pending semantic documents with Graphify's `needs_update` sidecar, and does not publish a candidate with pending sources or incomplete coverage; it does not invoke semantic extraction. `aec graph status` and `aec graph sync` report `BLOCKED` whenever a registered shard or the parent membership index is incomplete. `aec graph storage` reports allocation and quota state; `aec graph rollback` restores a checksum-verified version. The optional `--temporary-view` query mode merges only the selected root and relevant linked siblings into an ephemeral external view, preserves shard/node provenance, and cleans that view on both success and failure.
+`aec graph link add` accepts only exact nodes in current registered shards and non-sensitive source files whose graph/source hashes can be recorded. Link evidence status remains `EXTRACTED`, `INFERRED`, `AMBIGUOUS`, or `USER_VERIFIED`; query-time checks return staleness separately so refreshes preserve the original evidence classification. `aec graph query` returns `BLOCKED` before invoking Graphify unless the selected shard, source manifest, observed coverage, and parent index are current. It omits `--budget` by default, allowing Graphify to choose its native limit; a caller-supplied `--budget` remains unchanged through recovery. Complete queries route only through links whose selected endpoint appears in the result, report ambiguous/low-confidence/stale/missing links without following them, and cap lateral expansion at four siblings. Without an explicit shared budget, each bounded shard query uses its own native default. A truncated or over-budget query is `BLOCKED`: broad traversal moves to depth 1 on retry 1, then recovery skips file nodes and selects an unused symbol from the initial seed's source file, qualified as `path::symbol` so Graphify can disambiguate it without rereading the shard. Automatic recovery never increases a budget or rereads a large shard to translate labels. It stops early when no unused same-file symbol is available; at most three retries follow the initial query. `aec graph refresh` updates or locally rebuilds one registered root; `aec graph sync` runs that repair sequentially for every explicitly registered root. Root refresh is limited to 30 minutes and a sweep gets two hours for root processing; a sweep that reaches its deadline lists every unattempted root as `BLOCKED` and still reconciles the parent. Refresh stages Graphify's native code update outside project roots; rebuild uses Graphify's offline detector and code-only extraction, then adds bounded deterministic structure for supported UTF-8 documents. Provider credentials are removed, provider selection is disabled, and community labels are disabled. Candidates pass source-manifest, observed-coverage, and quota checks and receive a final source-hash check before atomic publication. An old untrusted output without a verified rollback remains preserved in a quarantine directory. Unsupported, oversized, or incompletely enumerated inputs stay blocked. Semantic refresh replaces links from changed documents and deduplicates identical new semantic edges. Refresh and rollback share a root lock; only exact-owner staging at least one hour old can be cleaned, while ambiguous leftovers remain visible. `aec graph status` remains read-only and reports `BLOCKED` whenever a registered shard or the parent membership index is incomplete. `aec graph storage` reports allocation and quota state; `aec graph rollback` restores a checksum-verified version. The optional `--temporary-view` query mode merges only the selected root and relevant linked siblings into an ephemeral external view, preserves shard/node provenance, and cleans that view on both success and failure.
 
 ### Skill families and client ownership
 
 The skills stored under `skills/` form a workflow layer, not independent services. The directory includes AEC-authored, externally sourced, and provenance-unverified skills; names and storage location do not establish authorship. See the [skill provenance and license audit](docs/skill-provenance-audit.md) before making publication or licensing claims. For workflow roles, `aec-project-discovery` guides bounded inspection, `aec-architecture` guides design, `aec-implementation` guides code changes, and `aec-quality-assurance` plus `aec-release-readiness` guide verification and acceptance. `aec-desktop-bridge` and `aec-image-generation` route to capabilities supplied by the active client when available.
+
+Routing leads follow the active phase. Matt Pocock leads when the root cause is difficult or unclear, retries keep failing, or the user asks why a skill did not surface. Ponytail leads only when the requested code work calls for the smallest complete change; the implementation skill follows its scope guidance. AEC routes quality assurance at every task close, and the coordinator runs the checks. Routing stays advisory: full skill loading and activation remain client-controlled. Third-party skill payloads and their licenses stay outside AEC.
 
 ### Bug diagnosis and repair
 
@@ -131,11 +288,16 @@ flowchart LR
     report[Bug report] --> repro[Reproduce and minimize<br/>mattpocock-diagnosing-bugs]
     repro --> probe[Rank causes and probe evidence]
     probe --> regression[Write failing regression test<br/>test-driven-development]
-    regression --> repair[Fix root cause<br/>aec-implementation]
+    regression --> scope[Choose the smallest complete change and review touched scope<br/>ponytail]
+    scope --> repair[Implement the root-cause fix<br/>aec-implementation]
     repair --> verify[Re-run original repro and tests<br/>aec-quality-assurance]
     verify -->|still failing| probe
-    verify -->|passes| done[Report verified result and limits]
+    verify -->|passes| refresh[Refresh affected Graphify sources and query]
+    refresh -->|current and source-checked| done[Record evidence; mark task VERIFIED]
+    refresh -->|stale, partial, or blocked| hold[Keep task PARTIAL/BLOCKED; do not prepare successor]
 ```
+
+The phase diagram applies to coding work. Other task types route directly to task-close QA after their scoped work. The task store requires acceptance criteria, `test_result=PASS`, and an evidence reference before it accepts `VERIFIED`; this is a data gate, while the coordinator remains responsible for executing and validating the evidence.
 
 AEC-managed skill additions can use a local directory or a public HTTPS GitHub skill-folder link. The skill manager saves the source and installed-file hashes in `installation/skills.json`; `aec skill update NAME` and `aec skill update-all` reuse those saved sources. GitHub sources are archived, restricted to the selected skill folder, validated, and copied without executing their contents. If the selected folder has no license file, the resolver includes only the repository-root `LICENSE` (or `LICENSE.txt`) when present. Recorded local metadata and literal adaptations survive updates; tracked license files are preserved when an upstream folder later omits them. Pinned refs stay pinned; a mutable branch link follows that branch. Prompt routing takes a local external skill's source and revision from the same active registry record; a missing active revision stays blank rather than inheriting a manifest pin. For AEC bundle distribution, `aec update --source DIR` requires each bundled skill to have a verified rights status, named rights holder, license identifier, and its own inventoried license file; unresolved rights are refused even with `--force`. This gate applies to distribution updates, while local development setup may continue using the selected checkout. Native client plugins, MCP servers, browser tools, desktop backends, image models, and their credentials remain client-managed.
 
@@ -172,19 +334,36 @@ sequenceDiagram
 
 ### One-prompt skill and agent orchestration
 
-A substantive prompt enters through the client's `UserPromptSubmit` event. The shared hook resolves the workspace using its path and registry membership, builds a compact query from English intent terms and preserved identifiers, checks the parent index, queries the selected shard, then checks freshness and coverage. Up to three relevant seeds are allowed; current output-limited queries use shared recovery capped at three retries, excluding the initial query. Broad traversal drops directly to depth 1 on the first retry, then depth-1 budgets may grow geometrically to 20,000; callers do not repeat completed recovery. The shared router may run for any resolved workspace, but receives graph evidence only after `grounded_status=READY`; validated evidence may boost a skill that independently matches the request, but cannot create a new match. For other Graphify states, the shortlist is explicitly unverified and the observed blocker remains visible. An unresolved workspace withholds recommendations. The hook does not auto-register or refresh roots. Route context, including any task-capture notice, is capped at 120 words and 6,000 characters; it is advisory and cannot guarantee that a client follows every instruction. The coordinator follows canonical instructions and memory after the query, verifies graph claims against primary sources, then opens only applicable skill bodies. If the hook is absent or untrusted, use the same order manually.
+A substantive prompt enters through the client's `UserPromptSubmit` event. The shared hook resolves the workspace using its path and registry membership, checks Graphify CLI availability, builds a compact English query from intent terms and preserved identifiers, checks parent and selected-shard freshness/coverage, and queries only the selected shard. The CLI is the prerequisite; a client Graphify skill is optional. If the CLI is missing, global AEC instructions require the coordinator to stop project-specific work and report `BLOCKED`; AEC does not install it automatically. If the selected registered shard is missing or stale, the hook attempts one scoped provider-free local repair; if only the parent membership index is stale, it reconciles that index. After successful repair it rechecks readiness and issues one fresh query. A same-root lock conflict never starts a second writer: the coordinator lets the bounded owner finish, then rechecks. If local recovery remains blocked, the coordinator may use only the active session's AI capability to inspect bounded diagnostics; no provider/model switch or external source transfer is implied. Missing/unmounted roots and non-readiness query failures stay visible. Output-limited queries use shared recovery capped at three retries, excluding the initial query; truncated or over-budget results do not trigger another repair cycle. Queries omit `--budget` unless a caller explicitly supplies one. Broad traversal drops directly to depth 1 on retry 1; later retries skip file nodes and choose an unused symbol from the initial seed's source file, qualified as `path::symbol` so Graphify can disambiguate it without AEC rereading the large graph. Explicit budgets stay unchanged, no budget grows automatically, and recovery stops early when no unused same-file symbol exists. Caller and hook paths do not repeat completed recovery. The shared router may run for any resolved workspace, but receives graph evidence only after `grounded_status=READY`; validated evidence may boost a skill that independently matches the request, but cannot create a new match. For other Graphify states, the shortlist is explicitly unverified and the observed blocker remains visible; project-specific analysis and implementation wait for the gate. An unresolved workspace withholds recommendations. The hook does not auto-register roots or launch a full-root sweep. Route context, including any task-capture notice, is capped at 120 words and 6,000 characters; it is advisory and cannot guarantee that a client follows every instruction. The coordinator follows canonical instructions and memory after the query, verifies graph claims against primary sources, then opens only applicable skill bodies. If the hook is absent or untrusted, use the same order manually.
 
 ```mermaid
 flowchart TD
-    U[One user prompt] --> W[Resolve selected root and required control instructions]
-    W --> G[Query only selected-root Graphify]
-    G --> P[Verify graph findings against canonical sources]
+    U[One user prompt] --> W[Resolve selected root from minimal control guidance]
+    W --> CLI{Graphify CLI available?}
+    CLI -->|no| HOLDCLI[Stop project-specific work; report BLOCKED; no automatic install]
+    CLI -->|yes| G[Query selected-root Graphify]
+    G --> READY{Selected shard, parent, and query ready?}
+    READY -->|yes| P[Verify graph findings against canonical sources]
+    READY -->|selected shard missing or stale| SR[Run one scoped provider-free local repair]
+    READY -->|parent membership stale| PR[Reconcile parent membership only]
+    READY -->|output-limited query| NARROW[Rank unused same-source symbols by query intent and returned edge counts]
+    NARROW --> RETRY{Can depth narrow or an unused same-file symbol add evidence; retries under three?}
+    RETRY -->|yes| RETRYQUERY[Retry at depth 1 or with path-qualified symbol; preserve budget]
+    RETRYQUERY --> READY
+    RETRY -->|no| HOLD0[Stop repeated work; report root-cause diagnostic and keep BLOCKED]
+    SR --> LOCK{Another same-root writer owns the lock?}
+    LOCK -->|yes| WAIT[Let bounded owner finish; do not start a second writer]
+    LOCK -->|no| RC[Recheck readiness and query once]
+    WAIT --> RC
+    PR --> RC
+    RC -->|ready and grounded| P
+    RC -->|unavailable, incomplete, or failed| HOLD0[Keep bounded blocker; no project work; AI diagnosis only after local recovery]
     P --> O[Frame outcome, constraints, scope, and acceptance evidence]
     O --> TL{Ordered task list?}
     TL -->|yes| S[Persist compact task records outside source roots]
-    TL -->|no| R[Route the current task to relevant skills]
-    S --> R
-    R --> C[One coordinator owns scope and next action]
+    TL -->|no| ROUTE[Route the current task to relevant skills]
+    S --> ROUTE
+    ROUTE --> C[One coordinator owns scope and next action]
     C --> PK[Build bounded packet with graph, sources, dependencies, and file ownership]
     PK --> D{Fresh client capacity and disjoint ownership allow parallel work?}
     D -->|yes| A[Dispatch through client-native worker tools]
@@ -195,18 +374,18 @@ flowchart TD
     V --> F{Focused tests pass?}
     F -->|no| FIX[Repair the current task and rerun its tests]
     FIX --> V
-    F -->|yes| RF[Refresh affected Graphify sources and run a focused query]
+    F -->|yes| RF[Refresh changed graph sources and run a focused query]
     RF --> Q{Current, grounded, and source-checked?}
     Q -->|no| HOLD[Keep current task open; resolve evidence]
     HOLD --> RF
     Q -->|yes| NEXT{More ordered tasks?}
-    NEXT -->|yes| G
+    NEXT -->|yes| CLI
     NEXT -->|no| FINAL[Run final integration tests and update docs/status]
 ```
 
 The coordinator first records the problem/core point, requested outcome, constraints, scope, acceptance evidence, and task-critical unknowns from the prompt and verified project context. It chooses coordinator-only work for small, tightly coupled, risky, or shared-state changes; parallel work only for independent bounded tasks with disjoint write ownership and available native client capacity; and sequential work when dependencies or a workflow require it. The coordinator states the project evidence behind that choice.
 
-`aec task packet` packages selected task records with their dependencies, output, acceptance criteria, evidence pointers, selected-root Graphify hash/query/seed, and explicit project-relative file ownership. AEC task commands use action-specific depth-one seeds with a 1,200–2,400 query budget; the shared Graphify recovery allows at most three retries, though task commands stop earlier when their action-specific budget is exhausted. A fresh client session report may include `max_concurrent_workers` (1–3); it is caller-reported negotiation evidence, not independent proof. Missing delegation evidence, missing worker capacity, absent source pointers, or undefined file ownership selects coordinator-only. A reported capacity of one, dependency ordering, or overlapping paths selects sequential work. Parallel fan-out is the minimum of the requested count, selected task count, reported capacity, and three, and requires independent tasks with non-overlapping ownership. The packet carries the reported model and effort as caller-reported values; it never switches provider/model or assumes a profile is active.
+`aec task packet` packages selected task records with their dependencies, output, acceptance criteria, evidence pointers, selected-root Graphify hash/query/seed, and explicit project-relative file ownership. AEC task commands use action-specific depth-one seeds and Graphify's native default query budget; the shared recovery allows at most three retries after the initial query and uses unused source-local symbols qualified as `path::symbol`, skipping file nodes and stopping when no same-file candidate remains. An explicitly supplied budget remains unchanged across retries. A fresh client session report may include `max_concurrent_workers` (1–3); it is caller-reported negotiation evidence, not independent proof. Missing delegation evidence, missing worker capacity, absent source pointers, or undefined file ownership selects coordinator-only. A reported capacity of one, dependency ordering, or overlapping paths selects sequential work. Parallel fan-out is the minimum of the requested count, selected task count, reported capacity, and three, and requires independent tasks with non-overlapping ownership. The packet carries the reported model and effort as caller-reported values; it never switches provider/model or assumes a profile is active.
 
 Before dispatch, each worker receives a compact packet with its goal and acceptance evidence, relevant Graphify query/revision and source-verified findings, source pointers, authorized boundaries, one-writer file/component ownership, inputs and dependencies, expected output, risks/open questions, applicable skills, and proposed focused tests. Request no more than three concurrent workers and honor any lower user or client limit. Workers return their own breakdown, dependencies, risks, files, and test proposals. The coordinator reconciles those proposals with project sources and the parent outcome, resolving overlap and scope drift before execution. Worker proposals do not count as verification: the coordinator owns integration and records each task's focused test result before preparing its successor. The client still owns native agent availability, tools, model controls, and permissions. Workflows such as `subagent-driven-development` can require implementation tasks to run sequentially even when other tasks are independent.
 
@@ -354,7 +533,9 @@ flowchart TD
 
 The shared `scripts/skill_components.py` validator enforces the rights/distribution invariant: every skill must declare a recognized `rights_scope`; `third_party` skills must be `local_external`, and every `local_external` skill must declare `third_party`. Routing, inventory, and release/update construction refuse missing, unknown, or contradictory metadata. `--force` only addresses reviewed local file conflicts; it cannot override a rights-scope mismatch. An `unresolved` class remains visible for local review; `aec_local_only` excludes it from package scope but does not grant rights or establish publication clearance.
 
-The AEC `skills/` directory and each managed skill folder must be real directories. If either is replaced by a symlink, the integrity status is `unsafe_symlink`; add, update, and remove refuse the operation even with `--force` rather than traversing the linked directory.
+Third-party skill payloads are not stored under the AEC source tree. The default external location is the platform user-data directory `ai-engineering/third-party-skills`; `AEC_EXTERNAL_SKILLS_HOME` can select another external path but cannot point inside the AEC checkout. `aec skill check` reports a third-party component found under the source tree as an error. Client discovery links can point to an external skill copy, but those links do not make the payload part of AEC source or release scope.
+
+The AEC `skills/` directory and each managed AEC skill folder must be real directories. If either is replaced by a symlink, the integrity status is `unsafe_symlink`; add, update, and remove refuse the operation even with `--force` rather than traversing the linked directory.
 
 Successful add, update, update-all, remove, and reviewed AEC release updates refresh the generated `reports/SKILLS_CATALOG.md` under the configured AEC state home from the current inventory. If catalog generation fails after a skill operation committed, the command reports a catalog warning alongside the committed operation result.
 
@@ -364,30 +545,32 @@ sequenceDiagram
     participant CLI as aec skill command
     participant Manager as skill_manager.py
     participant Source as Trusted local skill source
-    participant Backup as AEC backups
-    participant Installed as skills/<name>
+    participant External as External user-data skill store
+    participant Backup as External skill backups
+    participant Installed as third-party-skills/<name>
     participant Registry as installation/skills.json
     participant Links as Codex skill paths
 
     User->>CLI: add or update name source (or batch command with local bundle)
     CLI->>Manager: validate operation and paths
     Manager->>Source: validate SKILL.md and allowed files
+    Manager->>External: stage and replace external skill payload
     Manager->>Backup: snapshot affected files and links
-    Manager->>Installed: stage files and replace managed version
-    Manager->>Links: create or retain links to installed source
+    Manager->>Installed: store managed version outside AEC checkout
+    Manager->>Links: create or retain client links to external source
     Manager->>Registry: save managed hashes and operation state
     Registry-->>User: report ADDED or UPDATED
 
     User->>CLI: remove name --confirm
     CLI->>Manager: verify confirmation and managed hashes
     Manager->>Backup: snapshot source, links, and registry
-    Manager->>Installed: retire and remove managed skill
+    Manager->>Installed: retire and remove external managed skill
     Manager->>Links: remove only links owned by that skill
     Manager->>Registry: remove managed record
     Registry-->>User: report REMOVED
 ```
 
-`aec skill add NAME LINK` adds one skill from a local folder or GitHub folder link. `aec skill update NAME` and `aec skill update-all` reuse the saved sources; add and update accept `--dry-run`, and update refuses locally edited managed skills unless `--force` is supplied. A selected skill folder is limited to 2,000 files and 40 MiB; repository archive downloads are limited to 100 MiB. `aec skill remove NAME` backs up and removes the managed source and its owned links; it refuses local edits unless `--force` is supplied. The optional `add-all <bundle>` and `update-all <bundle>` forms support local bundles and preflight the whole batch before writing. Update-all snapshots managed skill directories, discovery links, and registry bytes before commit. If a write fails, it restores the complete batch and returns `ROLLED_BACK`; if restoration fails, it returns `PARTIAL` and preserves a recovery snapshot. Each skill update still has its own user-visible backup. Non-GitHub hosts, private repositories, and code execution are not supported.
+`aec skill add NAME LINK` adds one skill from a local folder or GitHub folder link into external user data, outside the AEC checkout. `aec skill update NAME` and `aec skill update-all` reuse the saved sources; add and update accept `--dry-run`, and update refuses locally edited managed skills unless `--force` is supplied. A selected skill folder is limited to 2,000 files and 40 MiB; repository archive downloads are limited to 100 MiB. `aec skill remove NAME` backs up and removes the external managed copy and its owned links; it refuses local edits unless `--force` is supplied. The optional `add-all <bundle>` and `update-all <bundle>` forms support local bundles and preflight the whole batch before writing. Update-all snapshots external skill directories, discovery links, and registry bytes before commit. If a write fails, it restores the complete batch and returns `ROLLED_BACK`; if restoration fails, it returns `PARTIAL` and preserves a recovery snapshot. Each skill update still has its own user-visible backup. Non-GitHub hosts, private repositories, and code execution are not supported.
 
 ### Quality calculation and final reporting
 
@@ -565,11 +748,13 @@ flowchart TD
     C -->|fail| F["Repair and rerun affected tests"]
     F --> C
     C -->|pass| D["Update parent, index, Mermaid record and README"]
-    D --> R["Refresh affected AEC Graphify sources"]
-    R -->|pending or BLOCKED| S["Diagnose source, cache or coverage cause"]
+    D --> SR["Recover only exact-owner stages at least one hour old"]
+    SR --> R["Refresh affected AEC Graphify sources within 30 minutes per root and two hours per sweep"]
+    R --> CAND["Recheck source hashes before atomic publication"]
+    CAND -->|timeout, source race, pending or quota| S["Classify failure; preserve last known-good; list unfinished roots"]
     S -->|fixed source or config| R
     S -->|implementation repair needed| I
-    R -->|published and CURRENT| Q["Run focused query and verify primary sources"]
+    CAND -->|published and CURRENT| Q["Run focused query and verify primary sources"]
     Q -->|BLOCKED| S
     Q -->|READY| V["Verify task evidence; prepare successor"]
     V -->|more tasks| T

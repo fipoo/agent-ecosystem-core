@@ -64,3 +64,17 @@ def resolve_state_home(aec_home, home=None, environ=None, system=None):
     if legacy_registry.is_file() or legacy_skills.is_file():
         return aec_home
     return resolve_default_state_home(home, environ, system)
+
+
+def resolve_external_skills_home(aec_home, home=None, environ=None, system=None):
+    """Store managed external skill copies in user data, never inside AEC source."""
+    environ = os.environ if environ is None else environ
+    aec_home = Path(aec_home).expanduser().resolve()
+    override = environ.get('AEC_EXTERNAL_SKILLS_HOME')
+    if override:
+        candidate = Path(override).expanduser().resolve()
+    else:
+        candidate = (resolve_default_state_home(home, environ, system) / 'third-party-skills').resolve()
+    if candidate == aec_home or aec_home in candidate.parents:
+        raise ValueError('external skill storage must be outside the AEC source tree')
+    return candidate

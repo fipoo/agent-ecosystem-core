@@ -7,6 +7,7 @@ never discovers projects, crawls source roots, or copies child graph contents.
 from __future__ import annotations
 
 import hashlib
+from html.parser import HTMLParser
 import json
 import os
 import platform
@@ -17,12 +18,13 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator, Mapping, Sequence
+from typing import Any, Iterable, Iterator, Mapping, Sequence
 
 from file_locks import file_lock
 
@@ -38,9 +40,24 @@ MIN_FREE_SPACE_RESERVE_BYTES = 1 * 1024**3
 MAX_FREE_SPACE_RESERVE_BYTES = 10 * 1024**3
 MAX_REGISTRY_BYTES = 16 * 1024 * 1024
 MAX_PARENT_GRAPH_BYTES = 32 * 1024 * 1024
+# Per-invocation bound matches this host's largest synthetic scale fixture; the
+# registry itself has no corresponding total-root cap.
+MAX_ROOTS_PER_REGISTRATION_BATCH = 64
 MAX_LINK_SOURCE_BYTES = 32 * 1024 * 1024
 MAX_SEMANTIC_CACHE_SNAPSHOT_BYTES = 64 * 1024 * 1024
+MAX_LOCAL_SEMANTIC_SOURCE_BYTES = 4 * 1024 * 1024
+MAX_LOCAL_SEMANTIC_DOCUMENTS = 64
+MAX_LOCAL_SEMANTIC_NODES_PER_DOCUMENT = 256
+MAX_LOCAL_REBUILD_FILES = 10_000
+MAX_LOCAL_REBUILD_SOURCE_BYTES = 256 * 1024 * 1024
 MAX_LATERAL_SHARDS = 4
+MAX_ROOT_REFRESH_SECONDS = 30 * 60
+MAX_GRAPH_SYNC_SECONDS = 2 * 60 * 60
+SYNC_PROGRESS_OWNER = "aec-graph-sync-progress-v1"
+SYNC_PROGRESS_SCHEMA_VERSION = 1
+MAX_SYNC_PROGRESS_BYTES = 4096
+STALE_STAGE_AGE_SECONDS = 60 * 60
+MAX_STALE_STAGE_SCAN = 128
 _SEMANTIC_SUFFIXES = {
     ".md", ".mdx", ".qmd", ".skill", ".txt", ".rst", ".html", ".j2", ".jinja", ".jinja2", ".tpl",
     ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".docx", ".xlsx",
@@ -56,6 +73,10 @@ _ROOT_STATUSES = {"READY", "MISSING_ROOT", "MISSING_SHARD", "STALE"}
 _FRESHNESS_STATUSES = {"UNKNOWN", "CURRENT", "STALE", "MISSING"}
 _QUOTA_STATUSES = {"OK", "WARNING", "LIMIT", "UNKNOWN", "MISSING"}
 _LINK_STATUSES = {"EXTRACTED", "INFERRED", "AMBIGUOUS", "USER_VERIFIED"}
+_LOCAL_SEMANTIC_EXTRACTOR_PROMPT = (
+    "AEC local deterministic document structure extractor v1: visible titles and headings only"
+)
+_LOCAL_SEMANTIC_SUFFIXES = {".html", ".htm", ".md", ".mdx", ".qmd", ".rst", ".txt"}
 _AEC_SOURCE_ROOT = Path(__file__).resolve().parents[1]
 _AEC_ARCHITECTURE_DOC_INCLUDES = (
     "!docs/architecture-updates/",
@@ -65,6 +86,58 @@ _AEC_ARCHITECTURE_DOC_INCLUDES = (
 
 class GraphifyRegistryError(ValueError):
     """A registry, identity, or containment rule rejected the request."""
+
+
+def _bounded_process_timeout(timeout: float, deadline_monotonic: float | None) -> float:
+    """Keep a subprocess inside both its normal timeout and its caller deadline."""
+    if deadline_monotonic is None:
+        return timeout
+    remaining = deadline_monotonic - time.monotonic()
+    if remaining <= 0:
+        raise GraphifyRegistryError("Graphify refresh time budget exhausted")
+    return min(timeout, remaining)
+
+
+def _sync_failure_class(exc: BaseException) -> str:
+    """Classify a bounded failure without exposing command environments or secrets."""
+    if isinstance(exc, subprocess.TimeoutExpired) or "time budget exhausted" in str(exc).lower() or "timed out" in str(exc).lower():
+        return "TIMEOUT"
+    if isinstance(exc, PermissionError) or any(term in str(exc).lower() for term in ("permission denied", "read-only file system", "access is denied")):
+        return "PERMISSION"
+    message = str(exc).lower()
+    if "another graphify refresh is already running" in message:
+        return "LOCK_CONTENTION"
+    if any(term in message for term in ("quota", "hard pause", "storage limit", "free-space reserve")):
+        return "QUOTA"
+    if "source changed" in message or "source set changed" in message:
+        return "SOURCE_RACE"
+    if any(term in message for term in ("symlink", "escaped", "escape", "outside the selected")):
+        return "UNSAFE_PATH"
+    if any(term in message for term in ("missing root", "root is unavailable", "cannot be resolved", "not an existing directory")):
+        return "ROOT_UNAVAILABLE"
+    if isinstance(exc, OSError) and getattr(exc, "errno", None) in {11, 16, 110}:
+        return "TRANSIENT_IO"
+    if isinstance(exc, (json.JSONDecodeError, UnicodeError)):
+        return "CORRUPT_STATE"
+    return "GRAPHIFY_FAILURE"
+
+
+def _redact_sync_diagnostic(exc: BaseException, *, root: str | Path | None = None, graph_root: str | Path | None = None) -> str:
+    """Bound and redact filesystem locations and credential-like assignments."""
+    detail = str(exc)
+    for value, label in ((root, "<project-root>"), (graph_root, "<graph-store>")):
+        if value is None:
+            continue
+        try:
+            detail = detail.replace(str(Path(value).resolve(strict=False)), label)
+        except (OSError, RuntimeError):
+            detail = detail.replace(str(value), label)
+    detail = re.sub(
+        r"(?i)\b(api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret)\b\s*[:=]\s*[^\s,;]+",
+        r"\1=[REDACTED]",
+        detail,
+    )
+    return detail[:600]
 
 
 def _timestamp() -> str:
@@ -186,6 +259,68 @@ def _registry_write_lock(graph_root: str | Path) -> Iterator[None]:
         if not acquired:
             raise GraphifyRegistryError("another Graphify registry write is already running")
         yield
+
+
+def _sync_lock_path(graph_root: str | Path) -> Path:
+    """Return the owned external lock path that serializes full sync sweeps."""
+    base = Path(graph_root).expanduser().resolve(strict=False)
+    lock_root = base / ".aec-locks"
+    if lock_root.is_symlink():
+        raise GraphifyRegistryError("Graphify lock directory cannot be a symlink")
+    lock_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        lock_root.resolve(strict=True).relative_to(base)
+    except ValueError as exc:
+        raise GraphifyRegistryError("Graphify lock directory escapes external storage") from exc
+    return lock_root / "full-sync.lock"
+
+
+def _sync_progress_path(graph_root: str | Path) -> Path:
+    """Locate AEC's compact full-sync cursor beside the external parent index."""
+    base = Path(graph_root).expanduser().resolve(strict=False)
+    parent = base / "parent"
+    if parent.is_symlink() or not parent.is_dir():
+        raise GraphifyRegistryError("external Graphify parent directory is missing or symlinked")
+    try:
+        parent.resolve(strict=True).relative_to(base)
+    except ValueError as exc:
+        raise GraphifyRegistryError("Graphify sync progress escapes external storage") from exc
+    path = parent / "sync-progress.json"
+    if path.is_symlink():
+        raise GraphifyRegistryError("Graphify sync progress cannot be a symlink")
+    return path
+
+
+def _load_sync_progress(path: Path) -> str | None:
+    if not path.exists():
+        return None
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_SYNC_PROGRESS_BYTES:
+        raise GraphifyRegistryError("Graphify sync progress is not a bounded regular file")
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise GraphifyRegistryError("Graphify sync progress is unreadable or corrupt") from exc
+    if (
+        not isinstance(payload, dict)
+        or payload.get("owner") != SYNC_PROGRESS_OWNER
+        or payload.get("schema_version") != SYNC_PROGRESS_SCHEMA_VERSION
+    ):
+        raise GraphifyRegistryError("Graphify sync progress has an unknown owner or schema")
+    cursor = payload.get("next_project_id")
+    if cursor is not None and (not isinstance(cursor, str) or not _SHA256.fullmatch(cursor)):
+        raise GraphifyRegistryError("Graphify sync progress contains an invalid root cursor")
+    return cursor
+
+
+def _save_sync_progress(path: Path, next_project_id: str) -> None:
+    if not _SHA256.fullmatch(next_project_id):
+        raise GraphifyRegistryError("Graphify sync progress cursor is invalid")
+    _write_json_atomic(path, {
+        "schema_version": SYNC_PROGRESS_SCHEMA_VERSION,
+        "owner": SYNC_PROGRESS_OWNER,
+        "updated_at": _timestamp(),
+        "next_project_id": next_project_id,
+    })
 
 
 def _empty_registry() -> dict[str, Any]:
@@ -457,38 +592,98 @@ def bootstrap_parent_graph(
     }
 
 
-def sync_registered_graphs(
+def _sync_registered_graphs_locked(
     *,
     graphify_executable: str | None = None,
     registry_path: str | Path | None = None,
     graph_root: str | Path | None = None,
     environ: Mapping[str, str] | None = None,
     home: str | Path | None = None,
+    total_budget_seconds: float = MAX_GRAPH_SYNC_SECONDS,
 ) -> dict[str, Any]:
-    """Refresh only explicitly registered, currently resolvable Graphify shards.
+    """Refresh explicitly registered shards while holding the full-sweep lock.
 
     The loop is sequential and bounded by the registry. Missing roots/shards and
     externally changed shard files are reported without adoption or discovery.
-    The compact parent membership graph is reconciled after every shard result.
+    A persistent cursor rotates the start root after every attempted shard, so
+    a bounded sweep that stops early cannot starve roots later in the registry.
+    One sweep has a hard wall-clock budget; unfinished registered roots stay
+    visible as blocked and can never make the sweep ready. The compact parent
+    membership graph is reconciled after every shard result.
     """
+    if (
+        isinstance(total_budget_seconds, bool)
+        or not isinstance(total_budget_seconds, (int, float))
+        or not 0 < total_budget_seconds <= 24 * 60 * 60
+    ):
+        raise GraphifyRegistryError("Graphify sync budget must be greater than zero and at most 24 hours")
+    started = time.monotonic()
+    deadline = started + float(total_budget_seconds)
     base, path = _registry_file(registry_path, graph_root, environ, home)
-    registry = load_registry(path, graph_root=base)
+    try:
+        registry = load_registry(path, graph_root=base)
+    except (OSError, UnicodeError, GraphifyRegistryError, subprocess.SubprocessError) as exc:
+        reason = f"Graphify registry could not be loaded: {exc}"
+        return {
+            "status": "BLOCKED",
+            "processed_roots": 0,
+            "roots": [],
+            "parent_index": {"status": "BLOCKED", "reason": reason},
+            "cross_shard_links": [],
+            "registry_error": reason,
+        }
     rows = sorted(registry["roots"], key=lambda row: row["project_id"])
+    progress_path = _sync_progress_path(base) if rows else None
+    cursor = _load_sync_progress(progress_path) if progress_path is not None else None
+    if rows and cursor:
+        start_index = next(
+            (index for index, row in enumerate(rows) if row["project_id"] == cursor),
+            next((index for index, row in enumerate(rows) if row["project_id"] > cursor), 0),
+        )
+        rows = rows[start_index:] + rows[:start_index]
     results: list[dict[str, Any]] = []
-    for row in rows:
+    attempted_roots = 0
+    for index, row in enumerate(rows):
+        if time.monotonic() >= deadline:
+            for deferred in rows[index:]:
+                results.append({
+                    "project_id": deferred["project_id"], "root": deferred["root_path"],
+                    "status": "BLOCKED", "failure_class": "SWEEP_BUDGET_EXHAUSTED",
+                    "transient": False, "automatic_retries": 0,
+                    "next_action": "run another bounded sync after reviewing the unfinished root list",
+                    "reason": "total Graphify sweep time budget exhausted; root was not attempted",
+                })
+            break
+        next_row = rows[(index + 1) % len(rows)]
+        try:
+            assert progress_path is not None
+            _save_sync_progress(progress_path, next_row["project_id"])
+        except (OSError, UnicodeError, GraphifyRegistryError) as exc:
+            reason = _redact_sync_diagnostic(exc, graph_root=base)
+            for deferred in rows[index:]:
+                results.append({
+                    "project_id": deferred["project_id"], "root": deferred["root_path"],
+                    "status": "BLOCKED", "failure_class": "SYNC_PROGRESS_UNAVAILABLE",
+                    "transient": False, "automatic_retries": 0,
+                    "next_action": "repair the external Graphify sync-progress file before retrying",
+                    "reason": "fair sync progress could not be saved; root was not attempted: " + reason,
+                })
+            break
+        attempted_roots += 1
         try:
             current = resolve_registered_root(row["root_path"], registry_path=path, graph_root=base)
             resolution = current.get("resolution_status")
-            if resolution not in {"READY", "STALE"}:
+            if resolution not in {"READY", "STALE", "MISSING_SHARD"}:
                 results.append({
                     "project_id": row["project_id"], "root": row["root_path"],
                     "status": resolution or "BLOCKED",
-                    "reason": "sync requires an existing registered shard; missing roots and shards need explicit recovery",
+                    "reason": "sync only repairs existing registered roots; missing roots remain unavailable",
                 })
                 continue
             refreshed = refresh_registered_root(
                 row["root_path"], graphify_executable=graphify_executable,
                 registry_path=path, graph_root=base, environ=environ, home=home,
+                deadline_monotonic=deadline,
             )
             results.append({
                 "project_id": row["project_id"], "root": row["root_path"],
@@ -496,18 +691,57 @@ def sync_registered_graphs(
                 "code_refresh": refreshed.get("code_refresh"),
                 "semantic_documents_pending": refreshed.get("semantic_documents_pending", False),
                 "rollback_snapshot": refreshed.get("rollback_snapshot"),
+                "quarantined_output": refreshed.get("quarantined_output"),
+                "semantic_sources_merged": refreshed.get("semantic_sources_merged"),
+                "coverage_refresh": refreshed.get("coverage_refresh"),
+                "source_files": refreshed.get("source_files"),
+                "source_bytes": refreshed.get("source_bytes"),
+                "stale_stage_recovery": refreshed.get("stale_stage_recovery"),
             })
         except (OSError, UnicodeError, GraphifyRegistryError, subprocess.SubprocessError) as exc:
+            failure_class = _sync_failure_class(exc)
             results.append({
                 "project_id": row["project_id"], "root": row["root_path"],
-                "status": "BLOCKED", "reason": str(exc),
+                "status": "BLOCKED", "failure_class": failure_class,
+                "transient": failure_class in {"TIMEOUT", "TRANSIENT_IO", "LOCK_CONTENTION"},
+                "automatic_retries": 0,
+                "next_action": (
+                    "retry with a fresh sync after the active writer or timeout condition is resolved"
+                    if failure_class in {"TIMEOUT", "TRANSIENT_IO", "LOCK_CONTENTION"}
+                    else "fix the reported root cause before retrying"
+                ),
+                "reason": _redact_sync_diagnostic(exc, root=row["root_path"], graph_root=base),
             })
-    parent = sync_parent_graph(registry_path=path, graph_root=base)
-    latest_registry = load_registry(path, graph_root=base)
+    try:
+        parent = sync_parent_graph(registry_path=path, graph_root=base)
+    except (OSError, UnicodeError, GraphifyRegistryError, subprocess.SubprocessError) as exc:
+        parent = {
+            "status": "BLOCKED",
+            "reason": "parent index reconciliation failed: " + _redact_sync_diagnostic(exc, graph_root=base),
+            "error_type": type(exc).__name__,
+        }
+    try:
+        latest_registry = load_registry(path, graph_root=base)
+    except (OSError, UnicodeError, GraphifyRegistryError, subprocess.SubprocessError) as exc:
+        reason = f"Graphify registry could not be reloaded after root checks: {exc}"
+        return {
+            "status": "BLOCKED",
+            "processed_roots": attempted_roots,
+            "roots": results,
+            "parent_index": parent,
+            "cross_shard_links": [],
+            "registry_error": reason,
+            "sweep_budget_seconds": float(total_budget_seconds),
+            "sweep_elapsed_seconds": round(time.monotonic() - started, 3),
+        }
     records = {row["project_id"]: row for row in latest_registry["roots"]}
     link_results = []
     for link in latest_registry["cross_shard_links"]:
-        link_status, reason = _link_current_status(link, records, base, path)
+        try:
+            link_status, reason = _link_current_status(link, records, base, path)
+        except (OSError, UnicodeError, GraphifyRegistryError, subprocess.SubprocessError) as exc:
+            link_status = "BLOCKED"
+            reason = f"cross-shard link validation failed: {exc}"
         link_results.append({
             "source": dict(link["source"]), "target": dict(link["target"]),
             "relation": link["relation"], "evidence_status": link["status"],
@@ -525,9 +759,75 @@ def sync_registered_graphs(
     else:
         status = "CURRENT"
     return {
-        "status": status, "processed_roots": len(results), "roots": results,
+        "status": status, "processed_roots": attempted_roots, "roots": results,
         "parent_index": parent, "cross_shard_links": link_results,
+        "sweep_budget_seconds": float(total_budget_seconds),
+        "sweep_elapsed_seconds": round(time.monotonic() - started, 3),
+        "remaining_roots": sum(1 for row in results if row.get("failure_class") == "SWEEP_BUDGET_EXHAUSTED"),
     }
+
+
+def sync_registered_graphs(
+    *,
+    graphify_executable: str | None = None,
+    registry_path: str | Path | None = None,
+    graph_root: str | Path | None = None,
+    environ: Mapping[str, str] | None = None,
+    home: str | Path | None = None,
+    total_budget_seconds: float = MAX_GRAPH_SYNC_SECONDS,
+) -> dict[str, Any]:
+    """Run one bounded, sequential full sync and refuse overlapping sweeps."""
+    if (
+        isinstance(total_budget_seconds, bool)
+        or not isinstance(total_budget_seconds, (int, float))
+        or not 0 < total_budget_seconds <= 24 * 60 * 60
+    ):
+        raise GraphifyRegistryError("Graphify sync budget must be greater than zero and at most 24 hours")
+    base, path = _registry_file(registry_path, graph_root, environ, home)
+    lock_path = _sync_lock_path(base)
+    with file_lock(lock_path, blocking=False) as acquired:
+        if not acquired:
+            started = time.monotonic()
+            try:
+                registry = load_registry(path, graph_root=base)
+                rows = sorted(registry["roots"], key=lambda row: row["project_id"])
+            except (OSError, UnicodeError, GraphifyRegistryError, subprocess.SubprocessError) as exc:
+                reason = "Graphify registry could not be loaded while another sync is active: " + _redact_sync_diagnostic(exc, graph_root=base)
+                return {
+                    "status": "BLOCKED", "processed_roots": 0, "roots": [],
+                    "parent_index": {"status": "BLOCKED", "reason": reason},
+                    "cross_shard_links": [], "registry_error": reason,
+                    "sweep_budget_seconds": float(total_budget_seconds),
+                    "sweep_elapsed_seconds": round(time.monotonic() - started, 3),
+                    "remaining_roots": 0,
+                }
+            try:
+                parent = parent_graph_status(path, graph_root=base)
+            except (OSError, UnicodeError, GraphifyRegistryError, subprocess.SubprocessError) as exc:
+                parent = {"status": "BLOCKED", "reason": _redact_sync_diagnostic(exc, graph_root=base)}
+            reason = "another full Graphify sync is already running; no shard refresh was started"
+            return {
+                "status": "BLOCKED", "processed_roots": 0,
+                "roots": [{
+                    "project_id": row["project_id"], "root": row["root_path"],
+                    "status": "BLOCKED", "failure_class": "SYNC_LOCK_CONTENTION",
+                    "transient": True, "automatic_retries": 0,
+                    "next_action": "retry after the active full sync exits",
+                    "reason": reason,
+                } for row in rows],
+                "parent_index": parent, "cross_shard_links": [],
+                "sweep_budget_seconds": float(total_budget_seconds),
+                "sweep_elapsed_seconds": round(time.monotonic() - started, 3),
+                "remaining_roots": len(rows),
+            }
+        return _sync_registered_graphs_locked(
+            graphify_executable=graphify_executable,
+            registry_path=path,
+            graph_root=base,
+            environ=environ,
+            home=home,
+            total_budget_seconds=total_budget_seconds,
+        )
 
 
 def load_registry(
@@ -852,6 +1152,152 @@ def _allocated_bytes(path: Path) -> int:
     return total
 
 
+def _storage_allocation_breakdown(path: Path) -> tuple[int, dict[str, int]]:
+    """Measure a project store once and attribute allocated bytes by top-level path.
+
+    Hardlinks are counted once across the entire project store. The first path
+    in deterministic traversal order owns the accounting category, so category
+    totals always add up to the authoritative project total.
+    """
+    path = Path(path)
+    categories = {
+        "active_graph": 0,
+        "rollback_store": 0,
+        "staging_paths": 0,
+        "quarantine_store": 0,
+        "other": 0,
+    }
+    try:
+        initial = path.lstat()
+    except FileNotFoundError:
+        return 0, categories
+
+    def category_for(relative: Path) -> str:
+        if not relative.parts:
+            return "other"
+        top = relative.parts[0]
+        if top == "graphify-out":
+            return "active_graph"
+        if top == ".aec-graphify-rollback":
+            return "rollback_store"
+        if top.startswith(".aec-staging-"):
+            return "staging_paths"
+        if top == ".aec-graphify-quarantine":
+            return "quarantine_store"
+        return "other"
+
+    def fail(error):
+        raise GraphifyRegistryError(f"cannot account for Graphify storage at {error.filename or path}") from error
+
+    if not stat.S_ISDIR(initial.st_mode) or stat.S_ISLNK(initial.st_mode):
+        categories["other"] = _allocated_stat_bytes(initial)
+        return sum(categories.values()), categories
+
+    total = 0
+    seen_hardlinks: set[tuple[int, int]] = set()
+
+    def allocated_file(stat_result):
+        if stat.S_ISREG(stat_result.st_mode) and getattr(stat_result, "st_nlink", 1) > 1:
+            inode = getattr(stat_result, "st_ino", 0)
+            if inode:
+                key = (getattr(stat_result, "st_dev", 0), inode)
+                if key in seen_hardlinks:
+                    return 0
+                seen_hardlinks.add(key)
+        return _allocated_stat_bytes(stat_result)
+
+    for directory, dirnames, filenames in os.walk(path, topdown=True, followlinks=False, onerror=fail):
+        current = Path(directory)
+        try:
+            current_stat = current.lstat()
+        except OSError as exc:
+            raise GraphifyRegistryError(f"cannot account for Graphify storage at {current}") from exc
+        bucket = category_for(current.relative_to(path))
+        amount = _allocated_stat_bytes(current_stat)
+        categories[bucket] += amount
+        total += amount
+
+        safe_dirs = []
+        for name in sorted(dirnames):
+            item = current / name
+            try:
+                item_stat = item.lstat()
+            except OSError as exc:
+                raise GraphifyRegistryError(f"cannot account for Graphify storage at {item}") from exc
+            if stat.S_ISLNK(item_stat.st_mode):
+                amount = _allocated_stat_bytes(item_stat)
+                categories[category_for(item.relative_to(path))] += amount
+                total += amount
+            else:
+                safe_dirs.append(name)
+        dirnames[:] = safe_dirs
+
+        for name in sorted(filenames):
+            item = current / name
+            try:
+                item_stat = item.lstat()
+            except OSError as exc:
+                raise GraphifyRegistryError(f"cannot account for Graphify storage at {item}") from exc
+            amount = allocated_file(item_stat)
+            categories[category_for(item.relative_to(path))] += amount
+            total += amount
+    return total, categories
+
+
+def _rollback_retention_report(project_store: Path, project_id: str) -> dict[str, Any]:
+    """Describe rollback history without deleting or checksum-verifying entries."""
+    rollback_root = project_store / ".aec-graphify-rollback"
+    if rollback_root.is_symlink() or not rollback_root.is_dir():
+        return {
+            "policy": "PRESERVE_ALL_NO_AUTOPRUNE",
+            "snapshot_directory_count": 0,
+            "owner_marked_count": 0,
+            "unverified_count": 0,
+            "checksum_verification": "NOT_RUN",
+        }
+
+    snapshot_ids = []
+    owner_marked = 0
+    unverified = 0
+    for entry in rollback_root.iterdir():
+        if not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}", entry.name):
+            continue
+        snapshot_ids.append(entry.name)
+        metadata_path = entry / "snapshot.json"
+        if entry.is_symlink() or not entry.is_dir() or metadata_path.is_symlink():
+            unverified += 1
+            continue
+        try:
+            if not metadata_path.is_file() or metadata_path.stat().st_size > MAX_REGISTRY_BYTES:
+                unverified += 1
+                continue
+            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            unverified += 1
+            continue
+        if (
+            isinstance(metadata, Mapping)
+            and metadata.get("schema_version") == 1
+            and metadata.get("owner") == "aec-verified-graphify-rollback"
+            and metadata.get("project_id") == project_id
+            and isinstance(metadata.get("files"), list)
+        ):
+            owner_marked += 1
+        else:
+            unverified += 1
+
+    snapshot_ids.sort()
+    return {
+        "policy": "PRESERVE_ALL_NO_AUTOPRUNE",
+        "snapshot_directory_count": len(snapshot_ids),
+        "owner_marked_count": owner_marked,
+        "unverified_count": unverified,
+        "oldest_snapshot_id": snapshot_ids[0] if snapshot_ids else None,
+        "newest_snapshot_id": snapshot_ids[-1] if snapshot_ids else None,
+        "checksum_verification": "NOT_RUN",
+    }
+
+
 def _filesystem_probe_path(path: Path) -> Path:
     candidate = Path(path).expanduser().resolve(strict=False)
     while not candidate.exists():
@@ -868,11 +1314,14 @@ def storage_usage(
     project_root: str | Path | None = None,
     project_id: str | None = None,
     projected_bytes: int = 0,
+    include_breakdown: bool = False,
 ) -> dict[str, Any]:
     """Measure Graphify-owned storage without traversing project source roots."""
     base = Path(graph_root).expanduser().resolve(strict=False) if graph_root is not None else resolve_graph_root()
     if isinstance(projected_bytes, bool) or not isinstance(projected_bytes, int) or projected_bytes < 0:
         raise GraphifyRegistryError("projected storage bytes must be a non-negative integer")
+    if not isinstance(include_breakdown, bool):
+        raise GraphifyRegistryError("storage breakdown selection must be boolean")
     if base.is_symlink():
         raise GraphifyRegistryError("external Graphify data root cannot be a symlink")
     if project_root is not None:
@@ -886,7 +1335,15 @@ def storage_usage(
     if project_path is not None and project_path.is_symlink():
         raise GraphifyRegistryError("Graphify project storage cannot be a symlink")
     aggregate_bytes = _allocated_bytes(base)
-    project_bytes = _allocated_bytes(project_path) if project_path is not None else None
+    project_details = None
+    if project_path is not None and include_breakdown:
+        project_bytes, allocation_breakdown = _storage_allocation_breakdown(project_path)
+        project_details = {
+            "allocation_breakdown_bytes": allocation_breakdown,
+            "rollback_retention": _rollback_retention_report(project_path, project_id),
+        }
+    else:
+        project_bytes = _allocated_bytes(project_path) if project_path is not None else None
     disk = shutil.disk_usage(_filesystem_probe_path(base))
     aggregate_limit = min(MAX_AGGREGATE_LIMIT_BYTES, disk.total * 5 // 100)
     root_limit = min(PER_ROOT_LIMIT_BYTES, aggregate_limit)
@@ -900,14 +1357,17 @@ def storage_usage(
     reserve_breach = free_after < reserve
     status = "LIMIT" if over_limit or reserve_breach else "WARNING" if aggregate_warning or project_warning else "OK"
     basis = "allocated_blocks" if hasattr(os.stat_result, "st_blocks") else "logical_bytes"
+    project_result = None if project_bytes is None else {
+        "allocated_bytes": project_bytes, "projected_bytes": project_after,
+        "limit_bytes": root_limit, "warning_threshold_bytes": root_limit * WARNING_PERCENT // 100,
+        "status": "LIMIT" if project_after >= root_limit else "WARNING" if project_warning else "OK",
+    }
+    if project_result is not None and project_details is not None:
+        project_result.update(project_details)
     return {
         "status": status,
         "project_id": project_id,
-        "project": None if project_bytes is None else {
-            "allocated_bytes": project_bytes, "projected_bytes": project_after,
-            "limit_bytes": root_limit, "warning_threshold_bytes": root_limit * WARNING_PERCENT // 100,
-            "status": "LIMIT" if project_after >= root_limit else "WARNING" if project_warning else "OK",
-        },
+        "project": project_result,
         "aggregate": {
             "allocated_bytes": aggregate_bytes, "projected_bytes": aggregate_after,
             "limit_bytes": aggregate_limit,
@@ -988,12 +1448,14 @@ def _semantic_refresh_links(
     replaced_sources: Sequence[str],
     root: str | Path,
 ) -> list[dict[str, Any]]:
-    """Keep unrelated and AST links while replacing refreshed semantic links.
+    """Keep unrelated links while replacing all links from refreshed documents.
 
     Graphify's ``to_json(original_links=...)`` preserves parallel edges, but it
     writes exactly the supplied list instead of the edges in the merged graph.
-    A semantic refresh therefore has to replace links from refreshed documents
-    in that list as well as replacing their nodes in the graph.
+    Its serialized edge records do not reliably retain ``_origin``; a source
+    location alone therefore cannot distinguish an old semantic document edge
+    from an AST edge. Replaced sources are documents, so their old links are
+    removed and the verified refreshed edges are inserted once.
     """
     root_path = Path(root).resolve(strict=False)
 
@@ -1008,18 +1470,11 @@ def _semantic_refresh_links(
                 return None
         return path.as_posix()
 
-    def is_ast_tier(item: Mapping[str, Any]) -> bool:
-        origin = item.get("_origin")
-        if origin is not None:
-            return origin == "ast"
-        location = item.get("source_location")
-        return isinstance(location, str) and re.match(r"^L\d", location) is not None
-
     replacements = {key for value in replaced_sources if (key := source_key(value))}
     merged: list[dict[str, Any]] = []
     for link in existing_links:
         key = source_key(link.get("source_file"))
-        if key in replacements and not is_ast_tier(link):
+        if key in replacements:
             continue
         copied = dict(link)
         copied.pop("_origin", None)
@@ -1027,6 +1482,7 @@ def _semantic_refresh_links(
             copied["source_file"] = key
         merged.append(copied)
 
+    seen_refreshed_edges: set[str] = set()
     for edge in semantic_edges:
         key = source_key(edge.get("source_file"))
         if key not in replacements:
@@ -1036,6 +1492,10 @@ def _semantic_refresh_links(
         copied = dict(edge)
         copied.pop("_origin", None)
         copied["source_file"] = key
+        signature = json.dumps(copied, sort_keys=True, ensure_ascii=False, default=str)
+        if signature in seen_refreshed_edges:
+            continue
+        seen_refreshed_edges.add(signature)
         merged.append(copied)
     return merged
 
@@ -1049,6 +1509,7 @@ def _preserve_semantic_cache_for_refresh(
     environ: Mapping[str, str],
     *,
     action: str,
+    deadline_monotonic: float | None = None,
 ) -> dict[str, Any]:
     """Capture and restore exact-source semantic cache hits around Graphify update.
 
@@ -1235,7 +1696,7 @@ except Exception as exc:
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=300,
+                timeout=_bounded_process_timeout(300, deadline_monotonic),
             )
         except (OSError, subprocess.SubprocessError) as exc:
             last_reason = str(exc)
@@ -1263,6 +1724,8 @@ def _merge_cached_semantic_documents(
     pending_sources: Sequence[str],
     graphify_executable: str,
     environ: Mapping[str, str],
+    *,
+    deadline_monotonic: float | None = None,
 ) -> dict[str, Any]:
     """Merge exact-source Graphify semantic cache hits into a staged graph.
 
@@ -1321,7 +1784,7 @@ try:
         sources[normalized] = resolved
         before_hashes[normalized] = hashlib.md5(resolved.read_bytes(), usedforsecurity=False).hexdigest()
 
-    from graphify.cache import check_semantic_cache
+    from graphify.cache import check_semantic_cache, save_semantic_cache
     from graphify.build import build_merge
     from graphify.cluster import cluster
     from graphify.export import to_json
@@ -1332,22 +1795,20 @@ try:
         result("BLOCKED", reason="AEC Graphify registry module is unavailable", module_root=str(aec_scripts))
         raise SystemExit(0)
     sys.path.insert(0, str(aec_scripts))
-    from graphify_registry import _semantic_refresh_links
+    from graphify_registry import (
+        _LOCAL_SEMANTIC_EXTRACTOR_PROMPT,
+        _extract_local_semantic_documents,
+        _semantic_refresh_links,
+    )
 
     files = [str(sources[name]) for name in sorted(sources)]
     options = {"root": root, "cache_root": out}
     if prompt_file:
         options["prompt_file"] = prompt_file
     nodes, edges, hyperedges, uncached = check_semantic_cache(files, **options)
-    if uncached:
-        result(
-            "BLOCKED",
-            reason="current semantic cache entries are missing",
-            missing_sources=sorted(Path(value).relative_to(root).as_posix() for value in uncached),
-            cache_root=str(out),
-            prompt_file=prompt_file,
-        )
-        raise SystemExit(0)
+    cache_origin = "graphify-current-cache"
+    local_source_count = 0
+    local_node_count = 0
 
     def source_key(item):
         value = item.get("source_file")
@@ -1360,6 +1821,79 @@ try:
             except (OSError, ValueError):
                 return None
         return path.as_posix()
+
+    cached_node_sources = {source_key(node) for node in nodes}
+    uncached_names = {
+        Path(value).resolve(strict=False).relative_to(root).as_posix()
+        for value in uncached
+    }
+    local_sources = sorted(
+        uncached_names | {name for name in sources if name not in cached_node_sources}
+    )
+    if local_sources:
+        try:
+            local_extraction = _extract_local_semantic_documents(root, local_sources)
+        except Exception as exc:
+            result(
+                "BLOCKED",
+                reason=f"local deterministic semantic extraction failed: {type(exc).__name__}: {exc}",
+                missing_sources=local_sources,
+            )
+            raise SystemExit(0)
+        saved = save_semantic_cache(
+            local_extraction["nodes"],
+            local_extraction["edges"],
+            local_extraction["hyperedges"],
+            root=root,
+            allowed_source_files=[str(sources[name]) for name in local_sources],
+            prompt=_LOCAL_SEMANTIC_EXTRACTOR_PROMPT,
+            cache_root=out,
+        )
+        if saved != len(local_sources):
+            result(
+                "BLOCKED",
+                reason="Graphify did not save every deterministic local semantic cache entry",
+                expected=len(local_sources),
+                saved=saved,
+                missing_sources=local_sources,
+            )
+            raise SystemExit(0)
+        local_files = [str(sources[name]) for name in local_sources]
+        local_nodes, local_edges, local_hyperedges, local_uncached = check_semantic_cache(
+            local_files,
+            root=root,
+            prompt=_LOCAL_SEMANTIC_EXTRACTOR_PROMPT,
+            cache_root=out,
+        )
+        if local_uncached:
+            result(
+                "BLOCKED",
+                reason="deterministic local semantic cache did not validate",
+                missing_sources=local_sources,
+            )
+            raise SystemExit(0)
+        nodes.extend(local_nodes)
+        edges.extend(local_edges)
+        hyperedges.extend(local_hyperedges)
+        local_source_count = len(local_sources)
+        local_node_count = len(local_nodes)
+        cache_origin = (
+            "aec-local-structure-v1"
+            if not cached_node_sources
+            else "graphify-current-cache+aec-local-structure-v1"
+        )
+
+    if uncached:
+        remaining = sorted(uncached_names - set(local_sources))
+        if remaining:
+            result(
+                "BLOCKED",
+                reason="current semantic cache entries are missing after local fallback",
+                missing_sources=remaining,
+                cache_root=str(out),
+                prompt_file=prompt_file,
+            )
+            raise SystemExit(0)
 
     node_counts = {name: 0 for name in sources}
     for node in nodes:
@@ -1440,7 +1974,15 @@ try:
         result("BLOCKED", reason="Graphify manifest filter did not stamp every complete semantic extraction", missing_sources=sorted(set(sources) - stamped))
         raise SystemExit(0)
     save_manifest(manifest_files, manifest_path=str(out / "manifest.json"), kind="semantic", root=root)
-    result("MERGED", merged_sources=sorted(sources), node_count=len(nodes), edge_count=len(edges))
+    result(
+        "MERGED",
+        merged_sources=sorted(sources),
+        node_count=len(nodes),
+        edge_count=len(edges),
+        cache_origin=cache_origin,
+        local_source_count=local_source_count,
+        local_node_count=local_node_count,
+    )
 except SystemExit:
     raise
 except Exception as exc:
@@ -1463,7 +2005,7 @@ except Exception as exc:
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=300,
+                timeout=_bounded_process_timeout(300, deadline_monotonic),
             )
         except (OSError, subprocess.SubprocessError) as exc:
             last_reason = str(exc)
@@ -1491,6 +2033,8 @@ def _run_graphify_detect(
     staged_output: Path,
     graphify_executable: str,
     environ: Mapping[str, str],
+    *,
+    deadline_monotonic: float | None = None,
 ) -> str | None:
     """Refresh compact Graphify coverage metadata in an external staging directory.
 
@@ -1551,7 +2095,8 @@ print(json.dumps({"total_files": file_count, "total_words": word_count}))
             run = subprocess.run(
                 [python, "-c", script, str(root), str(staged_output)],
                 cwd=root, env=env, capture_output=True, text=True,
-                encoding="utf-8", errors="replace", timeout=300,
+                encoding="utf-8", errors="replace",
+                timeout=_bounded_process_timeout(300, deadline_monotonic),
             )
         except (OSError, subprocess.SubprocessError) as exc:
             last_error = str(exc)
@@ -1576,6 +2121,148 @@ print(json.dumps({"total_files": file_count, "total_words": word_count}))
         if detect_path.exists() and not detect_path.is_symlink() and detect_path.is_file():
             detect_path.unlink()
     return last_error or "Graphify detector runtime is unavailable"
+
+
+def _detect_graphify_rebuild_sources(
+    root: Path,
+    staged_output: Path,
+    graphify_executable: str,
+    environ: Mapping[str, str],
+    *,
+    deadline_monotonic: float | None = None,
+) -> dict[str, Any]:
+    """Enumerate bounded offline rebuild inputs using Graphify's own detector."""
+    script = r'''import json, sys
+from pathlib import Path
+from graphify.detect import detect
+from graphify.watch import _read_build_excludes, _read_build_gitignore
+
+root = Path(sys.argv[1]).resolve(strict=True)
+output = Path(sys.argv[2]).resolve(strict=True)
+data = detect(
+    root,
+    extra_excludes=_read_build_excludes(output),
+    gitignore=_read_build_gitignore(output),
+    cache_root=output.parent,
+)
+print(json.dumps({
+    "files": data.get("files"),
+    "walk_errors": data.get("walk_errors", []),
+}, sort_keys=True))
+'''
+    env = _without_semantic_credentials(environ)
+    env.update({
+        "GRAPHIFY_OUT": str(staged_output),
+        "GRAPHIFY_BACKEND": "none",
+        "GRAPHIFY_NO_TIPS": "1",
+    })
+    last_error = "Graphify source detector is unavailable"
+    for python in _graphify_python_candidates(graphify_executable):
+        try:
+            run = subprocess.run(
+                [python, "-c", script, str(root), str(staged_output)],
+                cwd=root, env=env, capture_output=True, text=True,
+                encoding="utf-8", errors="replace",
+                timeout=_bounded_process_timeout(300, deadline_monotonic),
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            last_error = str(exc)
+            continue
+        if run.returncode != 0:
+            last_error = (run.stderr or run.stdout or last_error)[-1200:].strip()
+            continue
+        payload = None
+        for line in reversed([line.strip() for line in run.stdout.splitlines() if line.strip()]):
+            try:
+                parsed = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(parsed, Mapping):
+                payload = parsed
+                break
+        if payload is None:
+            last_error = "Graphify source detector returned invalid JSON"
+            continue
+        walk_errors = payload.get("walk_errors", [])
+        if not isinstance(walk_errors, list) or walk_errors:
+            details = "; ".join(str(item) for item in walk_errors[:8]) if isinstance(walk_errors, list) else "invalid walk errors"
+            raise GraphifyRegistryError(f"Graphify source enumeration was incomplete: {details}")
+        files = payload.get("files")
+        if not isinstance(files, Mapping):
+            raise GraphifyRegistryError("Graphify source detector returned no file categories")
+
+        categories: dict[str, list[str]] = {}
+        seen: set[str] = set()
+        total_bytes = 0
+        for category in ("code", "document", "paper", "image", "video"):
+            values = files.get(category, [])
+            if not isinstance(values, list):
+                raise GraphifyRegistryError(f"Graphify source detector returned an invalid {category} list")
+            normalized: list[str] = []
+            for value in values:
+                if not isinstance(value, str) or not value:
+                    raise GraphifyRegistryError("Graphify source detector returned an invalid path")
+                candidate = Path(value)
+                if not candidate.is_absolute():
+                    candidate = root / candidate
+                resolved = validate_contained_path(root, candidate, allow_missing=False)
+                if candidate.is_symlink() or not resolved.is_file():
+                    raise GraphifyRegistryError("Graphify rebuild source is not a contained regular file")
+                relative = resolved.relative_to(root).as_posix()
+                if _is_sensitive_source(relative):
+                    continue
+                if relative in seen:
+                    continue
+                seen.add(relative)
+                size = resolved.stat().st_size
+                if size > MAX_LINK_SOURCE_BYTES:
+                    raise GraphifyRegistryError(f"Graphify rebuild source exceeds the 32 MiB indexed-source limit: {relative}")
+                total_bytes += size
+                normalized.append(relative)
+            categories[category] = sorted(normalized)
+        if len(seen) > MAX_LOCAL_REBUILD_FILES:
+            raise GraphifyRegistryError(
+                f"Graphify rebuild source count exceeds the {MAX_LOCAL_REBUILD_FILES}-file limit"
+            )
+        if total_bytes > MAX_LOCAL_REBUILD_SOURCE_BYTES:
+            raise GraphifyRegistryError(
+                f"Graphify rebuild source bytes exceed the {MAX_LOCAL_REBUILD_SOURCE_BYTES}-byte limit"
+            )
+
+        supported_documents = []
+        unsupported = []
+        for relative in categories["document"]:
+            suffix = Path(relative).suffix.casefold()
+            if suffix not in _LOCAL_SEMANTIC_SUFFIXES:
+                unsupported.append(relative)
+            else:
+                size = (root / relative).stat().st_size
+                if size > MAX_LOCAL_SEMANTIC_SOURCE_BYTES:
+                    unsupported.append(relative)
+                else:
+                    supported_documents.append(relative)
+        unsupported.extend(
+            relative
+            for category in ("paper", "image", "video")
+            for relative in categories[category]
+        )
+        if len(supported_documents) > MAX_LOCAL_SEMANTIC_DOCUMENTS:
+            raise GraphifyRegistryError(
+                f"Graphify rebuild has {len(supported_documents)} supported documents; "
+                f"local semantic extraction is limited to {MAX_LOCAL_SEMANTIC_DOCUMENTS}"
+            )
+        if unsupported:
+            sample = ", ".join(sorted(unsupported)[:8])
+            raise GraphifyRegistryError(
+                f"Graphify rebuild cannot deterministically index unsupported or oversized sources: {sample}"
+            )
+        return {
+            "code_files": len(categories["code"]),
+            "source_bytes": total_bytes,
+            "semantic_sources": supported_documents,
+            "unsupported_sources": [],
+        }
+    raise GraphifyRegistryError(f"Graphify source enumeration failed: {last_error}")
 
 
 def _coverage_complete(snapshot: Mapping[str, Any]) -> bool:
@@ -1852,6 +2539,136 @@ def _register_root_unlocked(
     return record
 
 
+def preview_root_registration(roots: Iterable[str | os.PathLike[str]]) -> dict[str, Any]:
+    """Canonicalize one explicit root list without touching Graphify storage."""
+    if isinstance(roots, (str, os.PathLike)):
+        source_paths: Iterable[Any] = (roots,)
+    else:
+        try:
+            source_paths = iter(roots)
+        except TypeError as exc:
+            raise GraphifyRegistryError("root list must be an iterable of paths") from exc
+
+    items: list[Any] = []
+    for item in source_paths:
+        if len(items) >= MAX_ROOTS_PER_REGISTRATION_BATCH:
+            raise GraphifyRegistryError(
+                f"one registration batch may contain at most {MAX_ROOTS_PER_REGISTRATION_BATCH} roots"
+            )
+        items.append(item)
+    if not items:
+        raise GraphifyRegistryError("root list must contain at least one path")
+
+    seen: dict[str, int] = {}
+    rows: list[dict[str, Any]] = []
+    for index, item in enumerate(items, start=1):
+        row: dict[str, Any] = {"index": index, "input_path": str(item)}
+        if not isinstance(item, (str, os.PathLike)):
+            row.update({"status": "INVALID", "reason": "root path must be text or a path"})
+            rows.append(row)
+            continue
+        try:
+            raw_path = os.fspath(item)
+            if not isinstance(raw_path, str) or not raw_path.strip():
+                raise GraphifyRegistryError("root path must be non-empty text")
+            canonical = canonical_root(raw_path, strict=True)
+        except (GraphifyRegistryError, OSError, TypeError, ValueError) as exc:
+            try:
+                candidate = Path(os.fspath(item)).expanduser()
+                missing = not candidate.exists()
+            except (OSError, TypeError, ValueError):
+                missing = False
+            row.update({"status": "MISSING" if missing else "INVALID", "reason": str(exc)[:300]})
+            rows.append(row)
+            continue
+
+        canonical_text = str(canonical)
+        identity = _canonical_identity_text(canonical)
+        previous = seen.get(identity)
+        if previous is not None:
+            row.update({"status": "DUPLICATE", "root_path": canonical_text, "duplicate_of": previous})
+        else:
+            seen[identity] = index
+            row.update({"status": "ELIGIBLE", "root_path": canonical_text})
+        rows.append(row)
+
+    return {
+        "status": "PREVIEW",
+        "max_roots_per_batch": MAX_ROOTS_PER_REGISTRATION_BATCH,
+        "requested_count": len(rows),
+        "eligible_count": sum(row["status"] == "ELIGIBLE" for row in rows),
+        "duplicate_count": sum(row["status"] == "DUPLICATE" for row in rows),
+        "rejected_count": sum(row["status"] in {"MISSING", "INVALID"} for row in rows),
+        "roots": rows,
+    }
+
+
+def register_roots(
+    roots: Iterable[str | os.PathLike[str]],
+    *,
+    dry_run: bool = False,
+    registry_path: str | Path | None = None,
+    graph_root: str | Path | None = None,
+    environ: Mapping[str, str] | None = None,
+    home: str | Path | None = None,
+) -> dict[str, Any]:
+    """Register an explicit bounded root list; each root has an independent result."""
+    preview = preview_root_registration(roots)
+    if dry_run:
+        return preview
+
+    base, path = _registry_file(registry_path, graph_root, environ, home)
+    registry = load_registry(path, graph_root=base)
+    existing_ids = {row["project_id"] for row in registry["roots"]}
+    results: list[dict[str, Any]] = []
+    failed = False
+    for preview_row in preview["roots"]:
+        row = dict(preview_row)
+        if row["status"] != "ELIGIBLE":
+            failed = failed or row["status"] in {"MISSING", "INVALID"}
+            results.append(row)
+            continue
+        root_path = row["root_path"]
+        project_id = project_id_for_root(root_path)
+        try:
+            record = register_root(
+                root_path,
+                registry_path=path,
+                graph_root=base,
+                environ=environ,
+                home=home,
+            )
+        except (GraphifyRegistryError, OSError, ValueError) as exc:
+            row.update({"status": "ERROR", "project_id": project_id, "reason": str(exc)[:300]})
+            failed = True
+        else:
+            was_registered = project_id in existing_ids
+            row.update({
+                "status": "ALREADY_REGISTERED" if was_registered else "REGISTERED",
+                "project_id": project_id,
+                "graph_status": record.get("status", "UNKNOWN"),
+            })
+            existing_ids.add(project_id)
+        results.append(row)
+
+    registered_count = sum(row["status"] == "REGISTERED" for row in results)
+    already_count = sum(row["status"] == "ALREADY_REGISTERED" for row in results)
+    duplicate_count = sum(row["status"] == "DUPLICATE" for row in results)
+    rejected_count = sum(row["status"] in {"MISSING", "INVALID"} for row in results)
+    failed_count = sum(row["status"] == "ERROR" for row in results)
+    return {
+        "status": "PARTIAL" if failed or rejected_count else "REGISTERED",
+        "max_roots_per_batch": MAX_ROOTS_PER_REGISTRATION_BATCH,
+        "requested_count": len(results),
+        "registered_count": registered_count,
+        "already_registered_count": already_count,
+        "duplicate_count": duplicate_count,
+        "rejected_count": rejected_count,
+        "failed_count": failed_count,
+        "roots": results,
+    }
+
+
 def resolve_registered_root(
     root: str | Path,
     *,
@@ -1970,6 +2787,227 @@ def _verified_source_path(root: str | Path, relative: str) -> Path:
     if resolved.stat().st_size > MAX_LINK_SOURCE_BYTES:
         raise GraphifyRegistryError("cross-shard source evidence exceeds the 32 MiB limit")
     return resolved
+
+
+class _VisibleHtmlHeadings(HTMLParser):
+    """Collect only visible document titles and heading text from HTML."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.rows: list[tuple[int, str, int]] = []
+        self._capture: list[tuple[str, int, list[str]]] = []
+        self._hidden_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        lowered = tag.casefold()
+        if lowered in {"script", "style", "noscript", "template"}:
+            self._hidden_depth += 1
+            return
+        if self._hidden_depth:
+            return
+        if lowered == "title" or re.fullmatch(r"h[1-6]", lowered):
+            line, _ = self.getpos()
+            self._capture.append((lowered, line, []))
+
+    def handle_endtag(self, tag: str) -> None:
+        lowered = tag.casefold()
+        if lowered in {"script", "style", "noscript", "template"}:
+            self._hidden_depth = max(0, self._hidden_depth - 1)
+            return
+        for index in range(len(self._capture) - 1, -1, -1):
+            capture_tag, line, pieces = self._capture[index]
+            if capture_tag == lowered:
+                self._capture.pop(index)
+                label = " ".join(" ".join(pieces).split())
+                level = 0 if lowered == "title" else int(lowered[1])
+                if label:
+                    self.rows.append((level, label, line))
+                return
+
+    def handle_data(self, data: str) -> None:
+        if not self._hidden_depth and self._capture:
+            self._capture[-1][2].append(data)
+
+
+def _local_heading_label(value: str) -> str:
+    """Normalize a literal heading without retaining markup or credential values."""
+    label = value.strip()
+    label = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", label)
+    label = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", label)
+    label = re.sub(r"`+([^`]+)`+", r"\1", label)
+    label = re.sub(r"<[^>]*>", " ", label)
+    label = re.sub(
+        r"(?i)\b(api[_ -]?key|access[_ -]?token|password|secret)\b\s*[:=]\s*\S+",
+        r"\1=[redacted]",
+        label,
+    )
+    return " ".join(label.split()).strip(" #*_~-")[:240]
+
+
+def _local_heading_rows(relative: str, text: str) -> list[tuple[int, str, int]]:
+    suffix = Path(relative).suffix.casefold()
+    if suffix in {".html", ".htm"}:
+        parser = _VisibleHtmlHeadings()
+        parser.feed(text)
+        parser.close()
+        return parser.rows
+
+    lines = text.splitlines()
+    rows: list[tuple[int, str, int]] = []
+    fenced: str | None = None
+    index = 0
+    if lines and lines[0].strip() == "---":
+        for index, line in enumerate(lines[1:], start=1):
+            if line.strip() == "---":
+                index += 1
+                break
+        else:
+            index = len(lines)
+    else:
+        index = 0
+
+    while index < len(lines):
+        line = lines[index]
+        fence_match = re.match(r"^\s{0,3}(`{3,}|~{3,})", line)
+        if fence_match:
+            marker = fence_match.group(1)[0]
+            if fenced is None:
+                fenced = marker
+            elif fenced == marker:
+                fenced = None
+            index += 1
+            continue
+        if fenced is not None:
+            index += 1
+            continue
+        heading = re.match(r"^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$", line)
+        if heading:
+            label = _local_heading_label(heading.group(2))
+            if label:
+                rows.append((len(heading.group(1)), label, index + 1))
+            index += 1
+            continue
+        if suffix == ".rst" and index > 0 and re.fullmatch(r"\s*[=\-~^\"'`:+*#]{3,}\s*", line):
+            prior = _local_heading_label(lines[index - 1])
+            if prior:
+                marker = line.strip()[0]
+                level = {"=": 1, "-": 2, "~": 3, "^": 4}.get(marker, 5)
+                rows.append((level, prior, index))
+        elif index + 1 < len(lines) and line.strip() and re.fullmatch(
+            r"\s*(?:=+|-+)\s*", lines[index + 1],
+        ):
+            label = _local_heading_label(line)
+            if label:
+                rows.append((1 if lines[index + 1].strip().startswith("=") else 2, label, index + 1))
+                index += 1
+        index += 1
+
+    if not rows:
+        for line_number, line in enumerate(lines, start=1):
+            if line.strip() and not line.lstrip().startswith(("```", "~~~")):
+                label = _local_heading_label(line)
+                if label:
+                    rows.append((1, label, line_number))
+                    break
+    return rows
+
+
+def _local_semantic_node_id(relative: str, label: str) -> str:
+    def slug(value: str) -> str:
+        normalized = unicodedata.normalize("NFKC", value).casefold()
+        return re.sub(r"[^\w]+", "_", normalized, flags=re.UNICODE).strip("_") or "document"
+
+    stem = Path(relative).with_suffix("").as_posix()
+    combined = f"{slug(stem)}_{slug(label)}"
+    if len(combined) > 220:
+        digest = hashlib.sha256(f"{relative}\0{label}".encode("utf-8")).hexdigest()[:16]
+        combined = f"{combined[:200].rstrip('_')}_{digest}"
+    return combined
+
+
+def _extract_local_semantic_documents(
+    root: str | Path,
+    sources: Sequence[str],
+) -> dict[str, list[dict[str, Any]]]:
+    """Build bounded, deterministic Graphify entries from visible document structure.
+
+    This fallback reads no APIs and makes no semantic claims beyond titles,
+    headings, and their explicit nesting. Unsupported or unsafe sources remain
+    blocked so sync cannot mark incomplete extraction as current.
+    """
+    requested = sorted({_relative_source_path(str(source)) for source in sources})
+    if not requested:
+        return {"nodes": [], "edges": [], "hyperedges": []}
+    if len(requested) > MAX_LOCAL_SEMANTIC_DOCUMENTS:
+        raise GraphifyRegistryError("local semantic extraction exceeds the document-count limit")
+
+    nodes: list[dict[str, Any]] = []
+    edges: list[dict[str, Any]] = []
+    for relative in requested:
+        suffix = Path(relative).suffix.casefold()
+        if suffix not in _LOCAL_SEMANTIC_SUFFIXES:
+            raise GraphifyRegistryError(
+                f"local semantic extraction does not support {suffix or 'extensionless'} documents"
+            )
+        source = _verified_source_path(root, relative)
+        size = source.stat().st_size
+        if size > MAX_LOCAL_SEMANTIC_SOURCE_BYTES:
+            raise GraphifyRegistryError("local semantic source exceeds the 4 MiB limit")
+        try:
+            with source.open("rb") as stream:
+                raw = stream.read(MAX_LOCAL_SEMANTIC_SOURCE_BYTES + 1)
+            if len(raw) > MAX_LOCAL_SEMANTIC_SOURCE_BYTES:
+                raise GraphifyRegistryError("local semantic source exceeds the 4 MiB limit")
+            content = raw.decode("utf-8-sig")
+        except (OSError, UnicodeError) as exc:
+            raise GraphifyRegistryError(f"local semantic source is not readable UTF-8: {relative}") from exc
+        rows = _local_heading_rows(relative, content)
+        unique_rows: list[tuple[int, str, int]] = []
+        seen_labels: set[str] = set()
+        for level, label, line in rows:
+            normalized = _local_semantic_node_id(relative, label)
+            if not normalized or normalized in seen_labels:
+                continue
+            seen_labels.add(normalized)
+            unique_rows.append((level, label, line))
+            if len(unique_rows) >= MAX_LOCAL_SEMANTIC_NODES_PER_DOCUMENT:
+                break
+        if not unique_rows:
+            raise GraphifyRegistryError(f"local semantic source has no visible title or heading: {relative}")
+
+        stack: list[tuple[int, str]] = []
+        for level, label, line in unique_rows:
+            node_id = _local_semantic_node_id(relative, label)
+            nodes.append({
+                "id": node_id,
+                "label": label,
+                "file_type": "document",
+                "source_file": relative,
+                "source_location": f"L{line}",
+                "source_url": None,
+                "captured_at": None,
+                "author": None,
+                "contributor": None,
+                "attributes": {
+                    "aec_extraction_method": "local-structure-v1",
+                    "structure_level": level,
+                },
+            })
+            while stack and stack[-1][0] >= level:
+                stack.pop()
+            if stack:
+                edges.append({
+                    "source": stack[-1][1],
+                    "target": node_id,
+                    "relation": "contains",
+                    "confidence": "EXTRACTED",
+                    "confidence_score": 1.0,
+                    "source_file": relative,
+                    "source_location": f"L{line}",
+                    "weight": 1.0,
+                })
+            stack.append((level, node_id))
+    return {"nodes": nodes, "edges": edges, "hyperedges": []}
 
 
 def _sha256_file(path: Path) -> str:
@@ -2287,13 +3325,15 @@ def _query_shard(
     graph_path: Path,
     question: str,
     depth: int,
-    budget: int,
+    budget: int | None,
     *,
     seeds: Sequence[str] = (),
 ) -> dict[str, Any]:
     env = _without_semantic_credentials(os.environ)
     env["GRAPHIFY_NO_TIPS"] = "1"
-    command = [executable, "query", question, "--graph", str(graph_path), "--depth", str(depth), "--budget", str(budget)]
+    command = [executable, "query", question, "--graph", str(graph_path), "--depth", str(depth)]
+    if budget is not None:
+        command.extend(("--budget", str(budget)))
     for seed in seeds:
         command.extend(("--seed", seed))
     result = subprocess.run(
@@ -2332,26 +3372,120 @@ GRAPHIFY_QUERY_BUDGET_LIMIT = 20_000
 GRAPHIFY_QUERY_RETRY_LIMIT = 3
 
 
+def _query_seed_node_index(root: str | Path, graph_path: Path) -> dict[tuple[str, str, str], list[str]]:
+    """Index exact Graphify node IDs only when an incomplete query needs a retry."""
+    data = _read_graph_data(graph_path)
+    index: dict[tuple[str, str, str], list[str]] = {}
+    for node in data.get("nodes", []):
+        if not isinstance(node, Mapping):
+            continue
+        node_id = node.get("id")
+        label = node.get("label")
+        location = node.get("source_location")
+        source = node.get("source_file")
+        if not all(isinstance(value, str) and value for value in (node_id, label, location, source)):
+            continue
+        try:
+            relative_source = _graph_source_relative(root, source)
+        except GraphifyRegistryError:
+            continue
+        index.setdefault((relative_source, label, location), []).append(node_id)
+    return index
+
+
+def _query_output_seed_labels(
+    output: str, used_seeds: Sequence[str] = (), *, skip_leading: int = 0,
+    question: str = "", node_index: Mapping[tuple[str, str, str], Sequence[str]] | None = None,
+) -> list[str]:
+    """Choose a relevant source-local node, using exact IDs when an index is available."""
+    rows: list[tuple[str, str, str, str | None]] = []
+    edge_degrees: dict[str, int] = {}
+    for line in output.splitlines():
+        if line.startswith("EDGE "):
+            edge = re.match(r"EDGE (.+?) --.*?--> (.+?)(?: at=.*)?$", line)
+            if edge:
+                for label in edge.groups():
+                    edge_degrees[label] = edge_degrees.get(label, 0) + 1
+            continue
+        if not line.startswith("NODE "):
+            continue
+        marker = line.find(" [src=")
+        if marker < 0:
+            continue
+        rendered_label = line[5:marker].strip()
+        source_tail = line[marker + len(" [src="):]
+        rendered_source = re.split(r"\s+(?:loc|community)=", source_tail, maxsplit=1)[0].rstrip("]")
+        location_match = re.search(r"(?:^|\s)loc=([^\s\]]+)", source_tail)
+        rendered_location = location_match.group(1) if location_match else ""
+        if rendered_label and rendered_source:
+            node_id = None
+            if node_index is not None and rendered_location:
+                matches = node_index.get((rendered_source, rendered_label, rendered_location), ())
+                node_id = matches[0] if len(matches) == 1 else None
+            rows.append((rendered_label, rendered_source, rendered_location, node_id))
+    if not rows:
+        return []
+    anchor_source = rows[0][1]
+    label_counts: dict[str, int] = {}
+    for label, source, _location, _node_id in rows:
+        if source == anchor_source:
+            label_counts[label] = label_counts.get(label, 0) + 1
+    stop_words = {
+        "a", "an", "and", "are", "as", "at", "be", "by", "do", "does", "for", "from",
+        "how", "in", "is", "it", "of", "on", "or", "the", "to", "what", "when", "where",
+        "which", "with",
+    }
+    intent_tokens = set(re.findall(r"[a-z0-9]+", question.casefold())) - stop_words
+    used = set(used_seeds)
+    for label, source, _location, node_id in rows[:max(1, skip_leading)]:
+        used.add(f"{source}::{label}")
+        if node_id:
+            used.add(node_id)
+    candidates: list[tuple[int, int, int, str]] = []
+    for index, (label, source, _location, node_id) in enumerate(
+        rows[max(0, skip_leading):], start=max(0, skip_leading),
+    ):
+        source_name = source.rsplit("/", 1)[-1]
+        source_stem = source_name.rsplit(".", 1)[0] if "." in source_name else source_name
+        qualified = node_id if node_index is not None else f"{source}::{label}"
+        if (
+            source != anchor_source
+            or (node_index is None and label_counts.get(label) != 1)
+            or (node_index is not None and node_id is None)
+            or label in {source_name, source_stem}
+            or label in used
+            or qualified in used
+            or any(existing[3] == qualified for existing in candidates)
+        ):
+            continue
+        relevance = len(intent_tokens & set(re.findall(r"[a-z0-9]+", label.casefold())))
+        candidates.append((-relevance, edge_degrees.get(label, 0), index, qualified))
+    candidates.sort(key=lambda candidate: candidate[:3])
+    return [qualified for _, _, _, qualified in candidates]
+
+
 def _query_shard_with_recovery(
     executable: str,
     root: Path,
     graph_path: Path,
     question: str,
     depth: int,
-    budget: int,
+    budget: int | None,
     *,
     seeds: Sequence[str] = (),
-    allow_budget_increase: bool = True,
+    retry_limit: int = GRAPHIFY_QUERY_RETRY_LIMIT,
 ) -> dict[str, Any]:
-    """Recover output-limited queries with at most three bounded retries."""
-    def run_query(query_depth: int, query_budget: int) -> dict[str, Any]:
-        if seeds:
+    """Recover incomplete output with distinct seeds under the caller's retry limit."""
+    if isinstance(retry_limit, bool) or not isinstance(retry_limit, int) or not 0 <= retry_limit <= GRAPHIFY_QUERY_RETRY_LIMIT:
+        raise GraphifyRegistryError("Graphify query retries must be between 0 and 3")
+    def run_query(query_depth: int, query_budget: int | None, query_seeds: Sequence[str]) -> dict[str, Any]:
+        if query_seeds:
             return _query_shard(
-                executable, root, graph_path, question, query_depth, query_budget, seeds=seeds,
+                executable, root, graph_path, question, query_depth, query_budget, seeds=query_seeds,
             )
         return _query_shard(executable, root, graph_path, question, query_depth, query_budget)
 
-    current = run_query(depth, budget)
+    current = run_query(depth, budget, seeds)
     initial_truncated = _query_result_is_truncated(current)
     initial_over_budget = _query_result_exceeds_budget(current)
     if current.get("returncode") != 0 or not (initial_truncated or initial_over_budget):
@@ -2360,37 +3494,51 @@ def _query_shard_with_recovery(
 
     current_depth = depth
     current_budget = budget
+    current_seeds = tuple(seeds)
+    used_seeds = list(seeds)
+    node_index: dict[tuple[str, str, str], list[str]] | None = None
     attempts: list[dict[str, Any]] = []
-    stop_reason = "retry_attempt_limit_reached"
+    stop_reason = "retry_attempt_limit_reached" if retry_limit else "sibling_retry_disabled"
     retry_error: str | None = None
-    while len(attempts) < GRAPHIFY_QUERY_RETRY_LIMIT:
+    while len(attempts) < retry_limit:
         if current_depth > 1:
             retry_depth = 1
-            retry_budget = current_budget
+            retry_seeds = tuple(used_seeds)
             strategy = "reduce_depth"
-        elif allow_budget_increase and current_budget < GRAPHIFY_QUERY_BUDGET_LIMIT:
-            retry_depth = current_depth
-            retry_budget = min(
-                GRAPHIFY_QUERY_BUDGET_LIMIT,
-                max(current_budget * 2, current_budget + 600),
-            )
-            strategy = "bounded_budget_increase"
-        elif allow_budget_increase:
-            stop_reason = "retry_budget_limit_reached"
-            break
         else:
-            stop_reason = "budget_increase_disabled"
-            break
+            if node_index is None:
+                try:
+                    node_index = _query_seed_node_index(root, graph_path)
+                except (OSError, GraphifyRegistryError, TypeError) as exc:
+                    retry_error = f"exact retry seed index unavailable: {str(exc)[:240]}"
+                    stop_reason = "retry_seed_index_unavailable"
+                    break
+            retry_seed = next(
+                iter(_query_output_seed_labels(
+                    str(current.get("stdout", "")), used_seeds,
+                    skip_leading=len(current_seeds), question=question,
+                    node_index=node_index,
+                )),
+                None,
+            )
+            if retry_seed is None:
+                stop_reason = "no_new_relevant_seed"
+                break
+            retry_depth = 1
+            retry_seeds = (retry_seed,)
+            used_seeds.append(retry_seed)
+            strategy = "narrow_to_partial_result"
 
         attempt: dict[str, Any] = {
             "strategy": strategy,
             "initial_depth": current_depth,
             "initial_budget": current_budget,
             "retry_depth": retry_depth,
-            "retry_budget": retry_budget,
+            "retry_budget": current_budget,
+            "retry_seeds": list(retry_seeds),
         }
         try:
-            retried = run_query(retry_depth, retry_budget)
+            retried = run_query(retry_depth, current_budget, retry_seeds)
         except (OSError, subprocess.SubprocessError) as exc:
             retry_error = str(exc)[:300]
             attempt["retry_error"] = retry_error
@@ -2409,7 +3557,7 @@ def _query_shard_with_recovery(
         attempts.append(attempt)
         current = retried
         current_depth = retry_depth
-        current_budget = retry_budget
+        current_seeds = retry_seeds
         if current.get("returncode") != 0:
             stop_reason = "retry_query_failed"
             break
@@ -2426,6 +3574,7 @@ def _query_shard_with_recovery(
         "resolved": current.get("returncode") == 0 and not final_truncated and not final_over_budget,
         "initial_depth": depth,
         "initial_budget": budget,
+        "initial_seeds": list(seeds),
         "initial_truncated": initial_truncated,
         "initial_budget_exceeded": initial_over_budget,
         "attempts": attempts,
@@ -2435,6 +3584,7 @@ def _query_shard_with_recovery(
             "strategy": attempts[0]["strategy"],
             "retry_depth": attempts[-1]["retry_depth"],
             "retry_budget": attempts[-1]["retry_budget"],
+            "retry_seeds": attempts[-1]["retry_seeds"],
             "retry_truncated": attempts[-1].get("retry_truncated"),
             "retry_budget_exceeded": attempts[-1].get("retry_budget_exceeded"),
         })
@@ -2454,7 +3604,7 @@ def _query_shard_with_recovery(
             "root_cause_status": "UNCONFIRMED",
             "failure_class": failure_class,
             "retry_count": len(attempts),
-            "retry_limit": GRAPHIFY_QUERY_RETRY_LIMIT,
+            "retry_limit": retry_limit,
             "last_depth": current_depth,
             "last_budget": current_budget,
             "returncode": current.get("returncode"),
@@ -2531,7 +3681,7 @@ def query_parent_first(
     question: str,
     *,
     depth: int = 1,
-    budget: int = 10_000,
+    budget: int | None = None,
     seeds: Sequence[str] = (),
     max_shards: int = MAX_LATERAL_SHARDS,
     temporary_view: bool = False,
@@ -2546,7 +3696,9 @@ def query_parent_first(
         raise GraphifyRegistryError("Graphify query must be non-empty and at most 4096 characters")
     if isinstance(depth, bool) or not isinstance(depth, int) or not 1 <= depth <= 6:
         raise GraphifyRegistryError("Graphify query depth must be between 1 and 6")
-    if isinstance(budget, bool) or not isinstance(budget, int) or not 1 <= budget <= GRAPHIFY_QUERY_BUDGET_LIMIT:
+    if budget is not None and (
+        isinstance(budget, bool) or not isinstance(budget, int) or not 1 <= budget <= GRAPHIFY_QUERY_BUDGET_LIMIT
+    ):
         raise GraphifyRegistryError("Graphify query budget must be between 1 and 20000")
     if isinstance(seeds, (str, bytes)) or not isinstance(seeds, Sequence) or len(seeds) > 20:
         raise GraphifyRegistryError("Graphify query seeds must be a sequence of at most 20 node IDs")
@@ -2664,7 +3816,7 @@ def query_parent_first(
         link for link in registry["cross_shard_links"]
         if project_id in {link["source"]["project_id"], link["target"]["project_id"]}
     ]
-    parent_budget = max(1, budget // 2) if depth > 1 and connected else budget
+    parent_budget = max(1, budget // 2) if budget is not None and depth > 1 and connected else budget
     try:
         if normalized_seeds:
             parent_result = _query_shard_with_recovery(
@@ -2686,11 +3838,15 @@ def query_parent_first(
     parent_result["truncated"] = parent_truncated
     parent_result["budget_exceeded"] = parent_budget_exceeded
     parent_effective_budget = parent_result.get("effective_budget", parent_budget)
-    if (isinstance(parent_effective_budget, bool) or not isinstance(parent_effective_budget, int)
-            or not parent_budget <= parent_effective_budget <= GRAPHIFY_QUERY_BUDGET_LIMIT):
-        parent_effective_budget = parent_budget
-    parent_recovery_delta = parent_effective_budget - parent_budget
-    total_budget_limit = min(GRAPHIFY_QUERY_BUDGET_LIMIT, budget + parent_recovery_delta)
+    if budget is None:
+        parent_effective_budget = None
+        total_budget_limit = None
+    else:
+        if (isinstance(parent_effective_budget, bool) or not isinstance(parent_effective_budget, int)
+                or not parent_budget <= parent_effective_budget <= GRAPHIFY_QUERY_BUDGET_LIMIT):
+            parent_effective_budget = parent_budget
+        parent_recovery_delta = parent_effective_budget - parent_budget
+        total_budget_limit = min(GRAPHIFY_QUERY_BUDGET_LIMIT, budget + parent_recovery_delta)
     result: dict[str, Any] = {
         "status": "READY" if parent_result["returncode"] == 0 and not parent_truncated and not parent_budget_exceeded else "BLOCKED",
         "project_id": project_id,
@@ -2711,7 +3867,9 @@ def query_parent_first(
     }
     recovery_attempts: list[dict[str, Any]] = []
     parent_recovery = parent_result.get("recovery")
-    if isinstance(parent_recovery, Mapping) and parent_recovery.get("attempted") is True:
+    if isinstance(parent_recovery, Mapping) and (
+        parent_recovery.get("attempted") is True or parent_recovery.get("diagnostic_required") is True
+    ):
         recovery_attempts.append({"scope": "selected_shard", **dict(parent_recovery)})
         result["recovery"] = {
             "attempted": True,
@@ -2784,12 +3942,18 @@ def query_parent_first(
         result["status"] = "BLOCKED"
         result["skipped_links"].append({"status": "LATERAL_LIMIT", "reason": f"only {max_shards} sibling shards may be queried per request"})
         ordered_targets = ordered_targets[:max_shards]
-    remaining_budget = max(0, total_budget_limit - parent_effective_budget)
-    if remaining_budget < len(ordered_targets):
+    remaining_budget = (
+        None if total_budget_limit is None or parent_effective_budget is None
+        else max(0, total_budget_limit - parent_effective_budget)
+    )
+    if remaining_budget is not None and remaining_budget < len(ordered_targets):
         result["status"] = "BLOCKED"
         result["skipped_links"].append({"status": "BUDGET_LIMIT", "reason": "remaining token budget cannot cover each related shard"})
         ordered_targets = ordered_targets[:remaining_budget]
-    child_budget = remaining_budget // max(1, len(ordered_targets)) if ordered_targets else 0
+    child_budget = (
+        remaining_budget // max(1, len(ordered_targets))
+        if remaining_budget is not None and ordered_targets else remaining_budget
+    )
     if temporary_view and ordered_targets:
         sibling_depth = max(1, depth - 1)
         try:
@@ -2800,7 +3964,7 @@ def query_parent_first(
                 merged_result = _query_shard_with_recovery(
                     executable, canonical, Path(view["graph_path"]),
                     question.strip(), sibling_depth, remaining_budget,
-                    allow_budget_increase=False,
+                retry_limit=0,
                 )
             result["temporary_view"] = {
                 "view_id": view["view_id"], "graph_sha256": view["graph_sha256"],
@@ -2809,7 +3973,9 @@ def query_parent_first(
                 "query": merged_result,
             }
             merged_recovery = merged_result.get("recovery")
-            if isinstance(merged_recovery, Mapping) and merged_recovery.get("attempted") is True:
+            if isinstance(merged_recovery, Mapping) and (
+                merged_recovery.get("attempted") is True or merged_recovery.get("diagnostic_required") is True
+            ):
                 recovery_attempts.append({"scope": "temporary_view", **dict(merged_recovery)})
             temporary_query_truncated = _query_result_is_truncated(merged_result)
             temporary_query_budget_exceeded = _query_result_exceeds_budget(merged_result)
@@ -2817,7 +3983,8 @@ def query_parent_first(
             merged_result["budget_exceeded"] = temporary_query_budget_exceeded
             result["truncated"] = result["truncated"] or temporary_query_truncated
             result["budget_exceeded"] = result["budget_exceeded"] or temporary_query_budget_exceeded
-            result["budget_assigned"] += remaining_budget
+            if result["budget_assigned"] is not None and remaining_budget is not None:
+                result["budget_assigned"] += remaining_budget
             result["siblings"] = [
                 {"project_id": pid, "label": records[pid].get("label"),
                  "status": "INCLUDED_IN_TEMPORARY_VIEW", "links": target_links[pid]}
@@ -2868,7 +4035,7 @@ def query_parent_first(
                 executable, Path(target_record["root_path"]), target_path,
                 question.strip(), sibling_depth, child_budget,
                 seeds=child_seeds,
-                allow_budget_increase=False,
+                retry_limit=0,
             )
         except (OSError, subprocess.SubprocessError) as exc:
             child = {"returncode": 2, "stdout": "", "stderr": str(exc)}
@@ -2878,7 +4045,8 @@ def query_parent_first(
         child["budget_exceeded"] = child_budget_exceeded
         result["truncated"] = result["truncated"] or child_truncated
         result["budget_exceeded"] = result["budget_exceeded"] or child_budget_exceeded
-        result["budget_assigned"] += child_budget
+        if result["budget_assigned"] is not None and child_budget is not None:
+            result["budget_assigned"] += child_budget
         row = {
             "project_id": target_id, "label": target_record.get("label"),
             "status": "READY" if child["returncode"] == 0 and not child_truncated and not child_budget_exceeded else "BLOCKED",
@@ -2887,7 +4055,9 @@ def query_parent_first(
         }
         result["siblings"].append(row)
         child_recovery = child.get("recovery")
-        if isinstance(child_recovery, Mapping) and child_recovery.get("attempted") is True:
+        if isinstance(child_recovery, Mapping) and (
+            child_recovery.get("attempted") is True or child_recovery.get("diagnostic_required") is True
+        ):
             recovery_attempts.append({"scope": f"sibling:{target_id}", **dict(child_recovery)})
         if child["returncode"] != 0 or child_truncated or child_budget_exceeded:
             result["status"] = "BLOCKED"
@@ -2913,7 +4083,8 @@ def render_query_summary(result: Mapping[str, Any], *, max_findings: int = 8, ma
     status = short(result.get("status", "UNKNOWN"), 32)
     grounded = short(result.get("grounded_status", "BLOCKED"), 32)
     depth = result.get("depth", "unknown")
-    budget = result.get("budget", "unknown")
+    budget_value = result.get("budget")
+    budget = "native" if budget_value is None else budget_value
     lines = [
         f"Graphify query: status={status}; grounded_status={grounded}; depth={depth}; budget={budget}; "
         f"truncated={str(bool(result.get('truncated', False))).lower()}; "
@@ -2925,29 +4096,39 @@ def render_query_summary(result: Mapping[str, Any], *, max_findings: int = 8, ma
     if isinstance(recovery, Mapping) and recovery.get("attempted") is True:
         attempts = recovery.get("attempts", [])
         strategies: list[str] = []
-        budget_steps: list[str] = []
+        seed_steps: list[str] = []
+        retry_count = 0
         if isinstance(attempts, (list, tuple)):
             for item in attempts:
                 if not isinstance(item, Mapping):
                     continue
                 retry_attempts = item.get("attempts")
                 if isinstance(retry_attempts, (list, tuple)) and retry_attempts:
-                    steps = [item.get("initial_budget")]
+                    initial_seeds = item.get("initial_seeds", [])
+                    if isinstance(initial_seeds, (list, tuple)) and initial_seeds:
+                        seed_steps.extend(str(seed) for seed in initial_seeds)
                     for retry_attempt in retry_attempts:
                         if not isinstance(retry_attempt, Mapping):
                             continue
                         strategies.append(short(retry_attempt.get("strategy", "unknown"), 40))
-                        steps.append(retry_attempt.get("retry_budget"))
-                    numeric_steps = [str(step) for step in steps if isinstance(step, int)]
-                    if numeric_steps:
-                        budget_steps.append("->".join(numeric_steps))
+                        retry_count += 1
+                        retry_seeds = retry_attempt.get("retry_seeds", [])
+                        if isinstance(retry_seeds, (list, tuple)) and retry_seeds:
+                            seed_steps.extend(str(seed) for seed in retry_seeds)
                 else:
                     strategies.append(short(item.get("strategy", "unknown"), 40))
         lines.append(
-            "Automatic query recovery: attempted; resolved="
+            "Automatic query recovery: attempted="
+            + str(bool(recovery.get("attempted"))).lower()
+            + "; retries=" + str(retry_count)
+            + "; resolved="
             + str(bool(recovery.get("resolved"))).lower()
             + "; strategies=" + (", ".join(strategies) if strategies else "unknown")
-            + ("; budget_steps=" + ", ".join(budget_steps) if budget_steps else "") + "."
+            + ("; seed_steps=" + "->".join(seed_steps) if seed_steps else "")
+            + "; stop_reason=" + short(
+                next((item.get("reason") for item in attempts if isinstance(item, Mapping) and item.get("reason")), "none"),
+                48,
+            ) + "."
         )
         diagnostic_rows = [
             item.get("diagnostic") for item in attempts
@@ -2960,7 +4141,7 @@ def render_query_summary(result: Mapping[str, Any], *, max_findings: int = 8, ma
                 + "; retries=" + str(diagnostic.get("retry_count", "unknown"))
                 + "/" + str(diagnostic.get("retry_limit", "unknown"))
                 + "; last_depth=" + str(diagnostic.get("last_depth", "unknown"))
-                + "; last_budget=" + str(diagnostic.get("last_budget", "unknown"))
+                + "; last_budget=" + ("native" if diagnostic.get("last_budget") is None else str(diagnostic.get("last_budget")))
                 + ". Confirm the cause from query, seed, coverage, and last-result evidence before fixing."
             )
 
@@ -3379,7 +4560,10 @@ def _create_stage(project_store: Path, project_id: str) -> tuple[Path, Path]:
     stage_id = uuid.uuid4().hex
     stage_root = project_store / f".aec-staging-{stage_id}"
     stage_root.mkdir(mode=0o700)
-    _write_json_atomic(stage_root / "owner.json", {"owner": "aec-graphify-staging", "project_id": project_id, "stage_id": stage_id})
+    _write_json_atomic(stage_root / "owner.json", {
+        "owner": "aec-graphify-staging", "project_id": project_id,
+        "stage_id": stage_id, "created_at": _timestamp(),
+    })
     return stage_root, stage_root / "graphify-out"
 
 
@@ -3403,6 +4587,72 @@ def _cleanup_owned_directory(path: Path, parent: Path, *, owner: str, project_id
     if not isinstance(data, Mapping) or data.get("owner") != owner or data.get("project_id") != project_id:
         raise GraphifyRegistryError("task-owned cleanup marker does not match the selected project")
     shutil.rmtree(resolved)
+
+
+def _recover_stale_stages(project_store: Path, project_id: str) -> dict[str, Any]:
+    """Remove only old, exact-owner AEC staging directories after the root lock is held."""
+    if not project_store.exists():
+        return {"status": "CURRENT", "removed": 0, "preserved": 0}
+    if project_store.is_symlink() or not project_store.is_dir():
+        raise GraphifyRegistryError("registered Graphify project store is not a safe directory")
+    candidates: list[Path] = []
+    try:
+        with os.scandir(project_store) as entries:
+            for entry in entries:
+                if not entry.name.startswith(".aec-staging-"):
+                    continue
+                candidates.append(Path(entry.path))
+                if len(candidates) > MAX_STALE_STAGE_SCAN:
+                    raise GraphifyRegistryError("stale Graphify staging scan exceeds its 128-entry bound")
+    except OSError as exc:
+        raise GraphifyRegistryError("stale Graphify staging scan failed") from exc
+
+    removed = 0
+    preserved: list[dict[str, str]] = []
+    now = time.time()
+    for candidate in candidates:
+        match = re.fullmatch(r"\.aec-staging-([0-9a-f]{32})", candidate.name)
+        if candidate.is_symlink() or not candidate.is_dir() or match is None:
+            preserved.append({"stage": candidate.name, "reason": "unsafe_or_unrecognized"})
+            continue
+        marker = candidate / "owner.json"
+        if marker.is_symlink() or not marker.is_file():
+            preserved.append({"stage": candidate.name, "reason": "owner_marker_missing_or_unsafe"})
+            continue
+        try:
+            if marker.stat().st_size > 4096:
+                raise ValueError("oversized marker")
+            data = json.loads(marker.read_text(encoding="utf-8"))
+            age = now - marker.stat().st_mtime
+        except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
+            preserved.append({"stage": candidate.name, "reason": "owner_marker_unreadable"})
+            continue
+        if (
+            not isinstance(data, Mapping)
+            or data.get("owner") != "aec-graphify-staging"
+            or data.get("project_id") != project_id
+            or data.get("stage_id") != match.group(1)
+        ):
+            preserved.append({"stage": candidate.name, "reason": "owner_identity_mismatch"})
+            continue
+        if age < STALE_STAGE_AGE_SECONDS:
+            preserved.append({"stage": candidate.name, "reason": "younger_than_recovery_window"})
+            continue
+        try:
+            _cleanup_owned_directory(
+                candidate, project_store, owner="aec-graphify-staging",
+                project_id=project_id, prefix=".aec-staging-",
+            )
+            removed += 1
+        except (OSError, GraphifyRegistryError):
+            preserved.append({"stage": candidate.name, "reason": "verified_cleanup_failed"})
+    return {
+        "status": "CURRENT" if not preserved else "PARTIAL",
+        "removed": removed,
+        "preserved": len(preserved),
+        "preserved_stages": preserved[:16],
+        "additional_preserved": max(0, len(preserved) - 16),
+    }
 
 
 @contextmanager
@@ -3571,17 +4821,17 @@ def _prepare_stale_output_quarantine(
     project_id: str,
     base: Path,
     registry_path: Path,
-    expected_graph_sha256: str,
+    expected_graph_sha256: str | None,
 ) -> tuple[Path, dict[str, Any]]:
-    """Reserve a non-restorable holding area for the externally changed output."""
+    """Reserve a non-restorable holding area for an untrusted old output."""
     quarantine_root = project_store / ".aec-graphify-quarantine"
     if quarantine_root.is_symlink():
         raise GraphifyRegistryError("stale Graphify quarantine directory cannot be a symlink")
     if active_output.is_symlink() or not active_output.is_dir():
         raise GraphifyRegistryError("stale Graphify output directory is missing or symlinked")
     graph_path = active_output / "graph.json"
-    observed_graph_sha256 = _sha256_file(graph_path)
-    if observed_graph_sha256 == expected_graph_sha256:
+    observed_graph_sha256 = _sha256_file(graph_path) if graph_path.is_file() and not graph_path.is_symlink() else None
+    if expected_graph_sha256 is not None and observed_graph_sha256 == expected_graph_sha256:
         raise GraphifyRegistryError("stale Graphify output no longer differs from the registered graph")
     files = _tree_file_manifest(active_output)
     quarantine_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8]
@@ -3635,6 +4885,21 @@ def _restore_registered_root_record(
         save_registry(current, registry_path=registry_path, graph_root=graph_root)
 
 
+def _assert_staged_sources_current(root: Path, staged_output: Path) -> None:
+    """Refuse publication if source hashes changed after candidate validation."""
+    graph_path = staged_output / "graph.json"
+    indexed_pending = _manifest_pending_sources(root, graph_path)
+    semantic_pending = _semantic_pending_documents(root, graph_path)
+    if indexed_pending or semantic_pending:
+        names = sorted(set(indexed_pending + semantic_pending))
+        summary = ", ".join(names[:8])
+        if len(names) > 8:
+            summary += f" (+{len(names) - 8} more)"
+        raise GraphifyRegistryError(
+            "source changed or became pending immediately before Graphify publication: " + summary
+        )
+
+
 def _publish_staged_graphify_output(
     root: Path,
     base: Path,
@@ -3675,6 +4940,7 @@ def _publish_staged_graphify_output(
     moved_new = False
     registry_update_attempted = False
     try:
+        _assert_staged_sources_current(root, staged_output)
         os.replace(active_output, saved_output)
         moved_old = True
         os.replace(staged_output, active_output)
@@ -3766,23 +5032,40 @@ def restore_graph_snapshot(
     source_output = snapshot["graphify_out"]
     estimated = _allocated_bytes(source_output) + 128 * 1024
     preflight_storage(base, project_id=project_id, projected_bytes=estimated)
-    stage_root, staged_output = _create_stage(project_store, project_id)
+    lock_root = base / ".aec-locks"
+    if lock_root.is_symlink():
+        raise GraphifyRegistryError("Graphify lock directory cannot be a symlink")
+    lock_root.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
-        shutil.copytree(source_output, staged_output, symlinks=False)
-        _graph_snapshot(staged_output / "graph.json", project_id, base)
-        _tree_file_manifest(staged_output)
-        registry_extra = path.stat().st_size if path.is_file() else 4096
-        preflight_storage(base, project_id=project_id, projected_bytes=registry_extra + 64 * 1024)
-        updated, rollback = _publish_staged_graphify_output(
-            canonical, base, path, project_id, active_output, staged_output,
-        )
-        return {"status": "RESTORED", "root": updated, "restored_snapshot_id": snapshot_id, "rollback_snapshot": rollback}
-    finally:
-        if stage_root.exists():
-            _cleanup_owned_directory(
-                stage_root, project_store, owner="aec-graphify-staging",
-                project_id=project_id, prefix=".aec-staging-",
+        lock_root.resolve(strict=True).relative_to(base)
+    except ValueError as exc:
+        raise GraphifyRegistryError("Graphify lock directory escapes external storage") from exc
+    with file_lock(lock_root / f"{project_id}.refresh.lock", blocking=False) as acquired:
+        if not acquired:
+            raise GraphifyRegistryError("another Graphify refresh is already running for this root")
+        stage_recovery = _recover_stale_stages(project_store, project_id)
+        stage_root, staged_output = _create_stage(project_store, project_id)
+        try:
+            shutil.copytree(source_output, staged_output, symlinks=False)
+            _graph_snapshot(staged_output / "graph.json", project_id, base)
+            _tree_file_manifest(staged_output)
+            registry_extra = path.stat().st_size if path.is_file() else 4096
+            preflight_storage(base, project_id=project_id, projected_bytes=registry_extra + 64 * 1024)
+            updated, rollback = _publish_staged_graphify_output(
+                canonical, base, path, project_id, active_output, staged_output,
             )
+            return {
+                "status": "RESTORED", "root": updated,
+                "restored_snapshot_id": snapshot_id,
+                "rollback_snapshot": rollback,
+                "stale_stage_recovery": stage_recovery,
+            }
+        finally:
+            if stage_root.exists():
+                _cleanup_owned_directory(
+                    stage_root, project_store, owner="aec-graphify-staging",
+                    project_id=project_id, prefix=".aec-staging-",
+                )
 
 
 def _temporarily_stamp_preserved_sources(
@@ -3919,6 +5202,228 @@ def _ensure_aec_architecture_doc_includes(root: str | Path, staged_output: Path)
     return updated
 
 
+def _publish_rebuilt_graphify_output(
+    root: Path,
+    base: Path,
+    registry_path: Path,
+    project_id: str,
+    active_output: Path,
+    staged_output: Path,
+    *,
+    expected_graph_sha256: str | None,
+    source_observed_at: str,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Install a complete rebuild, preserving any untrusted old output in quarantine."""
+    original_registry = load_registry(registry_path, graph_root=base)
+    quarantine_dir = None
+    quarantine_metadata = None
+    saved_output = None
+    if active_output.is_symlink():
+        raise GraphifyRegistryError("registered Graphify output cannot be a symlink")
+    if active_output.exists():
+        if not active_output.is_dir():
+            raise GraphifyRegistryError("registered Graphify output is not a regular directory")
+        quarantine_dir, quarantine_metadata = _prepare_stale_output_quarantine(
+            base / project_id, active_output, project_id, base, registry_path,
+            expected_graph_sha256,
+        )
+        saved_output = quarantine_dir / "graphify-out"
+
+    moved_old = False
+    moved_new = False
+    registry_update_attempted = False
+    try:
+        _assert_staged_sources_current(root, staged_output)
+        if saved_output is not None:
+            os.replace(active_output, saved_output)
+            moved_old = True
+        os.replace(staged_output, active_output)
+        moved_new = True
+        registry_update_attempted = True
+        updated = register_root(
+            root, registry_path=registry_path, graph_root=base,
+            source_observed_at=source_observed_at,
+        )
+    except BaseException:
+        try:
+            if moved_new and active_output.exists():
+                os.replace(active_output, staged_output)
+            if moved_old and saved_output is not None and saved_output.exists():
+                os.replace(saved_output, active_output)
+            if registry_update_attempted:
+                _restore_registered_root_record(original_registry, project_id, registry_path, base)
+                if parent_graph_status(registry_path, graph_root=base).get("status") != "CURRENT":
+                    sync_parent_graph(registry_path=registry_path, graph_root=base)
+            if quarantine_dir is not None and quarantine_dir.exists():
+                shutil.rmtree(quarantine_dir)
+        except BaseException as restore_error:
+            raise GraphifyRegistryError(
+                f"Graphify rebuild publish failed and automatic recovery failed: {restore_error}"
+            )
+        raise
+
+    preservation = None
+    if quarantine_dir is not None and quarantine_metadata is not None:
+        preservation = {
+            "status": "QUARANTINED",
+            "path": str(saved_output),
+            "observed_graph_sha256": quarantine_metadata.get("observed_graph_sha256"),
+            "restorable": False,
+        }
+    return updated, preservation
+
+
+def _rebuild_registered_root_locally(
+    root: Path,
+    current: Mapping[str, Any],
+    *,
+    graphify_executable: str,
+    registry_path: Path,
+    graph_root: Path,
+    environ: Mapping[str, str],
+    deadline_monotonic: float,
+) -> dict[str, Any]:
+    """Build a missing or unverifiable registered shard with bounded local inputs."""
+    project_id = str(current["project_id"])
+    project_store = graph_root / project_id
+    graph_path = _shard_graph_path(graph_root, current)
+    active_output = graph_path.parent
+    if project_store.is_symlink() or active_output.is_symlink():
+        raise GraphifyRegistryError("registered Graphify storage cannot be a symlink")
+    if not project_store.is_dir():
+        if project_store.exists():
+            raise GraphifyRegistryError("registered Graphify project store is not a directory")
+        preflight_storage(graph_root, project_id=project_id, projected_bytes=16 * 1024 * 1024)
+        project_store.mkdir(mode=0o700)
+    if active_output.exists() and not active_output.is_dir():
+        raise GraphifyRegistryError("registered Graphify output is not a regular directory")
+
+    # Reserve room before creating even the owned rebuild stage. A second check
+    # after Graphify enumerates the exact source set uses a measured projection.
+    preflight_storage(graph_root, project_id=project_id, projected_bytes=16 * 1024 * 1024)
+    stage_root, staged_output = _create_stage(project_store, project_id)
+    try:
+        staged_output.mkdir(mode=0o700)
+        _ensure_aec_architecture_doc_includes(root, staged_output)
+        env = _without_semantic_credentials(environ)
+        env.update({
+            "GRAPHIFY_OUT": str(staged_output),
+            "GRAPHIFY_BACKEND": "none",
+            "GRAPHIFY_NO_TIPS": "1",
+        })
+        inputs = _detect_graphify_rebuild_sources(
+            root, staged_output, graphify_executable, env,
+            deadline_monotonic=deadline_monotonic,
+        )
+        projection = max(16 * 1024 * 1024, int(inputs["source_bytes"]) * 4 + 8 * 1024 * 1024)
+        preflight_storage(graph_root, project_id=project_id, projected_bytes=projection)
+
+        try:
+            run = subprocess.run(
+                [
+                    graphify_executable, "extract", str(root), "--code-only",
+                    "--no-cluster", "--out", str(stage_root),
+                ],
+                cwd=root, env=env, capture_output=True, text=True,
+                encoding="utf-8", errors="replace",
+                timeout=_bounded_process_timeout(600, deadline_monotonic),
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise GraphifyRegistryError(f"Graphify local full extraction failed: {exc}") from exc
+        if run.returncode != 0:
+            tail = (run.stderr or run.stdout)[-1500:].strip()
+            raise GraphifyRegistryError(
+                f"Graphify local full extraction failed (exit {run.returncode}): {tail}"
+            )
+        if staged_output.is_symlink() or not staged_output.is_dir():
+            raise GraphifyRegistryError("Graphify extraction did not create the isolated external output")
+        _graph_snapshot(staged_output / "graph.json", project_id, graph_root)
+
+        semantic_result = None
+        pending_semantic = list(inputs["semantic_sources"])
+        if pending_semantic:
+            semantic_cache_dir = staged_output / "cache" / "semantic"
+            if semantic_cache_dir.is_symlink() or (semantic_cache_dir.exists() and not semantic_cache_dir.is_dir()):
+                raise GraphifyRegistryError("staged Graphify semantic cache path is unsafe")
+            semantic_cache_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+            semantic_result = _merge_cached_semantic_documents(
+                root, staged_output, pending_semantic, graphify_executable, env,
+                deadline_monotonic=deadline_monotonic,
+            )
+            if semantic_result.get("status") != "MERGED":
+                raise GraphifyRegistryError(
+                    "local deterministic semantic rebuild failed: "
+                    + str(semantic_result.get("reason", "semantic cache did not validate"))
+                )
+            try:
+                clustered = subprocess.run(
+                    [graphify_executable, "cluster-only", str(root), "--no-label"],
+                    cwd=root, env=env, capture_output=True, text=True,
+                    encoding="utf-8", errors="replace",
+                    timeout=_bounded_process_timeout(300, deadline_monotonic),
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise GraphifyRegistryError(f"Graphify local clustering failed: {exc}") from exc
+            if clustered.returncode != 0:
+                tail = (clustered.stderr or clustered.stdout)[-1200:].strip()
+                raise GraphifyRegistryError(f"Graphify local clustering failed: {tail}")
+
+        graph = staged_output / "graph.json"
+        pending_semantic = _semantic_pending_documents(root, graph)
+        pending_indexed = _manifest_pending_sources(root, graph)
+        coverage_blocker = _run_graphify_detect(
+            root, staged_output, graphify_executable, env,
+            deadline_monotonic=deadline_monotonic,
+        )
+        staged_snapshot = _graph_snapshot(graph, project_id, graph_root)
+        if pending_semantic or pending_indexed or not _coverage_complete(staged_snapshot) or coverage_blocker:
+            details = []
+            if pending_semantic:
+                details.append("semantic=" + ",".join(pending_semantic[:8]))
+            if pending_indexed:
+                details.append("indexed=" + ",".join(pending_indexed[:8]))
+            if coverage_blocker or not _coverage_complete(staged_snapshot):
+                details.append("coverage=" + str(coverage_blocker or "UNKNOWN"))
+            raise GraphifyRegistryError(
+                "local rebuild candidate is incomplete: " + "; ".join(details)
+            )
+        _set_semantic_pending_marker(staged_output, False)
+        registry_extra = registry_path.stat().st_size if registry_path.is_file() else 4096
+        preflight_storage(
+            graph_root, project_id=project_id,
+            projected_bytes=registry_extra + 128 * 1024,
+        )
+        updated, preservation = _publish_rebuilt_graphify_output(
+            root, graph_root, registry_path, project_id, active_output, staged_output,
+            expected_graph_sha256=(
+                str(current["graph_sha256"])
+                if current.get("resolution_status") == "STALE" else None
+            ),
+            source_observed_at=_timestamp(),
+        )
+        return {
+            "status": "UPDATED",
+            "published": True,
+            "root": updated,
+            "rollback_snapshot": None,
+            "quarantined_output": preservation,
+            "code_refresh": "FULL_LOCAL",
+            "semantic_documents_pending": False,
+            "semantic_sources_merged": len(inputs["semantic_sources"]),
+            "semantic_cache_refresh": semantic_result,
+            "coverage_refresh": "CURRENT",
+            "source_files": int(inputs["code_files"]) + len(inputs["semantic_sources"]),
+            "source_bytes": int(inputs["source_bytes"]),
+            "stdout": run.stdout[-2000:],
+        }
+    finally:
+        if stage_root.exists():
+            _cleanup_owned_directory(
+                stage_root, project_store, owner="aec-graphify-staging",
+                project_id=project_id, prefix=".aec-staging-",
+            )
+
+
 def refresh_registered_root(
     root: str | Path,
     *,
@@ -3928,16 +5433,19 @@ def refresh_registered_root(
     graph_root: str | Path | None = None,
     environ: Mapping[str, str] | None = None,
     home: str | Path | None = None,
+    deadline_monotonic: float | None = None,
 ) -> dict[str, Any]:
     """Refresh one registered Graphify root under a per-root nonblocking lock."""
     canonical = canonical_root(root, strict=True)
     base, path = _registry_file(registry_path, graph_root, environ, home)
     current = resolve_registered_root(canonical, registry_path=path, graph_root=base)
-    if current.get("resolution_status") not in {"READY", "STALE"}:
-        raise GraphifyRegistryError("refresh requires a registered root with an existing Graphify shard")
+    if current.get("resolution_status") not in {"READY", "STALE", "MISSING_SHARD"}:
+        raise GraphifyRegistryError("refresh requires an existing explicitly registered project root")
     project_store = base / current["project_id"]
-    if project_store.is_symlink() or not project_store.is_dir():
-        raise GraphifyRegistryError("registered Graphify project store is missing or symlinked")
+    if project_store.is_symlink():
+        raise GraphifyRegistryError("registered Graphify project store is symlinked")
+    if project_store.exists() and not project_store.is_dir():
+        raise GraphifyRegistryError("registered Graphify project store is not a directory")
     lock_root = base / ".aec-locks"
     if lock_root.is_symlink():
         raise GraphifyRegistryError("Graphify lock directory cannot be a symlink")
@@ -3950,7 +5458,11 @@ def refresh_registered_root(
     with file_lock(lock_path, blocking=False) as acquired:
         if not acquired:
             raise GraphifyRegistryError("another Graphify refresh is already running for this root")
-        return _refresh_registered_root_locked(
+        root_deadline = time.monotonic() + MAX_ROOT_REFRESH_SECONDS
+        if deadline_monotonic is not None:
+            root_deadline = min(root_deadline, deadline_monotonic)
+        stage_recovery = _recover_stale_stages(project_store, current["project_id"])
+        refreshed = _refresh_registered_root_locked(
             canonical,
             graphify_executable=graphify_executable,
             preserve_sources=preserve_sources,
@@ -3958,7 +5470,10 @@ def refresh_registered_root(
             graph_root=base,
             environ=environ,
             home=home,
+            deadline_monotonic=root_deadline,
         )
+        refreshed["stale_stage_recovery"] = stage_recovery
+        return refreshed
 
 
 def _refresh_registered_root_locked(
@@ -3970,20 +5485,31 @@ def _refresh_registered_root_locked(
     graph_root: str | Path | None = None,
     environ: Mapping[str, str] | None = None,
     home: str | Path | None = None,
+    deadline_monotonic: float,
 ) -> dict[str, Any]:
     """Refresh a current shard or recover a stale one from a verified snapshot."""
     canonical = canonical_root(root, strict=True)
     base, path = _registry_file(registry_path, graph_root, environ, home)
     current = resolve_registered_root(canonical, registry_path=path, graph_root=base)
     resolution = current.get("resolution_status")
-    if resolution not in {"READY", "STALE"}:
-        raise GraphifyRegistryError("refresh requires a registered root with an existing Graphify shard")
+    if resolution not in {"READY", "STALE", "MISSING_SHARD"}:
+        raise GraphifyRegistryError("refresh requires an existing explicitly registered project root")
     graph_path = _shard_graph_path(base, current)
     active_output = graph_path.parent
     project_id = current["project_id"]
     project_store = base / project_id
     if active_output.is_symlink() or project_store.is_symlink():
         raise GraphifyRegistryError("registered Graphify output cannot be a symlink")
+    if resolution == "MISSING_SHARD":
+        executable = graphify_executable or shutil.which("graphify")
+        if not executable:
+            raise GraphifyRegistryError("Graphify CLI is unavailable")
+        return _rebuild_registered_root_locally(
+            canonical, current, graphify_executable=executable,
+            registry_path=path, graph_root=base,
+            environ=os.environ if environ is None else environ,
+            deadline_monotonic=deadline_monotonic,
+        )
     if not active_output.is_dir():
         raise GraphifyRegistryError("registered Graphify output directory is missing")
     recovery_snapshot = None
@@ -3993,9 +5519,14 @@ def _refresh_registered_root_locked(
             project_store, project_id, current["graph_sha256"],
         )
         if recovery_snapshot is None:
-            raise GraphifyRegistryError(
-                "no checksum-verified rollback snapshot matches the registered graph hash; "
-                "preserve this shard and review an explicit rebuild"
+            executable = graphify_executable or shutil.which("graphify")
+            if not executable:
+                raise GraphifyRegistryError("Graphify CLI is unavailable")
+            return _rebuild_registered_root_locally(
+                canonical, current, graphify_executable=executable,
+                registry_path=path, graph_root=base,
+                environ=os.environ if environ is None else environ,
+                deadline_monotonic=deadline_monotonic,
             )
         seed_output = recovery_snapshot["graphify_out"]
     executable = graphify_executable or shutil.which("graphify")
@@ -4034,11 +5565,13 @@ def _refresh_registered_root_locked(
                 executable,
                 env,
                 action="capture",
+                deadline_monotonic=deadline_monotonic,
             )
         try:
             run = subprocess.run(
                 [executable, "update", str(canonical)], cwd=canonical, env=env,
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300,
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=_bounded_process_timeout(300, deadline_monotonic),
             )
         except (OSError, subprocess.SubprocessError) as exc:
             raise GraphifyRegistryError(f"Graphify incremental refresh failed: {exc}") from exc
@@ -4060,10 +5593,12 @@ def _refresh_registered_root_locked(
                 executable,
                 env,
                 action="restore",
+                deadline_monotonic=deadline_monotonic,
             )
         if pending_semantic_documents:
             semantic_cache_refresh = _merge_cached_semantic_documents(
                 canonical, staged_output, pending_semantic_documents, executable, env,
+                deadline_monotonic=deadline_monotonic,
             )
             if semantic_cache_snapshot is not None:
                 semantic_cache_refresh["cache_snapshot"] = semantic_cache_snapshot
@@ -4072,14 +5607,14 @@ def _refresh_registered_root_locked(
             if semantic_cache_refresh.get("status") == "MERGED":
                 try:
                     semantic_finalize = subprocess.run(
-                        [executable, "cluster-only", str(canonical)],
+                        [executable, "cluster-only", str(canonical), "--no-label"],
                         cwd=canonical,
                         env=env,
                         capture_output=True,
                         text=True,
                         encoding="utf-8",
                         errors="replace",
-                        timeout=300,
+                        timeout=_bounded_process_timeout(300, deadline_monotonic),
                     )
                 except (OSError, subprocess.SubprocessError) as exc:
                     semantic_finalize = None
@@ -4099,7 +5634,10 @@ def _refresh_registered_root_locked(
                 if semantic_cache_refresh.get("status") == "MERGED":
                     pending_semantic_documents = _semantic_pending_documents(canonical, staged_graph)
         pending_indexed_sources = _manifest_pending_sources(canonical, staged_graph)
-        coverage_blocker = _run_graphify_detect(canonical, staged_output, executable, env)
+        coverage_blocker = _run_graphify_detect(
+            canonical, staged_output, executable, env,
+            deadline_monotonic=deadline_monotonic,
+        )
         staged_snapshot = _graph_snapshot(staged_graph, project_id, base)
         coverage_ready = _coverage_complete(staged_snapshot)
         if not coverage_ready and coverage_blocker is None:

@@ -39,19 +39,6 @@ _AEC_TASK_GRAPH_SEEDS = {
     "packet": "scripts_task_orchestrator_build_task_packet",
     "reconcile": "scripts_task_orchestrator_reconcile_worker_proposal",
 }
-_AEC_TASK_GRAPH_BUDGETS = {
-    "create": 1200,
-    "import": 2400,
-    "list": 1200,
-    "show": 1200,
-    "update": 2400,
-    "resume": 1200,
-    "archive": 2400,
-    "packet": 2400,
-    "reconcile": 2400,
-}
-
-
 def add_task_parser(subparsers: Any) -> argparse.ArgumentParser:
     parser = subparsers.add_parser("task", help="manage bounded per-project task state")
     parser.add_argument("--project", required=True, help="explicitly registered project root")
@@ -170,12 +157,9 @@ def _graph_gate(project: Path, question: str, aec_home: str | Path, *, action: s
     if orientation_only:
         orientation_seed = _select_project_orientation_seed(registered_root)
         seeds = (orientation_seed,) if orientation_seed else ()
-    initial_budget = (_AEC_TASK_GRAPH_BUDGETS.get(action, 1200) if aec_internal
-                      else 1200 if not orientation_only else 400)
     query = query_parent_first(
         registered_root, question if not orientation_only else "Identify the selected project's purpose and engineering workflow.",
-        depth=1, budget=initial_budget,
-        seeds=seeds, max_shards=1,
+        depth=1, seeds=seeds, max_shards=1,
     )
     query = dict(query)
     pending_indexed = query.get("pending_indexed_sources", [])

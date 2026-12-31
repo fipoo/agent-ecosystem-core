@@ -40,7 +40,23 @@ _RULES = (
         "linux service failed", "systemd service", "journalctl", "linux boot", "linux hang",
         "linux disk full", "disk linux penuh", "linux lambat", "linux freeze", "cosmic freeze",
         "linux gagal boot", "service linux gagal", "optimasi linux", "optimize linux",
-        "linux resource pressure", "linux oom", "linux swap", "linux driver issue")),
+        "linux resource pressure", "linux oom", "linux swap", "linux driver issue",
+        "linux network interface", "active linux interface", "check which linux interface is active",
+        "read only filesystem", "read-only filesystem", "filesystem is read-only", "filesystem readonly",
+        "mount read-only", "mount is read-only", "mount is read only", "read-only mount",
+        "ntfs mount read only", "ntfs mount status", "cannot write to linux mount", "linux drive read-only",
+        "check mount options", "linux rw mount",
+        "linux storage mount", "writes fail on mount", "mount permissions on linux",
+        "linux mount", "ntfs supports read/write", "ntfs read/write",
+        "mount ntfs linux", "ntfs linux mount", "mount failed writes", "mount write fails",
+        "filesystem hanya-baca", "filesystem hanya baca", "mount read-only linux", "mount linux rw",
+        "cek status mount", "status filesystem linux", "penulisan gagal di mount", "izin mount linux",
+        "hdd tidak bisa ditulis", "hdd hanya bisa dibaca", "hdd read-only", "mount gagal ditulis",
+        "gagal ditulis dari mount", "mount yang gagal ditulis",
+        "linux mount read only status", "linux mount is read only", "linux ntfs read write",
+        "ntfs supports read write", "ntfs supports read and write", "linux mount status",
+        "interface jaringan linux", "antarmuka jaringan linux", "jaringan linux",
+        "cek interface jaringan linux", "cek interface aktif")),
     ("aec-dev-environment", 12, ("build fails only in ci", "works locally but fails in ci",
         "build fails in ci", "ci only failure", "developer environment", "dev environment",
         "toolchain mismatch", "dependency conflict", "interpreter mismatch", "wrong interpreter",
@@ -48,12 +64,18 @@ _RULES = (
         "terminal dan vs code", "beda environment", "dependency bentrok", "konflik dependensi",
         "ide and terminal differ", "missing dependency", "command not found")),
     ("aec-skill-gap", 9, ("skill gap", "missing capability", "missing skill", "what skill is missing",
-                          "skill yang kurang", "skill yang belum ada", "kebutuhan skill baru")),
+                          "skill yang kurang", "skill yang belum ada", "kebutuhan skill baru",
+                          "skill apa yang kurang", "skill apa yang belum ada")),
     ("aec-career-profile", 9, ("review my resume", "review a resume", "resume review", "resume feedback",
                                "resume score", "resume critique", "improve my resume", "make my resume stronger",
                                "strengthen my resume", "update my resume", "edit my resume", "rewrite my resume",
                                "tailor my resume", "cv", "career profile", "linkedin profile", "riwayat karier",
                                "profil karier", "portofolio teknis", "lamaran kerja")),
+    ("linkedin-profile-editor", 11, ("linkedin profile editor", "edit linkedin profile",
+                                      "optimize linkedin profile", "linkedin headline", "linkedin summary",
+                                      "linkedin about section", "review linkedin profile", "profil linkedin",
+                                      "edit profil linkedin", "perbaiki profil linkedin", "judul linkedin",
+                                      "ringkasan linkedin", "bagian tentang linkedin", "review profil linkedin")),
     ("aec-project-discovery", 8, ("onboard this project", "discover this project", "unfamiliar repository",
                                   "project discovery", "assess this repository", "adopt this project",
                                   "fresh or continuing project", "fresh or existing project",
@@ -120,7 +142,14 @@ _RULES = (
                                 "gui automation", "native app interaction", "computer use", "desktop bridge",
                                 "browser automation", "remote browser", "control chrome", "chrome automation",
                                 "telegram web", "web browser control", "open a website", "open a web page",
-                                "visit a website", "check this website", "interact with website", "whatsapp web",
+                                "visit a website", "check this website", "open the site", "inspect in chrome",
+                                "inspect in browser", "interact with website", "whatsapp web",
+                                "workspace write bridge", "workspace write", "workspace.write",
+                                "workspace write client permission", "sandbox is read only",
+                                "sandbox is read-only", "sandbox read-only", "sandbox read only",
+                                "client write permission", "native per call approval",
+                                "probe workspace write", "inspect the vs code window", "inspect vscode window",
+                                "click the allow dialog", "click its allow dialog", "native allow dialog",
                                 "otomasi desktop", "operasikan aplikasi desktop", "klik aplikasi desktop",
                                 "ambil screenshot layar", "kontrol browser", "kendalikan browser",
                                 "otomasi browser", "buka website", "buka situs", "buka halaman web",
@@ -159,14 +188,36 @@ _RULES = (
                                  "gagal", "tidak berfungsi", "kenapa bisa", "cari penyebab", "perbaiki bug",
                                  "cari akar masalah", "aplikasi bermasalah", "aplikasi crash",
                                  "cari bug", "tidak berjalan")),
-    ("mattpocock-diagnosing-bugs", 11, ("difficult bug", "hard to diagnose", "repeated failed fixes",
+    ("mattpocock-diagnosing-bugs", 12, ("difficult bug", "hard to diagnose", "repeated failed fixes",
+                                        "diagnose why", "diagnose the cause", "retry budget exhausted",
+                                        "retry limit exhausted", "retries are exhausted",
+                                        "find the root cause", "identify the root cause", "root cause analysis",
+                                        "find root cause", "temukan akar masalah", "identifikasi akar masalah",
                                         "root cause is unclear", "multiple unsuccessful attempts",
+                                        "cause is still uncertain", "cause still uncertain", "several failed repairs",
+                                        "several attempts failed", "why fixes keep failing",
+                                        "graphify retries fail after several repairs",
+                                        "graphify retries stay blocked after repeated fixes",
                                         "difficult performance regression", "bug sulit didiagnosis",
-                                        "perbaikan berulang gagal", "akar masalah belum jelas")),
+                                        "diagnosa kenapa", "cari akar penyebab", "penyebab belum jelas",
+                                        "perbaikan berulang gagal", "akar masalah belum jelas",
+                                        "akar masalahnya belum jelas", "beberapa perbaikan gagal",
+                                        "retry tetap gagal", "retry gagal berulang")),
     ("diagnosing-superpowers", 10, ("why did the skill not fire", "skill did not fire", "superpowers session",
                                      "repeated work in this session", "why did this take so long",
                                      "skill tidak terpanggil", "kenapa skill tidak dipakai",
-                                     "skill tidak aktif")),
+                                     "skill tidak aktif", "why did the skill never show up",
+                                     "why did the skill never appear", "skill never showed up",
+                                     "skill never appeared", "kenapa skill tidak muncul",
+                                     "skill tidak pernah muncul", "kenapa skill tidak pernah keluar",
+                                     "skill tidak pernah keluar", "why did the skill never come out",
+                                     "skill never came out", "skill itu tidak pernah muncul",
+                                     "kenapa skill itu tidak pernah muncul",
+                                     "kenapa skill itu tidak pernah keluar",
+                                     "codex session crashes", "claude session crashes", "client session crashes",
+                                     "session repeatedly crashes", "session keeps crashing", "session loses context",
+                                     "sesi codex crash", "sesi claude crash", "sesi terus crash",
+                                     "sesi berulang kali crash", "sesi kehilangan konteks")),
     ("aec-uiux-browser", 8, ("ui", "ux", "frontend", "front-end", "accessibility", "responsive",
                              "browser layout", "keyboard navigation", "visual review", "tampilan",
                              "aksesibilitas", "navigasi mobile", "antarmuka", "tampilan aplikasi",
@@ -179,7 +230,10 @@ _RULES = (
                                    "qa", "passed",
                                    "zero failures", "zero errors", "0 failures", "0 errors", "tes", "uji",
                                    "pastikan lulus", "sudah lulus", "jalankan test", "review this code",
-                                   "review code", "review kode", "akurasi", "akurat", "accuracy", "accurate",
+                                   "review code", "review kode", "code review", "review these changes",
+                                   "review these code changes", "review this diff", "provide a code review",
+                                   "review kode ini", "tinjau perubahan kode", "tinjau diff ini",
+                                   "akurasi", "akurat", "accuracy", "accurate",
                                    "analyze the existing skill", "review existing skills", "audit skills",
                                    "evaluasi skill", "audit skill", "right skill", "correct skill", "relevant skill", "picks the right skills",
                                    "selects the right skills", "make sure the skill", "skill selection is correct",
@@ -189,7 +243,11 @@ _RULES = (
                                    "pastikan skill yang dipilih", "memastikan pilihan skill",
                                    "prediksi", "prediction", "pastikan routing", "pastikan",
                                    "akurasi 100 persen", "tanpa gagal", "nol error", "0 gagal",
-                                   "buktikan hasil")),
+                                   "buktikan hasil", "task is finished", "task is complete",
+                                   "close out this task", "task closeout", "task close-out",
+                                   "check acceptance evidence", "record task results",
+                                   "tugas selesai", "tugas sudah selesai", "tutup task",
+                                   "cek bukti penerimaan", "catat hasil task", "catat hasil tugas")),
     ("verification-before-completion", 10, ("verify before completion", "confirm it passed", "prove it works",
                                             "evidence for completion", "final verification", "bukti selesai",
                                             "verifikasi akhir", "cek sebelum selesai", "buktikan berhasil")),
@@ -206,7 +264,13 @@ _RULES = (
                                     "chat memory", "recall old chats", "riwayat chat", "memori chat",
                                     "hemat token", "ringkas konteks", "riwayat percakapan", "memori percakapan",
                                     "ringkas obrolan", "ringkasan obrolan", "panggil chat lama",
-                                    "chat lama", "obrolan lama", "menghemat token")),
+                                    "chat lama", "obrolan lama", "menghemat token",
+                                    "context efficiency", "context-efficient", "token efficiency",
+                                    "token usage efficiency", "token usage", "optimize context",
+                                    "reduce context", "avoid repeated context", "compact context",
+                                    "context budget", "efisiensi konteks", "efisiensi penggunaan konteks",
+                                    "optimalkan konteks", "ringkas konteks berulang", "kurangi konteks berulang",
+                                    "hemat penggunaan token", "optimalkan penggunaan token")),
     ("aec-image-generation", 8, ("generate an image", "image generation", "create an image", "edit an image",
                                  "edit this image", "create an illustration", "visual asset",
                                  "generate an illustration", "buat ilustrasi", "hasilkan gambar",
@@ -226,7 +290,8 @@ _RULES = (
                                         "reverse engineer this shipped mobile application",
                                         "reverse engineer website", "analyze shipped app behavior",
                                         "rekayasa balik aplikasi", "analisis perilaku aplikasi", "reverse engineering")),
-    ("ui-ux-pro-max", 12, ("ui-ux pro max", "ui ux pro max", "ui/ux pro max", "use ui ux pro max")),
+    ("ui-ux-pro-max", 12, ("ui-ux pro max", "ui ux pro max", "ui/ux pro max", "use ui ux pro max",
+                             "gunakan ui ux pro max", "pakai ui ux pro max")),
     ("writing-plans", 9, ("make a plan", "planning", "implementation plan", "step-by-step plan", "plan the work",
                            "buat rencana", "susun rencana", "rencana implementasi", "rencana kerja",
                            "susun langkah", "buat plan")),
@@ -250,26 +315,39 @@ _RULES = (
     ("using-git-worktrees", 9, ("create a worktree", "isolated worktree", "git worktree", "worktree isolation",
                                  "buat worktree", "worktree terpisah")),
     ("requesting-code-review", 10, ("request a code review", "ask for code review", "get a code review before merge",
-                                     "minta code review", "minta review kode", "minta ditinjau")),
+                                     "prepare a bounded review request", "prepare a code review request",
+                                     "request another reviewer", "ask another reviewer", "bounded request for another reviewer",
+                                     "minta code review", "minta review kode", "minta ditinjau",
+                                     "siapkan permintaan review kode", "minta reviewer lain", "permintaan review terbatas")),
     ("receiving-code-review", 10, ("received code review", "review feedback", "reviewer comment", "review suggestion",
                                     "respond to code review", "menanggapi feedback review",
-                                    "menerima komentar code review", "menanggapi code review")),
+                                    "menerima komentar code review", "menanggapi code review",
+                                    "tanggapi komentar code review", "tanggapi feedback review",
+                                    "menanggapi masukan reviewer")),
     ("writing-skills", 9, ("write a skill", "create a skill", "skill instruction", "author a skill",
                             "buat skill", "tulis skill", "instruksi skill", "skill baru", "aturan skill")),
     ("antislop", 9, ("avoid ai slop", "anti-slop", "anti slop", "ai-generated copy", "sounds generic",
                       "make this copy sound natural", "terdengar seperti ai", "hindari tulisan ai",
                       "copy terdengar generik")),
     ("ponytail", 9, ("smallest change", "keep this minimal", "keep it minimal", "keep the change minimal",
-                      "don't overengineer", "do not overengineer",
+                      "smallest code fix", "minimal code fix", "smallest complete change",
+                      "smallest complete fix", "minimal implementation", "smallest implementation",
+                      "don't overengineer", "do not overengineer", "change as little code as possible",
                       "simplest solution", "yagni", "be lazy", "jangan overengineer", "perubahan paling kecil",
-                      "solusi paling sederhana", "jangan terlalu rumit")),
+                      "solusi paling sederhana", "jangan terlalu rumit", "perbaikan kode paling kecil",
+                      "perbaikan kode terkecil", "perbaikan kode sekecil mungkin",
+                      "perubahan kode paling kecil", "implementasi paling sederhana",
+                      "implementasi sekecil mungkin")),
     ("aec-implementation", 9, ("implement", "build a feature", "build a tool", "build an app",
                                 "build the app", "build a prototype", "build me an app",
                                 "refactor", "add feature", "new feature", "code change",
                                 "edit the code", "modify the code", "implementasikan", "buat fitur",
                                 "tambah fitur", "tambahkan fitur", "ubah kode", "perbaiki kode",
                                 "implementasi fitur", "buat fungsi", "ubah code", "fix the bug", "fix a bug",
-                                "fix bug", "perbaiki bug",
+                                "fix bug", "perbaiki bug", "smallest code fix", "minimal code fix",
+                                "smallest complete fix", "minimal implementation", "perbaikan kode paling kecil",
+                                "perbaikan kode terkecil", "perubahan kode paling kecil",
+                                "implementasi paling sederhana",
                                 "optimize the skill", "optimise the skill", "optimize skill routing",
                                 "optimize the skill-routing algorithm", "optimize algorith",
                                 "update the skill router", "update skill router", "improve the skill router",
@@ -281,36 +359,85 @@ _RULES = (
 _UNAVAILABLE_SKILL_NAME_ALIASES = {
     "ui-ux-pro-max": ("ui ux pro max", "ui/ux pro max"),
 }
+_SKILL_NAME_ALIASES = {
+    "mattpocock-diagnosing-bugs": ("matt pocock", "matt pocock diagnosing bugs"),
+    "ponytail": ("pony tail", "pony-tail"),
+}
 # Keep dependency order independent from trigger-score and phrase order. A
 # failing test can match both debugging and QA; the QA recommendation still
-# belongs after an explicitly requested implementation/fix.
+# belongs after an explicitly requested implementation/fix. Every available
+# skill has an explicit phase; this orders only supporting recommendations.
 _WORKFLOW_PHASE = {
+    "aec-project-discovery": 0,
+    "aec-product-requirements": 0,
+    "aec-architecture": 0,
+    "aec-context-efficiency": 0,
+    "aec-skill-gap": 0,
+    "aec-engineering-governance": 0,
+    "brainstorming": 0,
+    "writing-plans": 0,
+    "using-git-worktrees": 0,
+    "using-superpowers": 0,
+    "graphify": 0,
     "aec-linux-diagnostics": 1,
     "aec-dev-environment": 1,
     "systematic-debugging": 1,
     "mattpocock-diagnosing-bugs": 1,
-    "test-driven-development": 1,
+    "diagnosing-superpowers": 1,
+    "aec-security-performance": 1,
+    "cli-hub-meta-skill": 1,
+    "reverse-engineer-anything": 1,
+    "ponytail": 2,
     "aec-implementation": 2,
     "executing-plans": 2,
     "subagent-driven-development": 2,
+    "dispatching-parallel-agents": 2,
+    "test-driven-development": 2,
+    "aec-uiux-browser": 2,
+    "design-taste-frontend": 2,
+    "aec-desktop-bridge": 2,
+    "aec-image-generation": 2,
+    "aec-career-profile": 2,
+    "linkedin-profile-editor": 2,
+    "writing-skills": 2,
+    "antislop": 2,
     "aec-quality-assurance": 3,
     "verification-before-completion": 3,
+    "receiving-code-review": 3,
+    "requesting-code-review": 3,
     "aec-release-readiness": 4,
     "finishing-a-development-branch": 4,
+    "ui-ux-pro-max": 2,
+}
+_WORKFLOW_PHASE_NAMES = {
+    0: "orient",
+    1: "investigate",
+    2: "design_or_implement",
+    3: "verify_or_review",
+    4: "release_or_close",
 }
 _WEB_INTENT = {"ui", "ux", "frontend", "front-end", "accessibility", "responsive", "browser", "layout",
                "web design", "landing page", "keyboard navigation", "aksesibilitas", "antarmuka", "responsif"}
 _CODE_INTENT = {"implement", "build", "refactor", "add feature", "new feature", "code change", "edit the code",
                 "modify the code", "regression test", "test-driven", "test driven", "buat fitur", "ubah kode",
-                "implementasi fitur", "perbaiki kode"}
+                "implementasi fitur", "perbaiki kode", "code fix", "smallest code fix", "minimal code fix",
+                "minimal implementation", "perbaikan kode", "perubahan kode", "implementasi paling sederhana"}
 _EXPLICIT_SKILL_ACTION = (
     "use", "using", "apply", "follow", "load", "invoke", "run", "select", "activate", "read",
+    "keep", "make use of", "retain", "preserve", "maintain", "choose", "set",
     "route to", "pakai", "gunakan", "terapkan", "ikuti", "aktifkan", "baca", "panggil",
+    "tetap", "jadikan", "pertahankan", "pilih",
 )
 _NEGATED_SKILL_ACTION_RE = re.compile(
     r"\b(?:don't|do not|never|avoid|without|not|jangan|tidak(?:\s+usah)?|enggak|nggak)\b"
     r"[^.!?,;]{0,48}\b(?:use|using|apply|follow|load|invoke|run|select|activate|read|"
-    r"route\s+to|pakai|gunakan|terapkan|ikuti|aktifkan|baca|panggil)\b[^.!?,;]{0,48}$"
+    r"keep|make\s+use\s+of|retain|preserve|maintain|choose|set|route\s+to|pakai|gunakan|terapkan|ikuti|"
+    r"aktifkan|baca|panggil|tetap|jadikan|pertahankan|pilih)\b[^.!?,;]{0,48}$"
+)
+_NEGATED_TRIGGER_PREFIX_RE = re.compile(
+    r"\b(?:do\s+not|don't|never|no|avoid|without|jangan|tidak|enggak|nggak|bukan)\s+"
+    r"(?:(?:to|use|using|apply|follow|load|invoke|run|select|activate|read|implement|build|"
+    r"create|change|modify|edit|alter|write|add|touch|execute|fix|install|delete|remove)\s+)?$"
 )
 
 
@@ -319,9 +446,109 @@ def _contains(text, phrase):
     return re.search(r"(?<!\w)" + re.escape(normalized_phrase) + r"(?!\w)", text) is not None
 
 
+_UI_SKILL_NAMES = {"aec-uiux-browser", "design-taste-frontend"}
+_DESKTOP_SKILL_NAME = "aec-desktop-bridge"
+_DESKTOP_ACTION = (
+    "open a website", "open the site", "open a web page", "visit a website", "check this website",
+    "inspect in chrome", "inspect in browser",
+    "open the page in a browser", "use the desktop app", "desktop application", "desktop app",
+    "gui automation", "native app interaction", "computer use", "interact with website",
+    "browser automation", "desktop automation", "operate the desktop",
+    "control chrome", "open chrome", "open browser", "take a screenshot", "click the app",
+    "workspace write bridge", "workspace write", "workspace.write", "workspace write client permission",
+    "sandbox is read only", "sandbox is read-only", "sandbox read-only", "sandbox read only",
+    "client write permission", "native per call approval", "probe workspace write",
+    "inspect the vs code window", "inspect vscode window", "click the allow dialog",
+    "click its allow dialog", "native allow dialog",
+    "buka website", "buka situs", "buka halaman web", "kunjungi situs", "gunakan browser",
+    "buka browser", "buka chrome", "kontrol browser", "kendalikan browser", "otomasi browser",
+    "otomasi desktop", "operasikan aplikasi desktop", "klik aplikasi desktop", "ambil screenshot layar",
+)
+_SKILL_SESSION_FAILURE = (
+    "skill did not fire", "skill never appeared", "skill never showed up", "skill not activated",
+    "skill not loaded", "skill tidak terpanggil", "skill tidak pernah muncul", "skill tidak aktif",
+    "skill tidak terbuka", "why did this take so long", "why is it so expensive",
+    "why did the skill not fire", "why did the skill never fire", "why did the skill never come out",
+    "why did the skill never appear", "why did the skill never show up", "why did the skill not show up",
+    "kenapa skill itu tidak pernah muncul", "kenapa skill tidak pernah keluar",
+    "kenapa skill tidak muncul", "skill itu tidak pernah muncul",
+    "repeated work in this session", "superpowers session", "what is it doing",
+    "codex session crashes", "claude session crashes", "client session crashes",
+    "session repeatedly crashes", "session keeps crashing", "session loses context",
+    "sesi codex crash", "sesi claude crash", "sesi terus crash",
+    "sesi berulang kali crash", "sesi kehilangan konteks",
+)
+_HOST_DIAGNOSTIC_CUES = (
+    "linux mount", "ntfs", "read-only mount", "filesystem is read-only",
+    "systemd", "journalctl", "linux boot", "linux disk", "hdd read-only",
+)
+_DEEP_DIAGNOSIS_CUES = (
+    "root cause", "difficult bug", "hard to diagnose", "repeated failed fixes",
+    "multiple unsuccessful attempts", "retry budget exhausted", "retry limit exhausted",
+    "several failed repairs", "several attempts failed", "cause is still uncertain",
+)
+_UI_WORK_ACTION_RE = re.compile(
+    r"\b(?:make|build|create|design|implement|fix|update|change|improve|review|inspect|audit|"
+    r"test|check|navigate|develop|redesign|buat|bikin|desain|implementasikan|perbaiki|ubah|"
+    r"tingkatkan|tinjau|cek|uji)\b"
+)
+_UI_ROUTER_META_RE = re.compile(
+    r"\b(?:skill\s+(?:routing|router|activation|matching|match|recommendation)|"
+    r"routing\s+algorithm|router\s+(?:bug|regression|false positive)|"
+    r"false\s+(?:ui|frontend|front\s?end)\s+skill\s+(?:activation|match|route))\b"
+)
+_UI_ARTIFACT_RE = re.compile(
+    r"\b(?:layout|interface|component|page|screen|accessibility|a11y|responsive|typography|"
+    r"color\s+palette|button|form|dashboard|wireframe|prototype|design\s+system|visual\s+design|"
+    r"navigation\s+menu|modal|animation|icon|spacing)\b"
+)
+_PRIMARY_SKILL_ROLE_RE = re.compile(r"\b(?:primary|main|lead|foremost|utama|andalan)\b")
+
+
+def _conditional_ui_policy_mention(segment):
+    """Suppress UI policy/router mentions unless the prompt describes UI work."""
+    normalized = _normalize_text(segment)
+    router_meta = bool(_UI_ROUTER_META_RE.search(normalized))
+    concrete_ui_work = bool(
+        _UI_ARTIFACT_RE.search(normalized)
+        or re.search(
+            r"\b(?:build|create|design|implement|redesign|improve|fix)\s+"
+            r"(?:a\s+|an\s+|the\s+|this\s+)?(?:ui|ux|frontend|front\s?end|interface)\b",
+            normalized,
+        )
+    )
+    if router_meta and not concrete_ui_work:
+        return True
+    policy_mention = (
+        re.search(r"\b(?:keep|retain|preserve|leave|maintain|tetap|pertahankan|biarkan)\b", normalized)
+        and re.search(r"\b(?:frontend|front\s?end|front-end|ui(?:/ux)?|ux)\b", normalized)
+        and re.search(r"\b(?:available|enabled|installed|unchanged|intact|supported|tersedia|aktif)\b", normalized)
+    )
+    # "visual design" is a noun phrase in availability policy, not an action.
+    # Keep a real leading action such as "design a visual design system" visible.
+    action_text = re.sub(r"\bvisual[\s-]+design\b", "visual_design", normalized)
+    return bool(policy_mention and not _UI_WORK_ACTION_RE.search(action_text))
+
+
+def _explicit_primary_skill_request(segment, skill_name):
+    """Recognize a named skill explicitly assigned the primary or lead role."""
+    aliases = {skill_name, skill_name.replace("-", " ").replace(":", " "),
+               *_SKILL_NAME_ALIASES.get(skill_name.casefold(), ())}
+    normalized = _normalize_text(segment)
+    for alias in aliases:
+        match = re.search(r"(?<![\w-])" + re.escape(_normalize_text(alias)) + r"(?![\w-])", normalized)
+        if not match:
+            continue
+        nearby = normalized[max(0, match.start() - 56):min(len(normalized), match.end() + 72)]
+        if _PRIMARY_SKILL_ROLE_RE.search(nearby):
+            return True
+    return False
+
+
 def _explicit_skill_request(segment, skill_name):
     """Match a named skill only when the prompt asks the client to use it."""
-    aliases = {skill_name, skill_name.replace("-", " ").replace(":", " ")}
+    aliases = {skill_name, skill_name.replace("-", " ").replace(":", " "),
+               *_SKILL_NAME_ALIASES.get(skill_name.casefold(), ())}
     for alias in aliases:
         # A skill name embedded in a hyphenated concept (for example,
         # "Graphify-first") is a mention, not an instruction to load that skill.
@@ -339,7 +566,8 @@ def _explicit_skill_request(segment, skill_name):
 
 def _negated_skill_request(segment, skill_name):
     """Detect a named skill specifically preceded by a negated use instruction."""
-    aliases = {skill_name, skill_name.replace("-", " ").replace(":", " ")}
+    aliases = {skill_name, skill_name.replace("-", " ").replace(":", " "),
+               *_SKILL_NAME_ALIASES.get(skill_name.casefold(), ())}
     for alias in aliases:
         match = re.search(r"(?<!\w)" + re.escape(_normalize_text(alias)) + r"(?!\w)", segment)
         if match and _NEGATED_SKILL_ACTION_RE.search(segment[:match.start()]):
@@ -356,6 +584,8 @@ def _intent_segments(text):
     """Split explicit request boundaries; support skills require a distinct intent."""
     # The exclamation mark is part of the distribution name, not a sentence boundary.
     text = re.sub(r"\bpop!_os\b", "pop os", text)
+    # The dotted capability is one routing term, not two sentence fragments.
+    text = re.sub(r"\bworkspace\.write\b", "workspace write", text, flags=re.IGNORECASE)
     pieces = re.split(r"[.!?;,\n]+|\b(?:and then|then|and|also|plus|or|with|dan|atau|serta|dengan|lalu|kemudian|selanjutnya)\b", text)
     return [piece.strip() for piece in pieces if piece.strip()]
 
@@ -369,6 +599,7 @@ _METADATA_STOP_WORDS = {
     "yang", "dan", "atau", "untuk", "dari", "dengan", "pada", "dalam", "ini", "itu", "bisa", "dapat",
     "saat", "ketika", "sebuah", "semua", "saya", "gua", "aku", "tolong", "bantu", "agar", "supaya",
     "oleh", "secara", "ke", "di", "nya", "adalah", "buat", "pakai", "gunakan", "membantu", "termasuk",
+    "gate", "gates", "only",
 }
 
 
@@ -435,6 +666,7 @@ def _discover_skill_catalog(skill_roots, max_entries=_MAX_DISCOVERED_SKILLS, exc
         raise ValueError("max_entries must be a positive integer")
     discovered = {}
     invalid = []
+    seen_skill_files = set()
     truncated = False
     inspected = 0
     excluded = {Path(path).expanduser().resolve() for path in excluded_skill_paths}
@@ -454,6 +686,10 @@ def _discover_skill_catalog(skill_roots, max_entries=_MAX_DISCOVERED_SKILLS, exc
                     skill_file = folder / "SKILL.md"
                     if not skill_file.is_file():
                         continue
+                    resolved_skill_file = skill_file.resolve()
+                    if resolved_skill_file in seen_skill_files:
+                        continue
+                    seen_skill_files.add(resolved_skill_file)
                     name, description, error = _read_skill_metadata(skill_file, folder.name)
                 except OSError:
                     continue
@@ -461,7 +697,7 @@ def _discover_skill_catalog(skill_roots, max_entries=_MAX_DISCOVERED_SKILLS, exc
                     invalid.append({"name": folder.name, "path": str(skill_file.resolve()), "error": error})
                     continue
                 key = name.casefold()
-                item = {"name": name, "path": str(skill_file.resolve()), "description": description}
+                item = {"name": name, "path": str(resolved_skill_file), "description": description}
                 variants = discovered.setdefault(key, {})
                 variants[item["path"]] = item
         except (OSError, TypeError):
@@ -552,6 +788,30 @@ def _recommendation_component_context(path, project_root, aec_root, component_in
     try:
         resolved.relative_to(Path(project_root).resolve())
     except ValueError:
+        try:
+            from .paths import resolve_external_skills_home
+            from .skill_manager import _rights_handling
+        except ImportError:  # AEC's single-file launcher adds scripts/ to sys.path.
+            from paths import resolve_external_skills_home
+            from skill_manager import _rights_handling
+        try:
+            external_root = resolve_external_skills_home(aec_root)
+            name = resolved.parent.name
+            managed = managed_metadata.get(name)
+            component = component_index.get(name.casefold(), {})
+            if managed and resolved.parent.resolve() == (external_root / name).resolve():
+                metadata = {**component, **managed}
+                scope = component.get("distribution_scope", "aec_managed_external")
+                return {
+                    "component_scope": scope,
+                    "rights_scope": component.get("rights_scope", managed.get("rights_scope", "unresolved")),
+                    "rights_review_status": _rights_handling(name, resolved.parent, metadata),
+                    "license": managed.get("license", component.get("license", "")),
+                    "source": managed.get("source", component.get("source", "")),
+                    "source_revision": managed.get("source_revision", component.get("source_revision", "")),
+                }
+        except (OSError, ValueError):
+            pass
         try:
             try:
                 from .skill_manager import client_external_evidence_context
@@ -704,7 +964,7 @@ def _index_intents(segments, rules, catalog, evidence):
     for index, segment in enumerate(segments):
         for word in dict.fromkeys(re.findall(r"\w+", segment)):
             for name, phrase in triggers.get(word, ()):
-                if _contains(segment, phrase):
+                if _contains(segment, phrase) and not _negated_trigger(segment, phrase):
                     hits.setdefault(name, []).append((index, phrase))
 
     postings = {}
@@ -730,6 +990,16 @@ def _index_intents(segments, rules, catalog, evidence):
             if len(matches) == 1:
                 bridges.setdefault(matches[0], []).append((index, item["source_file"]))
     return hits, bridges
+
+
+def _negated_trigger(segment, phrase):
+    """Ignore an action trigger only when a nearby negation governs that phrase."""
+    normalized_segment = _normalize_text(segment)
+    normalized_phrase = _normalize_text(phrase)
+    for match in re.finditer(r"(?<!\w)" + re.escape(normalized_phrase) + r"(?!\w)", normalized_segment):
+        if _NEGATED_TRIGGER_PREFIX_RE.search(normalized_segment[:match.start()][-96:]):
+            return True
+    return False
 
 
 def _complete_developer_workflow(segments, hits, explicit, excluded):
@@ -811,11 +1081,15 @@ def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=F
     disabled_requested = sorted(set(disabled_requested), key=str.casefold)
     explicit_skill_segments = {}
     negated_skill_segments = {}
+    explicit_primary_skills = set()
     for entry in catalog:
         skill_name = entry["name"].casefold()
         for index, segment in enumerate(segments):
-            if _explicit_skill_request(segment, skill_name):
+            explicit_primary = _explicit_primary_skill_request(segment, skill_name)
+            if _explicit_skill_request(segment, skill_name) or explicit_primary:
                 explicit_skill_segments.setdefault(index, set()).add(skill_name)
+            if explicit_primary:
+                explicit_primary_skills.add(skill_name)
             if _negated_skill_request(segment, skill_name):
                 negated_skill_segments.setdefault(index, set()).add(skill_name)
     excluded = disabled_names | {name for names in negated_skill_segments.values() for name in names}
@@ -835,7 +1109,7 @@ def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=F
             order, base, triggers = rule
             segment_matches = trigger_hits.get(skill.casefold(), [])
             matches = list(dict.fromkeys(trigger for _, trigger in segment_matches))
-        if not segment_matches and entry["description"]:
+        if not segment_matches and entry["description"] and skill.casefold() not in rules:
             source = "skill_description"
             metadata_hits = [(index, *_dynamic_metadata_match(segment, entry))
                              for index, segment in enumerate(segments)]
@@ -853,14 +1127,34 @@ def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=F
             item for item in segment_matches
             if (item[0] not in explicit_skill_segments or skill.casefold() in explicit_skill_segments[item[0]])
             and skill.casefold() not in negated_skill_segments.get(item[0], set())
+            and not (skill.casefold() in _UI_SKILL_NAMES
+                     and _conditional_ui_policy_mention(segments[item[0]]))
+            and not (skill.casefold() == _DESKTOP_SKILL_NAME
+                     and not any(_contains(segments[item[0]], cue) for cue in _DESKTOP_ACTION))
+            and not (skill.casefold() == "mattpocock-diagnosing-bugs"
+                     and item[0] not in explicit_skill_segments
+                     and any(_contains(segments[item[0]], cue) for cue in _HOST_DIAGNOSTIC_CUES)
+                     and not any(_contains(segments[item[0]], cue) for cue in _DEEP_DIAGNOSIS_CUES))
+            and not (skill.casefold() == "diagnosing-superpowers"
+                     and not any(_contains(segments[item[0]], cue) for cue in _SKILL_SESSION_FAILURE))
         ]
         requested_segments = [index for index, names in explicit_skill_segments.items()
-                              if skill.casefold() in names]
+                              if skill.casefold() in names
+                              and not (skill.casefold() in _UI_SKILL_NAMES
+                                       and _conditional_ui_policy_mention(segments[index]))
+                              and not (skill.casefold() == _DESKTOP_SKILL_NAME
+                                       and not any(_contains(segments[index], cue) for cue in _DESKTOP_ACTION))
+                              and not (skill.casefold() == "diagnosing-superpowers"
+                                       and not any(_contains(segments[index], cue)
+                                                   for cue in _SKILL_SESSION_FAILURE))]
         if requested_segments:
             segment_matches.extend((index, "skill name") for index in requested_segments)
             source = "explicit_skill_name"
             base = 100
             matches = list(dict.fromkeys([*matches, "skill name: " + skill]))
+            if skill.casefold() in explicit_primary_skills:
+                base += 1000
+                matches.append("explicit primary role")
         if not segment_matches:
             continue
         order = rule[0] if rule else len(_RULES)
@@ -873,6 +1167,13 @@ def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=F
         if code_project and code_task and skill in {"aec-implementation", "test-driven-development",
                                                    "aec-quality-assurance"}:
             score += 1
+        # A concrete host-domain diagnosis outranks generic debugging language
+        # unless the prompt explicitly describes repeated or difficult failures.
+        if skill.casefold() == "aec-linux-diagnostics" and any(
+                _contains(text, cue) for cue in _HOST_DIAGNOSTIC_CUES):
+            score += 2
+        if skill.casefold() == "ponytail" and code_task:
+            score += 4
         graph_sources = _graph_support_sources(skill, entry["description"],
                                                rule[2] if rule else (), graph_evidence)
         if source == "prompt_graph_index":
@@ -904,7 +1205,14 @@ def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=F
             repair_step = candidate[3] == "aec-implementation" and any(
                 phrase in {"fix the bug", "fix a bug", "fix bug", "perbaiki bug"} for phrase in candidate[5]
             )
-            if not has_new_segment and not has_unique_cue and not has_project_flow_companion and not repair_step:
+            minimal_change_step = candidate[3] == "aec-implementation" and any(
+                phrase in {"smallest code fix", "minimal code fix", "smallest complete fix",
+                            "minimal implementation", "perbaikan kode paling kecil",
+                            "perbaikan kode terkecil", "perubahan kode paling kecil",
+                            "implementasi paling sederhana"} for phrase in candidate[5]
+            )
+            if (not has_new_segment and not has_unique_cue and not has_project_flow_companion
+                    and not repair_step and not minimal_change_step):
                 continue
         eligible.append(candidate)
         selected_segments.update(candidate[6])
@@ -913,21 +1221,40 @@ def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=F
             selected.append(candidate)
 
     omitted_candidates = sorted(
-        eligible[max_skills:], key=lambda candidate: _WORKFLOW_PHASE.get(candidate[3], 0)
+        eligible[max_skills:], key=lambda candidate: _WORKFLOW_PHASE.get(candidate[3], 4)
     )
+
+    # A task closeout must retain QA even when several distinct skills compete
+    # for the five-entry cap. Explicit user-selected skills keep their slots.
+    qa_candidate = next((candidate for candidate in eligible
+                         if candidate[3].casefold() == "aec-quality-assurance"), None)
+    if qa_candidate is not None and qa_candidate not in selected:
+        project_flow_pair = {"aec-project-discovery", "aec-product-requirements"}
+        replaceable = [index for index, candidate in enumerate(selected)
+                       if candidate[7] != "explicit_skill_name"
+                       and candidate[3].casefold() not in explicit_primary_skills
+                       and candidate[3].casefold() not in project_flow_pair]
+        if len(selected) < max_skills:
+            selected.append(qa_candidate)
+        elif replaceable:
+            selected[replaceable[-1]] = qa_candidate
 
     if len(selected) > 1:
         project_flow_names = {candidate[3].casefold() for candidate in selected}
+        project_flow_order = {}
         if {"aec-project-discovery", "aec-product-requirements"}.issubset(project_flow_names):
             project_flow_order = {"aec-project-discovery": 0, "aec-product-requirements": 1}
             selected.sort(key=lambda candidate: (
                 project_flow_order.get(candidate[3].casefold(), 2),
-                _WORKFLOW_PHASE.get(candidate[3], 0),
+                _WORKFLOW_PHASE.get(candidate[3], 4),
                 -candidate[0],
             ))
         primary, *supporting = selected
         selected = [primary, *sorted(supporting,
-                                     key=lambda candidate: _WORKFLOW_PHASE.get(candidate[3], 0))]
+                                     key=lambda candidate: (
+                                         project_flow_order.get(candidate[3].casefold(), 2),
+                                         _WORKFLOW_PHASE.get(candidate[3], 4),
+                                     ))]
 
     for index, (score, _, _, skill, path, matches, _, source, graph_sources) in enumerate(selected):
         label = ("explicit skill request" if source == "explicit_skill_name" else
@@ -939,9 +1266,17 @@ def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=F
         reason = label + ": " + ", ".join(matches[:4])
         if profile["root_markers"]:
             reason += "; project root: " + ", ".join(profile["root_markers"][:4])
+        load_when = "now"
+        if (skill.casefold() in {"aec-quality-assurance", "verification-before-completion"}
+                and source != "explicit_skill_name"
+                and any(item[3].casefold() in {"aec-implementation", "ponytail", "test-driven-development"}
+                        for item in selected)):
+            load_when = "task_close"
+        phase = _WORKFLOW_PHASE.get(skill.casefold(), 4)
         recommendation = {"name": skill, "path": path, "score": score,
                           "role": "primary" if index == 0 else "supporting",
-                          "match_source": source, "reason": reason}
+                          "match_source": source, "reason": reason, "load_when": load_when,
+                          "phase": phase, "phase_name": _WORKFLOW_PHASE_NAMES[phase]}
         if graph_sources:
             recommendation["graph_support"] = graph_sources
         recommendations.append(recommendation)
@@ -993,9 +1328,24 @@ def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=F
             reason += "; project root: " + ", ".join(profile["root_markers"][:4])
         omitted = {"name": skill, "path": path, "score": score,
                    "role": "omitted_supporting", "match_source": source, "reason": reason}
+        phase = _WORKFLOW_PHASE.get(skill.casefold(), 4)
+        omitted["phase"] = phase
+        omitted["phase_name"] = _WORKFLOW_PHASE_NAMES[phase]
+        if skill.casefold() in {"aec-quality-assurance", "verification-before-completion"}:
+            omitted["load_when"] = "task_close"
         if graph_sources:
             omitted["graph_support"] = graph_sources
         omitted_recommendations.append(omitted)
+
+    deferred_recommendations = []
+    if qa_candidate is not None and qa_candidate not in selected:
+        score, _, _, skill, path, matches, _, source, graph_sources = qa_candidate
+        deferred = {"name": skill, "path": path, "score": score, "role": "supporting",
+                    "match_source": source, "reason": "required workflow: task close QA",
+                    "load_when": "task_close"}
+        if graph_sources:
+            deferred["graph_support"] = graph_sources
+        deferred_recommendations.append(deferred)
 
     elapsed_ms = round((time.perf_counter() - started) * 1000, 3)
     result = {
@@ -1006,6 +1356,7 @@ def recommend_skills(project, task, skill_roots, max_skills=5, include_catalog=F
         "selection_truncated": bool(omitted_candidates),
         "omitted_recommendation_count": len(omitted_candidates),
         "omitted_recommendations": omitted_recommendations,
+        "deferred_recommendations": deferred_recommendations,
         "catalog_summary": {
             "available_count": len(catalog),
             "explicit_trigger_count": explicit_trigger_count,
@@ -1119,7 +1470,8 @@ def route_task(project, task, max_skills=5, include_catalog=False, *, home=None,
     result = recommend_skills(project, task, skill_roots, max_skills=max_skills,
                               include_catalog=include_catalog, excluded_skill_paths=excluded,
                               disabled_skill_names=disabled, graph_evidence=graph_evidence)
-    for recommendation in (*result["recommendations"], *result["omitted_recommendations"]):
+    for recommendation in (*result["recommendations"], *result["omitted_recommendations"],
+                           *result.get("deferred_recommendations", [])):
         recommendation.update(_recommendation_component_context(
             recommendation["path"], project, root, component_index, managed_metadata))
     return result

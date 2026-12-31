@@ -18,9 +18,10 @@ Retain every applicable requirement. Score only verified evidence. Aggregate sco
 1. Reconcile requirement IDs, applicability and dependencies against original scope.
 2. Check each VERIFIED row has matching actual behavior, command/agent test, exit result, evidence and timestamp.
 3. Validate automated output and evidence files; demote unsupported claims.
-4. Recompute quality weights and normalize only justified N/A dimensions.
-5. Evaluate hard gates and missing/failed/blocked/unverified counts.
-6. Produce concise final status with installed inventory, evidence, blockers and exact next action.
+4. Before installation or packaging acceptance, verify that every managed release payload file is listed exactly once in `manifest.json`, then run a fresh setup/update fixture to prove the exact inventory is usable. An unregistered runtime file is a release failure even when its unit tests pass.
+5. Recompute quality weights and normalize only justified N/A dimensions.
+6. Evaluate hard gates and missing/failed/blocked/unverified counts.
+7. Produce concise final status with installed inventory, evidence, blockers and exact next action.
 
 ## Expected outputs
 Evidence-backed score, pass/fail gate table, acceptance matrix, release readiness and final status.
