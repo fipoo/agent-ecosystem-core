@@ -1,9 +1,11 @@
 """Isolated unit/integration tests for AEC CLI behavior."""
 import json
 import hashlib
+import io
 import os
 import platform
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -11,6 +13,8 @@ import unittest
 import shutil
 
 AEC = Path(__file__).resolve().parents[1] / 'scripts' / 'aec'
+sys.path.insert(0, str(AEC.parent))
+from setup_profiles import CORE_DEVELOPER_TRIO, resolve_setup_profile
 
 def run(home: Path, *args, aec_home=None, codex_home=None, claude_config_dir=None,
         state_home=None, external_skills_home=None):
@@ -49,7 +53,9 @@ class AECTests(unittest.TestCase):
         self.agents_skills = self.home / '.agents/skills'
         self.external_skills = self.home / '.local/state/ai-engineering/third-party-skills'
         self.previous_external_skills_home = os.environ.get('AEC_EXTERNAL_SKILLS_HOME')
+        self.previous_state_home = os.environ.get('AEC_STATE_HOME')
         os.environ['AEC_EXTERNAL_SKILLS_HOME'] = str(self.external_skills)
+        os.environ['AEC_STATE_HOME'] = str(self.root)
         source_root=Path(__file__).resolve().parents[1]
         for name in ('core','skills','templates','adapters','integrations','schemas','scripts','defaults'):
             shutil.copytree(source_root/name,self.root/name)
@@ -87,6 +93,67 @@ class AECTests(unittest.TestCase):
     def managed_skill(self, name):
         return self.external_skills / name
 
+    def run_setup_main(self, installer):
+        import skill_manager
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+
+        namespace = runpy.run_path(str(AEC), run_name=f"aec_setup_test_{id(self)}")
+        main = namespace['main']
+        main.__globals__.update({
+            'ROOT': self.root,
+            'H': self.home,
+            'CODEX_HOME': self.codex,
+            'CLAUDE_HOME': self.home / '.claude',
+            'STATE_ROOT': self.root,
+            'AGENTS_SKILLS_HOME': self.agents_skills,
+            'REG': self.root / 'installation/registry.json',
+            'PROJ': self.root / 'registry/projects.json',
+        })
+        output = io.StringIO()
+        with patch.object(sys, 'argv', [str(AEC), 'setup', '--mode', 'core-developer-trio']), \
+                patch.object(skill_manager, 'install_registered_skills', side_effect=installer), \
+                patch.object(skill_manager, 'sync_catalog', return_value=self.root / 'catalog'), \
+                redirect_stdout(output):
+            return main(), json.loads(output.getvalue())
+
+    def test_setup_profile_modes_are_exact_and_noninteractive_native_is_default(self):
+        registered = [*CORE_DEVELOPER_TRIO, 'brainstorming']
+        self.assertEqual(resolve_setup_profile(None, [], interactive=False,
+                         registered_external_names=registered), ('native', []))
+        self.assertEqual(resolve_setup_profile('core-developer-trio', [], interactive=False,
+                         registered_external_names=registered),
+                         ('core-developer-trio', list(CORE_DEVELOPER_TRIO)))
+        self.assertEqual(resolve_setup_profile('core-skills', ['brainstorming'], interactive=False,
+                         registered_external_names=registered), ('core-skills', ['brainstorming']))
+        with self.assertRaisesRegex(ValueError, 'unregistered external'):
+            resolve_setup_profile('core-skills', ['not-registered'], interactive=False,
+                                  registered_external_names=registered)
+        with self.assertRaisesRegex(ValueError, 'duplicate'):
+            resolve_setup_profile('core-skills', ['brainstorming', 'brainstorming'], interactive=False,
+                                  registered_external_names=registered)
+        with self.assertRaisesRegex(ValueError, 'explicit --mode core-skills'):
+            resolve_setup_profile(None, ['brainstorming'], interactive=True,
+                                  registered_external_names=registered)
+        with self.assertRaisesRegex(ValueError, 'cancelled'):
+            resolve_setup_profile(None, [], interactive=True,
+                                  registered_external_names=registered,
+                                  input_fn=lambda _prompt: (_ for _ in ()).throw(EOFError()),
+                                  output_fn=lambda _message: None)
+
+    def test_interactive_custom_profile_uses_exact_names_without_extra_confirmation(self):
+        prompts = []
+        answers = iter(['3', 'ponytail, verification-before-completion'])
+        result = resolve_setup_profile(
+            None, [], interactive=True,
+            registered_external_names=CORE_DEVELOPER_TRIO,
+            input_fn=lambda prompt: (prompts.append(prompt), next(answers))[1],
+            output_fn=lambda _message: None,
+        )
+        self.assertEqual(result, ('core-skills', ['ponytail', 'verification-before-completion']))
+        self.assertEqual(len(prompts), 2)
+        self.assertIn('Exact skill names', prompts[1])
+
     def mark_bundle_rights_verified_for_test(self, root):
         manifest_path = root / 'manifest.json'
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -116,6 +183,8 @@ class AECTests(unittest.TestCase):
         result = run(self.home, 'setup', state_home=state)
         self.assertEqual(result.returncode, 0, result.stderr)
         setup_payload = json.loads(result.stdout)
+        self.assertEqual(setup_payload['setup_profile']['mode'], 'native')
+        self.assertEqual(setup_payload['setup_profile']['selected_external_skills'], [])
         self.assertEqual((state / 'config.toml').read_text(encoding="utf-8"), (self.root / 'defaults/config.toml').read_text(encoding="utf-8"))
         self.assertEqual(json.loads((state / 'installation/registry.json').read_text(encoding="utf-8")),
                          json.loads((self.root / 'defaults/registry.json').read_text(encoding="utf-8")))
@@ -147,6 +216,117 @@ class AECTests(unittest.TestCase):
         self.assertTrue(payload['graphify_parent']['would_register'])
         product = 'AI Engineering' if platform.system() in {'Windows', 'Darwin'} else 'ai-engineering'
         self.assertFalse((self.home / 'data' / product / 'graphs').exists())
+
+    def test_setup_profiles_preview_exact_skills_without_network_or_payload_writes(self):
+        trio = run(self.home, 'setup', '--dry-run', '--mode', 'core-developer-trio')
+        self.assertEqual(trio.returncode, 0, trio.stderr)
+        trio_result = json.loads(trio.stdout)
+        self.assertEqual(trio_result['setup_profile']['mode'], 'core-developer-trio')
+        self.assertEqual(trio_result['selected_external_skills']['status'], 'DRY_RUN')
+        self.assertEqual([row['name'] for row in trio_result['selected_external_skills']['skills']],
+                         list(CORE_DEVELOPER_TRIO))
+        self.assertFalse(trio_result['selected_external_skills']['network_requested'])
+        self.assertFalse(self.external_skills.exists())
+        self.assertFalse(any((self.root/'skills'/name).exists() for name in CORE_DEVELOPER_TRIO))
+
+        selected = run(self.home, 'setup', '--dry-run', '--mode', 'core-skills', '--skill', 'ponytail')
+        self.assertEqual(selected.returncode, 0, selected.stderr)
+        selected_result = json.loads(selected.stdout)
+        self.assertEqual(selected_result['setup_profile']['selected_external_skills'], ['ponytail'])
+        self.assertEqual([row['name'] for row in selected_result['selected_external_skills']['skills']],
+                         ['ponytail'])
+
+    def test_setup_rejects_invalid_skill_selection_before_client_writes(self):
+        result = run(self.home, 'setup', '--mode', 'core-skills', '--skill', 'unknown-skill')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('unregistered external skill', result.stderr)
+        self.assertFalse((self.codex/'AGENTS.md').exists())
+        self.assertFalse(self.external_skills.exists())
+
+    def test_registered_setup_install_keeps_external_payload_and_upstream_rights_outside_aec(self):
+        import skill_manager
+        from unittest.mock import patch
+
+        def fake_materialize(sources, destination):
+            resolved = {}
+            for name in sources:
+                source = Path(destination)/name
+                source.mkdir(parents=True)
+                manifest_name = 'diagnosing-bugs' if name == 'mattpocock-diagnosing-bugs' else name
+                body = (f'---\nname: {manifest_name}\n'
+                        'description: Upstream diagnosis fixture description.\n---\n\n'
+                        '# Upstream skill fixture\n\nUpstream instructions.\n') if name == 'mattpocock-diagnosing-bugs' else (
+                        f'---\nname: {name}\ndescription: Upstream test fixture.\n---\n\n'
+                        f'# {name}\n\nUpstream instructions.\n')
+                (source/'SKILL.md').write_text(body, encoding='utf-8')
+                (source/'LICENSE').write_text('MIT License\nTest upstream notice.\n', encoding='utf-8')
+                if name == 'mattpocock-diagnosing-bugs':
+                    (source/'agents').mkdir()
+                    (source/'agents/openai.yaml').write_text(
+                        'display_name: "Upstream display name"\n', encoding='utf-8')
+                resolved[name] = source
+            return resolved
+
+        with patch('skill_sources.materialize_github_skills', side_effect=fake_materialize) as source_loader:
+            result = skill_manager.install_registered_skills(
+                self.root, self.home, list(CORE_DEVELOPER_TRIO))
+            repeated = skill_manager.install_registered_skills(
+                self.root, self.home, list(CORE_DEVELOPER_TRIO))
+        self.assertEqual(result['status'], 'ADDED_ALL')
+        self.assertEqual(repeated['status'], 'UNCHANGED')
+        source_loader.assert_called_once()
+        for name in CORE_DEVELOPER_TRIO:
+            installed = self.external_skills/name
+            self.assertTrue((installed/'SKILL.md').is_file())
+            self.assertTrue((installed/'LICENSE').is_file())
+            self.assertFalse((self.root/'skills'/name).exists())
+            for path in (self.agents_skills/name, self.codex/'skills'/name, self.home/'.claude/skills'/name):
+                self.assertTrue(path.is_symlink(), str(path))
+        matt_skill = (self.external_skills/'mattpocock-diagnosing-bugs/SKILL.md').read_text()
+        self.assertIn('name: "mattpocock-diagnosing-bugs"', matt_skill)
+        registry = json.loads((self.root/'installation/skills.json').read_text())
+        matt_metadata = registry['managed']['mattpocock-diagnosing-bugs']
+        self.assertEqual(matt_metadata['source_revision'], '3744ea927a04433bce380acf70dcb4e7aa18c217')
+        self.assertEqual(matt_metadata['license'], 'MIT')
+        self.assertTrue(matt_metadata['local_patches'])
+        self.assertIn('especially when the cause is unclear or prior fixes failed',
+                      matt_skill)
+        self.assertIn('display_name: \"Matt Pocock: Diagnosing Bugs\"',
+                      (self.external_skills/'mattpocock-diagnosing-bugs/agents/openai.yaml').read_text())
+
+    def test_selected_setup_profile_invokes_installer_after_native_setup(self):
+        calls = []
+
+        def install(_root, _home, names, **kwargs):
+            calls.append((list(names), kwargs.get('dry_run', False)))
+            return {'status': 'DRY_RUN'} if kwargs.get('dry_run') else {'status': 'ADDED_ALL'}
+
+        code, payload = self.run_setup_main(install)
+        self.assertEqual(code, 0)
+        self.assertEqual(payload['setup_profile']['mode'], 'core-developer-trio')
+        self.assertEqual(payload['selected_external_skills']['status'], 'ADDED_ALL')
+        self.assertEqual(calls, [(list(CORE_DEVELOPER_TRIO), True),
+                                 (list(CORE_DEVELOPER_TRIO), False)])
+        self.assertTrue((self.root / 'config.toml').is_file())
+
+    def test_external_install_failure_keeps_native_setup_and_reports_partial(self):
+        calls = []
+
+        def install(_root, _home, names, **kwargs):
+            calls.append((list(names), kwargs.get('dry_run', False)))
+            if kwargs.get('dry_run'):
+                return {'status': 'DRY_RUN'}
+            raise OSError('upstream unavailable')
+
+        code, payload = self.run_setup_main(install)
+        self.assertEqual(code, 3)
+        self.assertEqual(payload['setup_profile']['mode'], 'core-developer-trio')
+        self.assertEqual(payload['selected_external_skills']['status'], 'PARTIAL')
+        self.assertEqual(payload['selected_external_skills']['error'], 'upstream unavailable')
+        self.assertTrue((self.root / 'config.toml').is_file())
+        self.assertFalse(self.external_skills.exists())
+        self.assertEqual(calls, [(list(CORE_DEVELOPER_TRIO), True),
+                                 (list(CORE_DEVELOPER_TRIO), False)])
 
     def test_setup_and_router_exclude_unregistered_local_skill(self):
         unknown = self.root / 'skills/unregistered-local-skill'
@@ -448,6 +628,10 @@ class AECTests(unittest.TestCase):
             os.environ.pop('AEC_EXTERNAL_SKILLS_HOME', None)
         else:
             os.environ['AEC_EXTERNAL_SKILLS_HOME'] = self.previous_external_skills_home
+        if self.previous_state_home is None:
+            os.environ.pop('AEC_STATE_HOME', None)
+        else:
+            os.environ['AEC_STATE_HOME'] = self.previous_state_home
         self.tmp.cleanup()
 
     def test_version_help_doctor_and_status(self):

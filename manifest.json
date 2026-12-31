@@ -88,6 +88,17 @@
       "rights_review_status": "source_attribution_not_asserted"
     },
     {
+      "name": "AEC setup profile selector",
+      "type": "script",
+      "version": "1.0.0",
+      "path": "scripts/setup_profiles.py",
+      "purpose": "Resolve Native AEC, Core Developer Trio, or exact registered external skill setup",
+      "status": "installed",
+      "distribution_scope": "aec_repository_source",
+      "rights_scope": "unresolved",
+      "rights_review_status": "source_attribution_not_asserted"
+    },
+    {
       "name": "AEC external Graphify parent registry",
       "type": "script",
       "version": "1.0.0",
@@ -1342,7 +1353,27 @@
       "license": "MIT",
       "rights_review_status": "upstream_license_retained",
       "source": "https://github.com/mattpocock/skills/tree/3744ea927a04433bce380acf70dcb4e7aa18c217/skills/engineering/diagnosing-bugs",
-      "source_revision": "3744ea927a04433bce380acf70dcb4e7aa18c217"
+      "source_revision": "3744ea927a04433bce380acf70dcb4e7aa18c217",
+      "setup_patches": [
+        {
+          "file": "SKILL.md",
+          "kind": "set-frontmatter-field",
+          "field": "name",
+          "value": "mattpocock-diagnosing-bugs"
+        },
+        {
+          "file": "SKILL.md",
+          "kind": "set-frontmatter-field",
+          "field": "description",
+          "value": "Use when diagnosing a difficult bug, failure, exception, unexpected behavior, or performance regression, especially when the cause is unclear or prior fixes failed."
+        },
+        {
+          "file": "agents/openai.yaml",
+          "kind": "set-yaml-field",
+          "field": "display_name",
+          "value": "Matt Pocock: Diagnosing Bugs"
+        }
+      ]
     },
     {
       "name": "AEC skill prompt-routing hook",

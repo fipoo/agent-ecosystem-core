@@ -6,7 +6,27 @@ This guide covers a normal user-level setup from a source checkout, how to verif
 
 AEC is currently a portable Python source tree, not a native `.dmg`, `.msi`, `.deb`, or `.rpm` installer. It requires Python 3.11 or newer and uses the Python standard library; there is no `pip install` step. Keep the source folder in a stable location and run its CLI through Python or the included launcher.
 
-`aec setup` prepares the current user's AEC state, Graphify parent index, and Codex discovery paths. It writes graph data to the external user data root even when the selected AEC source checkout is read-only, and registers only AEC on first setup; it does not discover or register other projects. `AEC_GRAPH_HOME` can select an absolute portable storage location; otherwise AEC honors `XDG_DATA_HOME` and then uses the platform user data directory. It can seed missing configuration and registry files, append AEC's marked instruction block to `CODEX_HOME/AGENTS.md`, create directory symlinks for AEC skills in `CODEX_HOME/skills`, `AGENTS_SKILLS_HOME`, and `CLAUDE_CONFIG_DIR/skills`, configure independent `UserPromptSubmit` hooks in Codex and Claude settings, and install model-neutral-by-default native worker profiles for Codex and Claude. It makes backups before changing client settings, instruction files, worker profiles, or skill links. On each prompt, the hook resolves the active workspace against explicit Graphify registry membership and runs a bounded parent-index/selected-shard preflight before skill ranking. It withholds recommendations when the query is missing, stale, unregistered, or incomplete. It does not register roots or refresh shards implicitly. The active client still controls loading and activation of full skill instructions. A worker profile gives role guidance; the active client controls whether it loads the profile, how models resolve, and what tools and permissions are available. Setup does not install Codex or Claude, grant client permissions, or edit a project. New hooks may require review/trust in the client before they run.
+`aec setup` prepares the current user's AEC state, Graphify parent index, and current client discovery paths. It writes graph data to the external user data root even when the selected AEC source checkout is read-only, and registers only AEC on first setup; it does not discover or register other projects. `AEC_GRAPH_HOME` can select an absolute portable storage location; otherwise AEC honors `XDG_DATA_HOME` and then uses the platform user data directory. It can seed missing configuration and registry files, append AEC's marked instruction block to `CODEX_HOME/AGENTS.md`, create directory symlinks for AEC skills in `CODEX_HOME/skills`, `AGENTS_SKILLS_HOME`, and `CLAUDE_CONFIG_DIR/skills`, configure independent `UserPromptSubmit` hooks in Codex and Claude settings, and install model-neutral-by-default native worker profiles for Codex and Claude. It makes backups before changing client settings, instruction files, worker profiles, or skill links. On each prompt, the hook resolves the active workspace against explicit Graphify registry membership and runs a bounded parent-index/selected-shard preflight before skill ranking. It withholds recommendations when the query is missing, stale, unregistered, or incomplete. It does not register roots or refresh shards implicitly. The active client still controls loading and activation of full skill instructions. A worker profile gives role guidance; the active client controls whether it loads the profile, how models resolve, and what tools and permissions are available. Setup does not install Codex or Claude, grant client permissions, or edit a project. New hooks may require review/trust in the client before they run.
+
+## Choose a setup profile
+
+An interactive `aec setup` presents exactly three choices. Selection itself starts setup; AEC does not add another confirmation step. In a noninteractive shell, an omitted mode keeps the backward-compatible `native` default.
+
+| Choice | Command | External skills installed |
+|---|---|---|
+| 1. Native AEC | `python3 scripts/aec setup --mode native` | None. Native AEC-owned skills and current client integrations are configured. |
+| 2. Core Developer Trio | `python3 scripts/aec setup --mode core-developer-trio` | `mattpocock-diagnosing-bugs`, `ponytail`, and `verification-before-completion`. |
+| 3. Set Core Skills | `python3 scripts/aec setup --mode core-skills --skill NAME [--skill NAME ...]` | Only the exact registered names selected. |
+
+Preview before applying a profile:
+
+```sh
+python3 scripts/aec setup --dry-run --mode native
+python3 scripts/aec setup --dry-run --mode core-developer-trio
+python3 scripts/aec setup --dry-run --mode core-skills --skill ponytail
+```
+
+`core-skills` accepts only exact names in `manifest.json`. AEC checks the pinned source, upstream license metadata, external store location, and client-path conflicts before native setup writes. A selected external skill is fetched only after the user selected that profile. Download failures or a later filesystem failure are reported as `PARTIAL`; the result lists installed skills and the failure. Third-party payloads and retained license files stay under the per-user external skill store, outside the AEC checkout and release. No client is preferred: the profile continues to use the current Codex, Claude, and shared Agent integration paths. See [Core skills and setup profiles](CORE_SKILLS.md) for responsibilities and rights boundaries.
 
 The storage and registration boundaries are:
 
@@ -42,6 +62,18 @@ The source checkout, client profiles, mutable state, and Graphify storage have s
 - Writable `CODEX_HOME/agents` and `CLAUDE_CONFIG_DIR/agents` locations if native worker profiles are part of setup.
 - A filesystem and account that can create directory symlinks. Windows may require Developer Mode or the symlink privilege.
 - Codex or another compatible client already installed if you want to use the configured instructions and skill links.
+
+## Verification and test output
+
+Run project checks through AEC when working on AEC itself:
+
+```sh
+python3 scripts/aec doctor
+python3 scripts/aec skill check
+python3 scripts/aec test run --cwd . -- python3 -m unittest discover -s tests -p 'test_*.py' -q
+```
+
+`aec test run` records each run under the AEC runtime state directory and reports the exact `stdout.log` and `stderr.log` paths. Each stream is retained up to 8 MiB; excess output is drained but not retained. The run record includes stored/total byte counts, exit code, timeout state, and cleanup result. Logs can contain paths or test data; review and redact them before sharing.
 
 Portability evidence is revision-specific. See the [AEC support matrix](portability/SUPPORT_MATRIX.md) for each operating-system/Python pair, client status, and the exact hosted run. A successful job on an earlier commit does not verify the current working tree or a user's local filesystem and client configuration.
 

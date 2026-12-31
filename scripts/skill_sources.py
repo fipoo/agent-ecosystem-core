@@ -1,5 +1,6 @@
 """Resolve trusted local skill folders and public GitHub skill-folder links."""
 from pathlib import PurePosixPath
+import json
 import re
 import shutil
 import stat
@@ -180,6 +181,32 @@ def apply_local_patches(source, patches):
                 text = text.replace(before, after, 1)
             elif after not in text:
                 raise ValueError("recorded skill text adaptation no longer matches its source")
+        elif kind == "set-frontmatter-field":
+            field, value = patch.get("field"), patch.get("value")
+            if (field not in {"name", "description"} or not isinstance(value, str)
+                    or not value.strip() or "\n" in value or "\r" in value):
+                raise ValueError("recorded skill frontmatter field adaptation is malformed")
+            parts = text.split("---", 2)
+            if len(parts) != 3 or parts[0].strip():
+                raise ValueError("recorded skill frontmatter field adaptation is malformed")
+            pattern = re.compile(rf"(?m)^({re.escape(field)}:[ \t]*)([^\r\n]*?)[ \t]*$")
+            matches = list(pattern.finditer(parts[1]))
+            if len(matches) != 1 or matches[0].group(2).strip(" '\"") in {">", "|", ">-", "|-", ">+", "|+"}:
+                raise ValueError("recorded skill frontmatter field is missing, duplicated, or block-valued")
+            line = f"{field}: {json.dumps(value, ensure_ascii=False)}"
+            header = pattern.sub(lambda _match: line, parts[1], count=1)
+            text = parts[0] + "---" + header + "---" + parts[2]
+        elif kind == "set-yaml-field":
+            field, value = patch.get("field"), patch.get("value")
+            if (field != "display_name" or not isinstance(value, str)
+                    or not value.strip() or "\n" in value or "\r" in value):
+                raise ValueError("recorded skill YAML field adaptation is malformed")
+            pattern = re.compile(rf"(?m)^([ \t]*){re.escape(field)}:[ \t]*([^\r\n]*?)[ \t]*$")
+            matches = list(pattern.finditer(text))
+            if len(matches) != 1:
+                raise ValueError("recorded skill YAML field is missing or duplicated")
+            line = f"{matches[0].group(1)}{field}: {json.dumps(value, ensure_ascii=False)}"
+            text = pattern.sub(lambda _match: line, text, count=1)
         elif kind == "insert-after-frontmatter":
             content = patch.get("content")
             parts = text.split("---", 2)

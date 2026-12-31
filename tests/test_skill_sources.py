@@ -167,6 +167,45 @@ class SkillSourceTests(unittest.TestCase):
             self.assertEqual(content.count('# Demo'), 1)
             self.assertIn('Updated body', content)
 
+    def test_sets_skill_metadata_fields_without_embedding_upstream_text(self):
+        with tempfile.TemporaryDirectory() as temp:
+            skill = Path(temp)
+            (skill / 'agents').mkdir()
+            (skill / 'SKILL.md').write_text(
+                '---\nname: upstream-name\n'
+                'description: Upstream description fixture.\n---\n\n# Upstream fixture\n')
+            (skill / 'agents/openai.yaml').write_text('display_name: "Upstream fixture"\n')
+            patches = [
+                {'file': 'SKILL.md', 'kind': 'set-frontmatter-field',
+                 'field': 'name', 'value': 'aec-local-name'},
+                {'file': 'SKILL.md', 'kind': 'set-frontmatter-field',
+                 'field': 'description', 'value': 'AEC-authored routing description.'},
+                {'file': 'agents/openai.yaml', 'kind': 'set-yaml-field',
+                 'field': 'display_name', 'value': 'AEC Local Display'},
+            ]
+            apply_local_patches(skill, patches)
+            apply_local_patches(skill, patches)
+            manifest = (skill / 'SKILL.md').read_text()
+            display = (skill / 'agents/openai.yaml').read_text()
+            self.assertIn('name: "aec-local-name"\n', manifest)
+            self.assertIn('description: "AEC-authored routing description."\n', manifest)
+            self.assertIn('# Upstream fixture', manifest)
+            self.assertEqual(display, 'display_name: "AEC Local Display"\n')
+
+    def test_extract_copies_root_repository_license_into_selected_skill_folder(self):
+        with tempfile.TemporaryDirectory() as temp:
+            archive_path = Path(temp) / 'source.zip'
+            destination = Path(temp) / 'installed-skill'
+            with zipfile.ZipFile(archive_path, 'w') as archive:
+                archive.writestr('upstream-commit/LICENSE', 'MIT License\n')
+                archive.writestr(
+                    'upstream-commit/skills/demo/SKILL.md',
+                    '---\nname: demo\ndescription: A useful test skill.\n---\n\n# Demo\n',
+                )
+            extract_skill_archive(archive_path, 'skills/demo', destination)
+            self.assertEqual((destination / 'LICENSE').read_text(), 'MIT License\n')
+            self.assertTrue((destination / 'SKILL.md').is_file())
+
     def test_parses_https_github_skill_folder_link(self):
         source = parse_github_tree_url(
             'https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/brainstorming'
