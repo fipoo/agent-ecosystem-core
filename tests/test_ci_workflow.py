@@ -21,8 +21,13 @@ class HostedCiWorkflowTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIn(command, linux_matrix)
 
+        install = linux_matrix.index("name: Install Git and Python")
         self.assertLess(
-            linux_matrix.index("name: Install Python"),
+            install,
+            linux_matrix.index("uses: actions/checkout@v7"),
+        )
+        self.assertLess(
+            install,
             linux_matrix.index("name: Run unit and portability suite"),
         )
 

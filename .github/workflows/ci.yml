@@ -66,11 +66,11 @@ jobs:
     container:
       image: ${{ matrix.image }}
     steps:
+      - name: Install Git and Python
+        run: ${{ matrix.install }}
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Install Python
-        run: ${{ matrix.install }}
       - name: Run unit and portability suite
         run: python3 -m unittest discover -s tests -p 'test_*.py' -v
       - name: Compile Python sources
