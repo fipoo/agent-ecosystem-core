@@ -7,7 +7,7 @@
 
 ## Skill inventory and procedure audit
 
-The active router catalog has 38 skills: 16 AEC-owned procedures and 22 external procedures. The router has 40 explicit trigger rule names; unavailable names are listed separately below. Procedure bodies were inspected in place for headings, length, input/output/failure structure, and neighboring responsibility. The ledger keeps no external procedure text. Body footprint values are computed from the local SKILL.md files; headings and word counts describe structure and size only, not client activation or task quality. AEC does not automatically load these bodies; route metadata remains advice for the active client.
+At this ledger checkpoint, the developer workspace exposed 38 skills: 16 AEC-owned procedures and 22 external procedures. This is a host inventory snapshot, not the AEC source payload or a count guaranteed on clean checkouts. The router has 40 explicit trigger rule names; unavailable names are listed separately below. Procedure bodies were inspected in place for headings, length, input/output/failure structure, and neighboring responsibility. The ledger keeps no external procedure text. Body footprint values are computed from the local SKILL.md files; headings and word counts describe structure and size only, not client activation or task quality. AEC does not automatically load these bodies; route metadata remains advice for the active client.
 
 A router hit is not activation. Current AEC rules keep provider, model, skill loading, tools, and permissions client-owned. For external components, the original source/revision/license stays in the relevant registry; the local routing table stores only task cues and boundary metadata.
 

@@ -13,6 +13,7 @@ from skill_routing_benchmark import (
     benchmark_ecosystem_sectors,
     evaluate_matrix, run_benchmark, run_paired_benchmark, summarize,
 )
+from skill_router import route_task
 
 
 class SkillRoutingBenchmarkTests(unittest.TestCase):
@@ -78,7 +79,14 @@ class SkillRoutingBenchmarkTests(unittest.TestCase):
             {"id": "missing", "skill": "reverse-engineer-anything", "kind": "unavailable",
              "prompt": "Use reverse-engineer-anything for this task."},
         ])
-        self.assertEqual(result["catalog_skill_count"], 38)
+        # Client and third-party skill inventories vary by host. Verify the
+        # names shipped by AEC, rather than pinning the host-specific total.
+        inventory = route_task(ROOT, "Read the installed skill inventory for routing evaluation.", include_catalog=True)
+        catalog_names = {item.get("name") for item in inventory.get("skill_catalog", [])}
+        shipped_skill_names = {path.parent.name for path in (ROOT / "skills").glob("*/SKILL.md") if path.is_file()}
+        self.assertTrue(shipped_skill_names.issubset(catalog_names), sorted(shipped_skill_names - catalog_names))
+        shipped_skill_count = len(shipped_skill_names)
+        self.assertGreaterEqual(result["catalog_skill_count"], shipped_skill_count)
         self.assertEqual(result["positive_recall"], 1.0)
         self.assertEqual(result["no_route_ask_client_rate"], 1.0)
         self.assertEqual(result["unavailable_ask_client_rate"], 1.0)

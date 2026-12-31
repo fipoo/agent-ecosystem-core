@@ -44,7 +44,7 @@ flowchart TD
 
 ## Inventory and routing matrix
 
-The active catalog contains 38 discoverable skills: 16 AEC-owned and 22 external. The full skill and manifest-component inventory, routing examples, phase, rights scope, neighbor boundaries, body sizes, and existing test mapping are in AEC_SKILL_COVERAGE_LEDGER.md. It records metadata and structural counts only; external skill text is not copied into AEC.
+The developer-workspace catalog snapshot at this benchmark checkpoint contained 38 discoverable skills: 16 AEC-owned and 22 external. A clean source checkout does not include the external skill bodies and may expose a smaller catalog. The full skill and manifest-component inventory, routing examples, phase, rights scope, neighbor boundaries, body sizes, and existing test mapping are in AEC_SKILL_COVERAGE_LEDGER.md. It records metadata and structural counts only; external skill text is not copied into AEC.
 
 The frozen synthetic corpus has 185 prompts:
 - 96 positive cases: all 96 routed to an available expected skill.
@@ -82,7 +82,7 @@ For paired rendered-context medians across the eight scenarios, baseline median 
 
 A separate 100-sample full run measured warm route, cold CLI, and hook stages. Cold CLI p95 was 223.33–240.50 ms across the eight prompts; its p99 maximum was 258.30 ms. The hook p95 was 50.72–55.66 ms and p99 was 52.04–57.17 ms. The hook fixture supplied a synthetic READY/CURRENT Graphify preflight; this excludes the native Graphify subprocess. Rendered hook output ranged from 76 to 118 words and 846 to 1,599 bytes, below the 120-word and 6,000-character limits.
 
-Current catalog discovery p95 was 8.07 ms for 38 skills and 57.42 ms for a synthetic 256-skill catalog. Selected-root routing ran 100 samples with one catalog opened per route at 1 root and 6,400 samples at 64 isolated roots; p95 was 8.74 ms and 8.63 ms respectively, with zero cross-root recommendations.
+Catalog discovery p95 on the 38-skill developer-workspace snapshot was 8.07 ms, and 57.42 ms for a synthetic 256-skill catalog. Selected-root routing ran 100 samples with one catalog opened per route at 1 root and 6,400 samples at 64 isolated roots; p95 was 8.74 ms and 8.63 ms respectively, with zero cross-root recommendations.
 
 ## Synthetic AEC-sector workloads
 
