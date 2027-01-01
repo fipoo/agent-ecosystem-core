@@ -991,6 +991,9 @@ def main():
    sq.add_argument('name'); sq.add_argument('--dry-run',action='store_true')
    continue
   q.add_argument('--dry-run',action='store_true'); q.add_argument('--profile',choices=['auto','minimal','standard','enterprise'],default='auto'); q.add_argument('path',nargs='?',default='.')
+  if c=='setup':
+   q.add_argument('--mode',choices=('native','core-developer-trio','core-skills'),help='choose Native AEC, the Core Developer Trio, or exact registered external skills; an interactive terminal prompts when omitted')
+   q.add_argument('--skill',action='append',default=[],metavar='NAME',help='exact registered external skill name; repeat with --mode core-skills')
   if c=='uninstall': q.add_argument('--confirm',action='store_true',help='confirm removal of AEC-managed files and CLI')
   if c=='adopt': q.add_argument('--read-only',action='store_true',help='inspect without writing project files or registry state')
   if c=='update': q.add_argument('--source',help='trusted local AEC release directory'); q.add_argument('--force',action='store_true',help='overwrite reviewed local conflicts')
@@ -1281,6 +1284,26 @@ def main():
   if bad_claude:problems.append('AEC global skill links invalid for Claude clients: '+', '.join(bad_claude))
   print(json.dumps({'os':platform.platform(),'python':sys.version.split()[0],'tools':tools(),'root':str(ROOT),'codex_global_instructions':str(g),'skills':len(sources),'excluded_unregistered_skills':unregistered,'codex_skill_links':sum((skills/s.name).is_symlink() for s in sources),'codex_legacy_skill_dir':str(skills),'codex_global_skill_dir':str(user_skills),'codex_global_skill_links':sum((user_skills/s.name).is_symlink() for s in sources),'claude_skill_dir':str(CLAUDE_HOME/'skills'),'claude_global_skill_links':sum((CLAUDE_HOME/'skills'/s.name).is_symlink() for s in sources),'problems':problems},indent=2)); return 1 if problems else 0
  if c in ('setup','sync'):
+  setup_mode=None; setup_skills=[]; selected_skills_preview=None
+  if c=='setup':
+   sys.path.insert(0,str(ROOT/'scripts'))
+   from setup_profiles import resolve_setup_profile
+   metadata=readj(ROOT/'manifest.json',{}).get('components',[])
+   registered_external_names=sorted({item.get('name') for item in metadata
+       if isinstance(item,dict) and item.get('type')=='skill'
+       and item.get('distribution_scope')=='local_external' and isinstance(item.get('name'),str)})
+   try:
+    setup_mode,setup_skills=resolve_setup_profile(
+        a.mode,a.skill,interactive=sys.stdin.isatty(),
+        registered_external_names=registered_external_names)
+   except ValueError as e:
+    print('AEC setup selection refused: '+str(e),file=sys.stderr); return 2
+   if setup_skills:
+    try:
+     from skill_manager import install_registered_skills
+     selected_skills_preview=install_registered_skills(ROOT,H,setup_skills,dry_run=True)
+    except (OSError,UnicodeError,ValueError) as e:
+     print('AEC selected-skill preflight refused before setup writes: '+str(e),file=sys.stderr); return 2
   if not a.dry_run:
    STATE_ROOT.mkdir(parents=True,exist_ok=True)
    config_seed=ROOT/'defaults/config.toml'
@@ -1319,7 +1342,33 @@ def main():
     r['chat_memory']={'status':'ERROR','message':str(e)}
     print('AEC chat memory setup failed: '+str(e),file=sys.stderr)
     print(json.dumps(r,indent=2)); return 3
-  print(json.dumps(r,indent=2)); return 3 if r.get('status')=='BLOCKED' or r.get('graphify_parent',{}).get('status')=='BLOCKED' or r.get('skill_routing',{}).get('status') in {'BLOCKED','PARTIAL'} or r.get('native_usage_meter',{}).get('status') in {'BLOCKED','PARTIAL'} or r.get('agent_profiles',{}).get('status') in {'BLOCKED','PARTIAL'} else 0
+  if c=='setup':
+   r['setup_profile']={'mode':setup_mode,'selected_external_skills':setup_skills,
+                       'third_party_payloads':'not included in AEC source or release'}
+   if setup_skills and r.get('status')!='BLOCKED':
+    try:
+     from skill_manager import install_registered_skills, sync_catalog
+     if a.dry_run:
+      installed=selected_skills_preview
+     else:
+      installed=install_registered_skills(
+          ROOT,H,setup_skills,
+          backup_fn=lambda paths,label: backup(
+              [*paths,STATE_ROOT/'reports/SKILLS_CATALOG.md'],label,
+              resolve_external_skills_home(ROOT).parent/'backups'))
+      if installed.get('status') in {'ADDED_ALL','UNCHANGED'}:
+       try:
+        installed['catalog_synced']=str(sync_catalog(ROOT,H))
+       except (OSError,ValueError) as e:
+        installed['catalog_sync_warning']=str(e)
+     r['selected_external_skills']=installed
+    except (OSError,UnicodeError,ValueError) as e:
+     r['selected_external_skills']={'status':'PARTIAL','error':str(e),
+                                     'requested':setup_skills,'completed':[],
+                                    'external_store':str(resolve_external_skills_home(ROOT))}
+   elif setup_skills:
+    r['selected_external_skills']={'status':'NOT_RUN','reason':'native setup is BLOCKED'}
+  print(json.dumps(r,indent=2)); return 3 if r.get('status')=='BLOCKED' or r.get('graphify_parent',{}).get('status')=='BLOCKED' or r.get('skill_routing',{}).get('status') in {'BLOCKED','PARTIAL'} or r.get('native_usage_meter',{}).get('status') in {'BLOCKED','PARTIAL'} or r.get('agent_profiles',{}).get('status') in {'BLOCKED','PARTIAL'} or r.get('selected_external_skills',{}).get('status') in {'PARTIAL','ROLLED_BACK'} else 0
  if c=='status':
   d=readj(REG,{'requirements':[]}); print(f"AEC 1.0.0 | requirements {len(d['requirements'])} | checkpoint {d.get('checkpoint')}"); return 0
  if c=='update':

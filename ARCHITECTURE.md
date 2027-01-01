@@ -12,7 +12,7 @@ The orchestration contract is advisory and fail-closed on relevant ambiguity. Pr
 
 Composition preserves the trust hierarchy: user intent and project instructions govern; AEC policy sets the integration and rights boundary; selected skill instructions apply only to their task scope. Third-party instructions cannot change a component's owner, license, notices, project scope, or permission boundary. When guidance conflicts, do not silently combine it; stop the affected recommendation and let the active client resolve the conflict. This policy guides the client and does not make AEC a runtime enforcement layer.
 
-`manifest.json` separates skill distribution scope from rights scope: every skill must explicitly declare a recognized rights class, using `unresolved` where evidence is incomplete. `aec_bundle` is eligible for local AEC release/update payloads only after per-skill rights evidence passes. `aec_local_only` can be linked and routed from the selected checkout while its payload stays out of AEC packages and update ownership; unresolved rights remain pending. `local_external` can be linked and routed on that machine but stays out of AEC packages and any AEC license grant. For these external entries the manifest keeps provenance and rights metadata only; third-party skill bodies, licenses, and supporting files live in per-user data outside the AEC checkout. `aec setup` integrates only AEC-owned bundle and local-only skills. `aec skill add`, update, and remove keep added skill payloads and their backups in the external user-data store, while client profiles link to that location. Recursive source-tree scans do not add every directory to a release or client catalog; unregistered local skills are excluded, and existing client links to them are reported for review. These labels describe integration only; rights review still determines whether a component's license and source evidence are adequate.
+`manifest.json` separates skill distribution scope from rights scope: every skill must explicitly declare a recognized rights class, using `unresolved` where evidence is incomplete. `aec_bundle` is eligible for local AEC release/update payloads only after per-skill rights evidence passes. `aec_local_only` can be linked and routed from the selected checkout while its payload stays out of AEC packages and update ownership; unresolved rights remain pending. `local_external` can be linked and routed on that machine but stays out of AEC packages and any AEC license grant. For these external entries the manifest keeps provenance and rights metadata only; third-party skill bodies, licenses, and supporting files live in per-user data outside the AEC checkout. The default `aec setup` profile is Native AEC and installs only AEC-owned bundle and local-only skills. Two opt-in profiles can add exact, pinned `local_external` entries while keeping their payload and notices outside the checkout and release. `aec skill add`, update, and remove keep added skill payloads and their backups in the external user-data store, while client profiles link to that location. Recursive source-tree scans do not add every directory to a release or client catalog; unregistered local skills are excluded, and existing client links to them are reported for review. These labels describe integration only; rights review still determines whether a component's license and source evidence are adequate.
 
 ## Prompt-to-solution flow
 
@@ -527,6 +527,39 @@ flowchart TD
 
 `scan` reports classification and evidence without writing project files. Its `project_lifecycle` is `FRESH` only for an existing empty selected directory; any existing project content is `CONTINUING`, including unregistered or unfamiliar work. A registered but missing target remains continuing but has `workspace_available=false`; an unregistered missing target is `UNRESOLVED` because it may be mistyped or unmounted. `init` refuses a non-empty target and copies AEC scaffolding only; it does not invent product requirements or write application code. Fresh product work captures user-approved requirements and acceptance evidence before implementation. Continuing work reads canonical instructions, memory, and handoff before changes; `adopt` adds missing AEC files only to the selected existing root. `adopt --read-only` and `--dry-run` do not write. A normal `init` or `adopt` ensures one marked AEC memory habit in the selected project's `AGENTS.md`; existing user text and file mode are preserved. Repeating adoption does not duplicate the block. Partial or duplicated markers are rejected, and symlinked `AGENTS.md` files are left untouched with a message. The operation then records the selected project in `registry/projects.json`. Graphify root registration remains explicit. `audit` evaluates the supplied project and returns its result; it does not automatically traverse all registered paths. To seed an older registered project, explicitly rerun `aec adopt PATH` for that project.
 
+### Native and optional external skill setup
+
+AEC setup exposes three profiles: `native`, `core-developer-trio`, and `core-skills`. A terminal with no explicit `--mode` gets the guided three-choice prompt; a noninteractive invocation without a mode uses `native`. The choice itself authorizes that setup profile, so the flow does not pause for a second confirmation. All profiles retain the existing Codex, Claude, and shared Agent integration paths; no client is selected as preferred.
+
+Before native setup writes, a selected external profile validates every exact registered name, pinned GitHub revision, license/rights metadata, destination, and client-link conflict. `--dry-run` reports those paths and sources without downloading. For an applied profile, native AEC setup completes first, then selected third-party sources are fetched and staged outside the checkout. Upstream license files remain with their skill. The AEC state registry records source, revision, rights, AEC-authored metadata overrides, and installed-file hashes; clients receive links to the external store. A failure reports `PARTIAL` and the completed names instead of describing the selection as complete. Native AEC skills work independently from third-party availability. AEC's `aec-quality-assurance` remains the task-close acceptance owner; the optional third-party `verification-before-completion` skill is an aid, not a replacement.
+
+```mermaid
+flowchart TD
+    U["User runs aec setup"] --> M{"Explicit --mode?"}
+    M -->|No, terminal| P["Prompt exactly three profiles"]
+    M -->|No, noninteractive| N["Use Native AEC"]
+    M -->|native| N
+    P -->|1| N
+    P -->|2| T["Select pinned Core Developer Trio"]
+    P -->|3| S["Select exact registered names"]
+    M -->|core-developer-trio| T
+    M -->|core-skills| S
+    S --> V["Validate names, rights, pins, store and client paths"]
+    T --> V
+    V -->|invalid or conflict| X["Stop before setup writes; preserve existing data"]
+    V -->|valid; dry-run| D["Report sources and paths; do not download"]
+    V -->|valid; selected by user| A["Complete Native AEC setup"]
+    N --> A
+    A -->|native| R["Report native setup"]
+    A -->|external skills selected| G["Fetch exact pinned upstreams"]
+    G --> E["Install payload and retain license outside AEC"]
+    E --> L["Link current shared Agent, Codex and Claude paths"]
+    L --> Q["Report installed names and evidence"]
+    G -->|fetch or install failure| F["Report PARTIAL and completed names"]
+```
+
+See [Core skills and setup profiles](docs/CORE_SKILLS.md) for exact commands, skill responsibilities, and provenance boundaries.
+
 ### Skill add, update, and remove
 
 `aec skill list` inventories AEC bundle components, AEC-local-only skills, separately scoped local external skills, lifecycle-managed additions, and discovered client-external skills, with content integrity and client-link state. `aec skill check` is a read-only monitor: it returns `HEALTHY` or `ATTENTION`, and a nonzero exit when managed content, skill format, registry presence, or AEC links need attention; its `rights_review` separately reports included-package blockers and all pending rights. Client-external skill files are checked for basic format but are not hashed or mutated. AEC-local-only and local-external copies can remain linked/routable while their payloads are omitted from AEC release/update payloads. Neither command proves semantic quality or client activation.
@@ -669,7 +702,7 @@ For image work, the AEC image-generation skill routes through the image tool act
 | `installation/registry.json` | Acceptance requirements, dependencies, evidence, and requirement states | AEC installation workflow; report generation reads it |
 | `installation/quality-assessment.json` | Criterion definitions, outcomes, evidence references, review metadata, and gates | Quality assessment workflow |
 | `installation/quality-score.json` | Latest calculated score, criterion results, and acceptance gates | `aec quality` |
-| `installation/skills.json` | Managed skill source link, hashes, and timestamps | `aec skill add|update|remove|update-all` |
+| `installation/skills.json` | Managed skill source link, pins, rights metadata, AEC-authored metadata overrides, hashes, and timestamps | `aec setup --mode core-developer-trio|core-skills` and `aec skill add|update|remove|update-all` |
 | `installation/managed-files.json` | Hash baseline for AEC-managed installation files | AEC update/install maintenance |
 | `registry/projects.json` | Explicitly registered project paths and selected profile/classification | `aec init` and `aec adopt` |
 | `backups/<timestamp>/` | Copies or symlink targets plus a manifest for supported AEC-managed changes | Backup, skill, quality migration/refresh, and update flows |
@@ -688,7 +721,7 @@ AEC's registries and configuration are file-backed. JSON writes that update mana
 
 | Command family | Reads | Writes | Refusal or limit |
 |---|---|---|---|
-| `setup`, `sync`, `doctor` | AEC config, manifest, schema, global instruction and skill links | `setup`/`sync` may reconcile AEC-managed client files; `doctor` is diagnostic | Reports missing or invalid links; does not prove session activation |
+| `setup`, `sync`, `doctor` | AEC config, manifest, schema, global instruction and skill links; selected external upstreams for opt-in setup | `setup`/`sync` reconcile native AEC client files; the two selected external setup profiles may add pinned skill copies in external user data; `doctor` is diagnostic | Selection preflights exact names, rights, source pins, store, and conflicts; external fetch/write failures report `PARTIAL`; no setup proves live client activation |
 | `subagent model list` | Relevant Codex/Claude user settings and profiles, Codex custom catalog JSON, Claude agent definitions and process/settings environment; Codex app-server model/list; GET requests to default Ollama/LM Studio loopback endpoints | None | Claude account picker is not queried; Codex catalog does not guarantee entitlement or worker compatibility; local runtime discovery covers only supported endpoints |
 | `scan <path>` | Only the supplied project path and local registry for classification | None | Missing or non-directory path returns an error |
 | `init <path>` | Supplied path and selected template | Project template files and project registry | Refuses non-empty target |

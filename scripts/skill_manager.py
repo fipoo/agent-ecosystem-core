@@ -249,10 +249,27 @@ def client_external_evidence_context(root, name, skill_path):
     return _client_external_evidence_context(name, skill_path, registry_path, state)
 
 
-def _links(home, name):
-    return [resolve_agents_skills_home(home) / name,
-            resolve_codex_home(home) / "skills" / name,
-            resolve_claude_config_dir(home) / "skills" / name]
+def _client_targets(clients=None):
+    if clients is None or clients == "all":
+        return ("codex", "claude")
+    if isinstance(clients, str):
+        clients = (clients,)
+    if not isinstance(clients, (list, tuple, set)):
+        raise ValueError("client targets must be Codex, Claude, or both")
+    selected = tuple(dict.fromkeys(clients))
+    if not selected or any(name not in {"codex", "claude"} for name in selected):
+        raise ValueError("client targets must be Codex, Claude, or both")
+    return selected
+
+
+def _links(home, name, clients=None):
+    selected = _client_targets(clients)
+    links = [resolve_agents_skills_home(home) / name]
+    if "codex" in selected:
+        links.append(resolve_codex_home(home) / "skills" / name)
+    if "claude" in selected:
+        links.append(resolve_claude_config_dir(home) / "skills" / name)
+    return links
 
 
 def _current_hashes(skill_dir):
@@ -721,7 +738,7 @@ def sync_catalog(root, home):
     return path
 
 
-def manage(root, home, operation, name=None, source=None, dry_run=False, confirm=False, force=False, backup_fn=None, source_reference=None):
+def manage(root, home, operation, name=None, source=None, dry_run=False, confirm=False, force=False, backup_fn=None, source_reference=None, clients=None, local_patches=None, external_metadata=None):
     root = Path(root).resolve(); home = Path(home).resolve()
     aec_skill_root = root / "skills"
     registry_path, state = _state(root)
@@ -734,7 +751,7 @@ def manage(root, home, operation, name=None, source=None, dry_run=False, confirm
     dest = _managed_skill_path(root, name)
     skill_root = dest.parent
     source_tree_copy = aec_skill_root / name
-    links = _links(home, name)
+    links = _links(home, name, clients)
     tracked = name in state["managed"]
 
     if dest != source_tree_copy and (source_tree_copy.exists() or source_tree_copy.is_symlink()):
@@ -832,13 +849,21 @@ def manage(root, home, operation, name=None, source=None, dry_run=False, confirm
                 link.parent.mkdir(parents=True, exist_ok=True)
                 if not link.exists() and not link.is_symlink():
                     link.symlink_to(dest, target_is_directory=True); created_links.append(link)
-            state["managed"][name] = {**state["managed"].get(name, {}),
+            managed_entry = {**state["managed"].get(name, {}),
                                       "distribution_scope": _component_distribution_scopes(root).get(name, "local_external"),
                                       "rights_scope": _skill_component_metadata(root).get(name, {}).get(
                                           "rights_scope", state["managed"].get(name, {}).get("rights_scope", "unresolved")),
                                       "source": source_reference or str(src),
                                       "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                                       "files": _current_hashes(dest)}
+            if local_patches is not None:
+                managed_entry["local_patches"] = local_patches
+            if external_metadata is not None:
+                allowed_metadata = {key: external_metadata[key] for key in
+                                    ("license", "source_revision", "rights_holder", "rights_review_status")
+                                    if key in external_metadata}
+                managed_entry.update(allowed_metadata)
+            state["managed"][name] = managed_entry
             _atomic_json(registry_path, state)
         except Exception:
             for link in created_links:
@@ -890,6 +915,146 @@ def manage(root, home, operation, name=None, source=None, dry_run=False, confirm
             result["cleanup_warning"] = cleanup_warning
         return result
     raise ValueError("unknown skill operation")
+
+
+def install_registered_skills(root, home, names, clients=None, dry_run=False, backup_fn=None):
+    """Install selected pinned third-party skills from AEC provenance metadata.
+
+    Callers select registered names only. Payloads are fetched from their pinned
+    upstream and stored outside the AEC checkout in the per-user skill store.
+    """
+    root = Path(root).resolve()
+    home = Path(home).resolve()
+    selected_clients = _client_targets(clients)
+    if isinstance(names, str):
+        names = (names,)
+    if not isinstance(names, (list, tuple)) or not names:
+        raise ValueError("select one or more registered external skill names")
+    if any(not isinstance(name, str) or not NAME_RE.fullmatch(name) for name in names):
+        raise ValueError("external skill names must use exact lowercase registered names")
+    if len({name.casefold() for name in names}) != len(names):
+        raise ValueError("external skill selection contains duplicate names")
+
+    metadata = _skill_component_metadata(root)
+    registry_path, state = _state(root)
+    prepared = []
+    existing = []
+    missing_sources = {}
+    for name in names:
+        component = metadata.get(name)
+        if not isinstance(component, dict) or component.get("distribution_scope") != "local_external":
+            raise ValueError(f"{name} is not an exact registered local_external skill")
+        revision = component.get("source_revision")
+        source = component.get("source")
+        if (component.get("rights_scope") != "third_party"
+                or component.get("rights_review_status") != "upstream_license_retained"
+                or not component.get("rights_holder") or not component.get("license")
+                or not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision)
+                or not _source_matches_revision(source, revision)):
+            raise ValueError(f"{name} lacks verified pinned upstream/license metadata")
+        from skill_sources import parse_github_tree_url
+        try:
+            _, _, source_ref, _ = parse_github_tree_url(source)
+        except ValueError as exc:
+            raise ValueError(f"{name} has an unsupported pinned upstream source") from exc
+        if source_ref != revision:
+            raise ValueError(f"{name} source revision does not match its pinned URL")
+
+        destination = _managed_skill_path(root, name)
+        links = _links(home, name, selected_clients)
+        link_conflicts = [str(link) for link in links if _link_status(link, destination) == "conflict"]
+        if link_conflicts:
+            raise ValueError(f"{name} has conflicting client skill paths; preserved: " + ", ".join(link_conflicts))
+        entry = state["managed"].get(name)
+        if destination.exists() or destination.is_symlink():
+            if destination.is_symlink() or not destination.is_dir() or not isinstance(entry, dict):
+                raise ValueError(f"{name} already exists as an unmanaged or unsafe skill; preserved")
+            if entry.get("source") != source:
+                raise ValueError(f"{name} is managed from a different source; preserved")
+            integrity = _external_skill_integrity(destination, entry.get("files", {}))
+            if integrity.get("status") != "clean":
+                raise ValueError(f"{name} has local edits or integrity changes; preserved")
+            existing.append((name, destination, links))
+            prepared.append({"name": name, "status": "UNCHANGED", "source": source,
+                             "license": component["license"], "rights_holder": component["rights_holder"]})
+        else:
+            missing_sources[name] = source
+            prepared.append({"name": name, "status": "WILL_INSTALL", "source": source,
+                             "license": component["license"], "rights_holder": component["rights_holder"]})
+
+    if dry_run:
+        return {"status": "DRY_RUN", "skills": prepared, "clients": list(selected_clients),
+                "external_store": str(_managed_skill_path(root, names[0]).parent),
+                "network_requested": False}
+
+    linked = []
+    for name, destination, links in existing:
+        missing_links = [link for link in links if _link_status(link, destination) == "missing"]
+        if not missing_links:
+            linked.append({"name": name, "status": "UNCHANGED"})
+            continue
+        if backup_fn:
+            backup_fn([*missing_links, registry_path], "skill-setup-link-" + name)
+        created = []
+        try:
+            for link in missing_links:
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(destination, target_is_directory=True)
+                created.append(link)
+        except OSError as exc:
+            for link in reversed(created):
+                if link.is_symlink() and link.resolve() == destination.resolve():
+                    link.unlink()
+            return {"status": "PARTIAL", "skills": linked, "failed_skill": name,
+                    "error": str(exc), "created_links": [str(path) for path in created]}
+        linked.append({"name": name, "status": "LINKED", "links": [str(path) for path in created]})
+
+    if not missing_sources:
+        return {"status": "UNCHANGED", "skills": prepared, "clients": list(selected_clients),
+                "linked": linked, "external_store": str(_managed_skill_path(root, names[0]).parent)}
+
+    from skill_sources import materialize_github_skills
+    with tempfile.TemporaryDirectory(prefix="aec-core-skills-") as staging:
+        resolved = materialize_github_skills(missing_sources, Path(staging) / "downloads")
+        for name, source_dir in resolved.items():
+            component = metadata[name]
+            local_patches = component.get("setup_patches", [])
+            if local_patches:
+                from skill_sources import apply_local_patches
+                apply_local_patches(source_dir, local_patches)
+            files_source, manifest_name, files = _skill_files(source_dir)
+            if manifest_name != name:
+                raise ValueError(f"upstream SKILL.md name {manifest_name!r} does not match {name!r}")
+            if not any(path.name.casefold() in {"license", "license.txt", "license.md", "copying"}
+                       and path.is_file() and not path.is_symlink() and path.stat().st_size > 0
+                       for _, path in files):
+                raise ValueError(f"{name} upstream archive did not retain a license file")
+            resolved[name] = files_source
+        for name, source_dir in resolved.items():
+            preview = manage(root, home, "add", name, source_dir, dry_run=True,
+                             source_reference=missing_sources[name], clients=selected_clients)
+            if preview.get("status") != "DRY_RUN":
+                raise ValueError(f"{name} install preflight did not return DRY_RUN")
+        installed = []
+        try:
+            for name, source_dir in resolved.items():
+                installed.append(manage(root, home, "add", name, source_dir,
+                                        backup_fn=backup_fn,
+                                        source_reference=missing_sources[name],
+                                        clients=selected_clients,
+                                        local_patches=metadata[name].get("setup_patches", []),
+                                        external_metadata={
+                                            "license": metadata[name]["license"],
+                                            "source_revision": metadata[name]["source_revision"],
+                                            "rights_holder": metadata[name]["rights_holder"],
+                                            "rights_review_status": metadata[name]["rights_review_status"],
+                                        }))
+        except (OSError, ValueError) as exc:
+            return {"status": "PARTIAL", "skills": installed, "failed_skill": name,
+                    "error": str(exc), "remaining_skills": [item for item in resolved if item != name]}
+    return {"status": "ADDED_ALL", "skills": prepared, "clients": list(selected_clients),
+            "installed": list(resolved), "linked": linked,
+            "external_store": str(_managed_skill_path(root, names[0]).parent)}
 
 
 def manage_all(root, home, operation, source_root, dry_run=False, force=False, backup_fn=None):

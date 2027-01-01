@@ -221,7 +221,6 @@ class TemplateTests(unittest.TestCase):
         coordinator_sources = [
             ROOT/'core/ENGINEERING_RULES.md',
             ROOT/'ARCHITECTURE.md',
-            ROOT/'README.md',
             ROOT/'adapters/codex/README.md',
             ROOT/'adapters/claude/README.md',
             ROOT/'templates/minimal/AGENTS.md',
@@ -272,11 +271,11 @@ class TemplateTests(unittest.TestCase):
         for phrase in ('depth 1', 'native default', 'path::symbol', 'same-file symbol', 'task-matching node seed', '--json', 'truncation state'):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, graph_docs)
-        readme = (ROOT/'README.md').read_text(encoding="utf-8").lower()
-        self.assertIn('stdout.log', readme)
-        self.assertIn('stderr.log', readme)
-        self.assertIn('8 mib per stream', readme)
-        self.assertIn('excess output is drained but not retained', readme)
+        install = (ROOT/'docs/INSTALLATION.md').read_text(encoding="utf-8").lower()
+        for phrase in ('stdout.log', 'stderr.log', '8 mib',
+                       'excess output is drained but not retained'):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, install)
 
     def test_graphify_cli_gate_blocks_when_missing_without_auto_install(self):
         core=(ROOT/'core/ENGINEERING_RULES.md').read_text(encoding="utf-8").lower()
@@ -372,16 +371,22 @@ class TemplateTests(unittest.TestCase):
     def test_readme_starts_with_plain_language_orientation_and_quick_start(self):
         readme=(ROOT/'README.md').read_text(encoding="utf-8")
         lower=readme.lower()
-        self.assertLess(readme.index('## What AEC does'), 1200)
-        self.assertLess(readme.index('## Quick start'), readme.index('## Useful commands'))
+        headings=['## Core Features','## How It Works','## Quick Start','## Installation Guide',
+                  '## Benchmarks & Verification','## Supported Platforms','## Documentation',
+                  '## License & Development Status']
+        positions=[readme.index(heading) for heading in headings]
+        self.assertEqual(positions, sorted(positions))
+        self.assertLess(positions[0], 500)
+        self.assertLess(len(readme), 6000)
         for phrase in [
-            '## What AEC does',
-            '## Quick start',
-            '## How a request flows',
-            'The active AI client controls its model, provider, skill activation, tools, account access, and permissions.',
+            '## Core Features',
+            '## Quick Start',
+            '## Installation Guide',
+            'The active coding client chooses the model, loads skills, and controls its tools and permissions.',
             'python3 scripts/aec doctor',
-            'python3 scripts/aec scan /path/to/project',
-            'docs/architecture-updates/INDEX.md',
+            'core-developer-trio',
+            'core-skills',
+            'docs/CORE_SKILLS.md',
             'docs/INSTALLATION.md',
         ]:
             with self.subTest(phrase=phrase):
@@ -398,9 +403,9 @@ class TemplateTests(unittest.TestCase):
         index_text=index.read_text(encoding="utf-8")
         record_text=record.read_text(encoding="utf-8")
         graphify_record_text=graphify_record.read_text(encoding="utf-8")
-        self.assertIn('[System architecture parent](ARCHITECTURE.md)', readme_text)
+        self.assertIn('[System architecture and Mermaid flows](ARCHITECTURE.md)', readme_text)
         self.assertIn('[Architecture update index](docs/architecture-updates/INDEX.md)', readme_text)
-        self.assertIn('[GSFI-05 update and Mermaid](docs/architecture-updates/2026-12-31-aec-graphify-incremental-isolation.md)', readme_text)
+        self.assertIn('[Core skills and setup profiles](docs/CORE_SKILLS.md)', readme_text)
         self.assertIn('AEC change, test, and documentation lifecycle', parent_text)
         self.assertIn('Incremental shard refresh and isolation', parent_text)
         self.assertIn('flowchart TD', parent_text)
@@ -408,6 +413,7 @@ class TemplateTests(unittest.TestCase):
                         parent_text.index('Refresh affected AEC Graphify sources'))
         self.assertIn('[Open update record](2026-12-29-aec-rules-lifecycle.md)', index_text)
         self.assertIn('[Open update record](2026-12-31-aec-graphify-incremental-isolation.md)', index_text)
+        self.assertIn('[Open update record](2027-01-01-aec-guided-skill-setup.md)', index_text)
         for phrase in ('AEC-RULES-01', 'AEC-RULES-06', 'Mermaid delta', 'Graphify evidence',
                        'Hosted CI', 'NO_NEW_COMPONENTS', 'Next action', '```mermaid'):
             with self.subTest(phrase=phrase):
@@ -416,9 +422,16 @@ class TemplateTests(unittest.TestCase):
                        'Hosted CI', 'NO_NEW_COMPONENTS', '```mermaid'):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, graphify_record_text)
+        setup_record=ROOT/'docs/architecture-updates/2027-01-01-aec-guided-skill-setup.md'
+        setup_text=setup_record.read_text(encoding='utf-8')
+        for phrase in ('core-developer-trio', 'core-skills', '19/19', 'Graphify', 'Hosted CI', '```mermaid'):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, setup_text)
+        setup_index_target='[Open update record](2027-01-01-aec-guided-skill-setup.md)'
+        self.assertIn(setup_index_target,index_text)
         for owner, markdown in ((readme, readme_text), (parent, parent_text),
                                 (index, index_text), (record, record_text),
-                                (graphify_record, graphify_record_text)):
+                                (graphify_record, graphify_record_text), (setup_record, setup_text)):
             for target in re.findall(r'\[[^]]*\]\(([^)]+)\)', markdown):
                 if target.startswith(('http:', 'https:', '#', 'mailto:')):
                     continue
