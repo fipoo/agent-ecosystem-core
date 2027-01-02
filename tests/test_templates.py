@@ -379,7 +379,7 @@ class TemplateTests(unittest.TestCase):
         self.assertLess(positions[0], 500)
         prose_only=re.sub(r'(?ms)^```mermaid\s*\n.*?^```$', '', readme)
         self.assertLess(len(prose_only), 6000)
-        self.assertLess(len(readme), 16000)
+        self.assertLess(len(readme), 17500)
         for phrase in [
             '## Core Features',
             '## Quick Start',
@@ -402,6 +402,7 @@ class TemplateTests(unittest.TestCase):
         mermaid_record=ROOT/'docs/architecture-updates/2027-01-01-aec-readme-mermaid-overview.md'
         split_record=ROOT/'docs/architecture-updates/2027-01-02-aec-mermaid-map-splitting.md'
         connection_record=ROOT/'docs/architecture-updates/2027-01-02-aec-mermaid-panel-connections.md'
+        contrast_record=ROOT/'docs/architecture-updates/2027-01-02-aec-mermaid-arrow-contrast.md'
         readme=ROOT/'README.md'
         readme_text=readme.read_text(encoding="utf-8")
         parent_text=parent.read_text(encoding="utf-8")
@@ -423,6 +424,7 @@ class TemplateTests(unittest.TestCase):
         self.assertIn('[Open update record](2027-01-01-aec-readme-mermaid-overview.md)', index_text)
         self.assertIn('[Open update record](2027-01-02-aec-mermaid-map-splitting.md)', index_text)
         self.assertIn('[Open update record](2027-01-02-aec-mermaid-panel-connections.md)', index_text)
+        self.assertIn('[Open update record](2027-01-02-aec-mermaid-arrow-contrast.md)', index_text)
         for phrase in ('AEC-RULES-01', 'AEC-RULES-06', 'Mermaid delta', 'Graphify evidence',
                        'Hosted CI', 'NO_NEW_COMPONENTS', 'Next action', '```mermaid'):
             with self.subTest(phrase=phrase):
@@ -455,11 +457,17 @@ class TemplateTests(unittest.TestCase):
                        'NO_NEW_COMPONENTS', 'Next action', '```mermaid'):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, connection_text)
+        contrast_text=contrast_record.read_text(encoding='utf-8')
+        for phrase in ('AEC-DIAGRAM-05', 'white canvas', '#FFFFFF', '#2563EB',
+                       'All 13 Mermaid panels', 'Mermaid delta', 'Graphify state/hash/query',
+                       'Hosted CI', 'NO_NEW_COMPONENTS', 'Next action', '```mermaid'):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, contrast_text)
         for owner, markdown in ((readme, readme_text), (parent, parent_text),
                                 (index, index_text), (record, record_text),
                                 (graphify_record, graphify_record_text), (setup_record, setup_text),
                                 (mermaid_record, mermaid_text), (split_record, split_text),
-                                (connection_record, connection_text)):
+                                (connection_record, connection_text), (contrast_record, contrast_text)):
             for target in re.findall(r'\[[^]]*\]\(([^)]+)\)', markdown):
                 if target.startswith(('http:', 'https:', '#', 'mailto:')):
                     continue
@@ -484,7 +492,14 @@ class TemplateTests(unittest.TestCase):
             self.assertIn("fontSize: '18px'",diagram)
             node_count=len(re.findall(r'\b[A-Z][A-Z0-9_]*\s*\[',diagram))
             self.assertLessEqual(node_count,14, f'diagram {diagram_index} has {node_count} nodes')
-            self.assertLessEqual(len(diagram),1100, f'diagram {diagram_index} is too large')
+            self.assertLessEqual(len(diagram),1200, f'diagram {diagram_index} is too large')
+            self.assertIn("background: '#FFFFFF'", diagram,
+                          f'diagram {diagram_index} must render on white in all host themes')
+            self.assertIn("lineColor: '#2563EB'", diagram,
+                          f'diagram {diagram_index} must use the shared bright-blue edge color')
+            self.assertIn('linkStyle default stroke:#2563EB,stroke-width:2.5px;', diagram,
+                          f'diagram {diagram_index} must explicitly style every connection')
+            self.assertNotIn('linkStyle default stroke:#334155', diagram)
 
         before,connections,gate,route,work,closeout=blocks[:6]
         native='\n'.join(blocks[6:9])
@@ -494,7 +509,7 @@ class TemplateTests(unittest.TestCase):
         self.assertIn('P3 --> P4',connections)
         self.assertIn('P4["4 Intent and SHARED_SHORTLIST"] --> P5',connections)
         self.assertIn('P5["5 Work mode"] --> P6',connections)
-        self.assertIn('linkStyle default stroke:#334155,stroke-width:2.5px;',connections)
+        self.assertIn('linkStyle default stroke:#2563EB,stroke-width:2.5px;',connections)
         for panel in range(7,14):
             with self.subTest(panel=panel):
                 self.assertRegex(connections,rf'P{panel}\[".*?"\] --> P4')

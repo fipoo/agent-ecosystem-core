@@ -30,13 +30,13 @@ Register a root with `python3 scripts/aec graph register /path/to/project`; `pyt
 
 Panel 1 compares the old summary with AEC's gates. Panel 2 connects panels 3–6 and routes panels 7–13 to the shared shortlist in panel 4. The client controls activation.
 
-**Arrows:** dark slate `#334155`, 2.5px in panel 2. **Colors:** phases blue `#DBEAFE`; Graphify teal `#CCFBF1`; work/AEC purple `#EDE9FE`; managed pink `#FCE7F3`; client orange `#FFEDD5`; decisions amber `#FEF3C7`; QA green `#DCFCE7`; blockers red `#FFE4E6`; before gray `#F1F5F9`.
+**Canvas/arrows:** white `#FFFFFF`; blue `#2563EB` links, 2.5px in all panels. **Node fills:** phases `#DBEAFE`; Graphify `#CCFBF1`; AEC/work `#EDE9FE`; managed `#FCE7F3`; client `#FFEDD5`; decisions `#FEF3C7`; QA `#DCFCE7`; blockers `#FFE4E6`; before `#F1F5F9`.
 
 ### 1. Before and after
 
 ```mermaid
 ---
-config: {theme: base, themeVariables: {fontSize: '18px'}}
+config: {theme: base, themeVariables: {fontSize: '18px', background: '#FFFFFF', lineColor: '#2563EB'}}
 ---
 flowchart LR
 subgraph BEFORE["BEFORE — broad summary"]
@@ -46,6 +46,7 @@ subgraph AFTER["AFTER — explicit AEC gates"]
  A1["Graphify first"] --> A2["Route intent and skills"] --> A3["Choose work mode"] --> A4["Verify each task"] --> A5["Refresh graph and report"]
 end
 AFTER --> NEXT["Follow the connection map in panel 2"]
+linkStyle default stroke:#2563EB,stroke-width:2.5px;
 classDef cBefore fill:#F1F5F9,stroke:#64748B;
 classDef cGraph fill:#CCFBF1,stroke:#0F766E;
 classDef cWork fill:#EDE9FE,stroke:#6D28D9;
@@ -58,7 +59,7 @@ class A2,A3,A4,NEXT cWork;
 
 ```mermaid
 ---
-config: {theme: base, themeVariables: {fontSize: '18px'}}
+config: {theme: base, themeVariables: {fontSize: '18px', background: '#FFFFFF', lineColor: '#2563EB'}}
 ---
 flowchart TB
 P1["1 Before/after context"] -.-> P3["3 Graphify gate"]
@@ -86,14 +87,14 @@ class P6 cQA;
 class P7,P8,P9 cAEC;
 class P10,P11,P12 cManaged;
 class P13 cClient;
-linkStyle default stroke:#334155,stroke-width:2.5px;
+linkStyle default stroke:#2563EB,stroke-width:2.5px;
 ```
 
 ### 3. Graphify gate
 
 ```mermaid
 ---
-config: {theme: base, themeVariables: {fontSize: '18px'}}
+config: {theme: base, themeVariables: {fontSize: '18px', background: '#FFFFFF', lineColor: '#2563EB'}}
 ---
 flowchart TB
 U["User request"] --> ROOT["Resolve selected project root"] --> CLI{"Graphify CLI and root registration available?"}
@@ -103,6 +104,7 @@ READY -->|yes| RULES["Read canonical instructions"] --> NEXT["Continue to panel 
 READY -->|no| REFRESH["Bounded native refresh and requery"] --> RECHECK{"Now complete and current?"}
 RECHECK -->|yes| RULES
 RECHECK -->|no| PARTIAL["Keep PARTIAL/BLOCKED; no grounded claim"]
+linkStyle default stroke:#2563EB,stroke-width:2.5px;
 classDef cGraph fill:#CCFBF1,stroke:#0F766E;
 classDef cDecision fill:#FEF3C7,stroke:#A16207;
 classDef cWork fill:#EDE9FE,stroke:#6D28D9;
@@ -117,13 +119,14 @@ class BLOCK,PARTIAL cBlocked;
 
 ```mermaid
 ---
-config: {theme: base, themeVariables: {fontSize: '18px'}}
+config: {theme: base, themeVariables: {fontSize: '18px', background: '#FFFFFF', lineColor: '#2563EB'}}
 ---
 flowchart TB
 RULES["Canonical project instructions"] --> INTENT["Compact intent packet"] --> PHASE["Match task phase and scope"] --> CANDIDATES["Eligible AEC and external skills"]
 CANDIDATES --> SHARED_SHORTLIST["SHARED_SHORTLIST<br/>ranked, deduplicated, max 5"] --> CLIENT{"Client activates a recommendation?"}
 CLIENT -->|yes| GUIDANCE["Apply scoped guidance"] --> WORK["Continue to panel 5"]
 CLIENT -->|no or unknown| BASE["Use user, project, and AEC rules"] --> WORK
+linkStyle default stroke:#2563EB,stroke-width:2.5px;
 classDef cWork fill:#EDE9FE,stroke:#6D28D9;
 classDef cDecision fill:#FEF3C7,stroke:#A16207;
 classDef cQA fill:#DCFCE7,stroke:#15803D;
@@ -138,7 +141,7 @@ class BASE cNeutral;
 
 ```mermaid
 ---
-config: {theme: base, themeVariables: {fontSize: '18px'}}
+config: {theme: base, themeVariables: {fontSize: '18px', background: '#FFFFFF', lineColor: '#2563EB'}}
 ---
 flowchart TB
 PLAN["Coordinator sets owners, dependencies, and acceptance"] --> MODE{"Task shape and live capacity?"}
@@ -146,6 +149,7 @@ MODE -->|small or coupled| SOLO["Coordinator-only"] --> WORK["Authorized work"]
 MODE -->|dependent| SEQ["Sequential; accept each before next"] --> WORK
 MODE -->|independent and available| PACKET["Bounded packet: graph, sources, scope, owner, tests"] --> DISPATCH["Native dispatch; max 3 workers"] --> PROPOSAL["Worker returns findings and test proposal"] --> RECONCILE["Coordinator reconciles; proposal is not a test result"] --> WORK
 WORK --> NEXT["Verify in panel 6"]
+linkStyle default stroke:#2563EB,stroke-width:2.5px;
 classDef cWork fill:#EDE9FE,stroke:#6D28D9;
 classDef cDecision fill:#FEF3C7,stroke:#A16207;
 class PLAN,SOLO,SEQ,PACKET,DISPATCH,PROPOSAL,RECONCILE,WORK,NEXT cWork;
@@ -156,7 +160,7 @@ class MODE cDecision;
 
 ```mermaid
 ---
-config: {theme: base, themeVariables: {fontSize: '18px'}}
+config: {theme: base, themeVariables: {fontSize: '18px', background: '#FFFFFF', lineColor: '#2563EB'}}
 ---
 flowchart TB
 WORK["Authorized work"] --> QA["Coordinator runs required checks and verifies acceptance"] --> PASS{"Task passes?"}
@@ -166,6 +170,7 @@ MORE -->|yes| PLAN["Prepare the next item under panel 5"] --> WORK
 MORE -->|no| REFRESH["Refresh affected Graphify sources"] --> QUERY["Focused query; check primary sources"] --> READY{"Evidence complete and graph current?"}
 READY -->|yes| RESULT["Report verified result and next action"]
 READY -->|no| PARTIAL["PARTIAL/BLOCKED: record reason; no successor"]
+linkStyle default stroke:#2563EB,stroke-width:2.5px;
 classDef cWork fill:#EDE9FE,stroke:#6D28D9;
 classDef cQA fill:#DCFCE7,stroke:#15803D;
 classDef cDecision fill:#FEF3C7,stroke:#A16207;
@@ -181,12 +186,13 @@ class PARTIAL cBlocked;
 
 ```mermaid
 ---
-config: {theme: base, themeVariables: {fontSize: '18px'}}
+config: {theme: base, themeVariables: {fontSize: '18px', background: '#FFFFFF', lineColor: '#2563EB'}}
 ---
 flowchart TB
 DISC["Discover"] --> A1["aec-project-discovery"] & A2["aec-context-efficiency"]
 DESIGN["Design"] --> A3["aec-product-requirements"] & A4["aec-architecture"] & A5["aec-engineering-governance"] & A6["aec-security-performance"]
 A1 & A2 & A3 & A4 & A5 & A6 --> SHARED_SHORTLIST["SHARED_SHORTLIST<br/>panel 4"]
+linkStyle default stroke:#2563EB,stroke-width:2.5px;
 classDef cPhase fill:#DBEAFE,stroke:#1D4ED8;
 classDef cAEC fill:#EDE9FE,stroke:#6D28D9;
 classDef cDecision fill:#FEF3C7,stroke:#A16207;
@@ -199,13 +205,14 @@ class SHARED_SHORTLIST cDecision;
 
 ```mermaid
 ---
-config: {theme: base, themeVariables: {fontSize: '18px'}}
+config: {theme: base, themeVariables: {fontSize: '18px', background: '#FFFFFF', lineColor: '#2563EB'}}
 ---
 flowchart TB
 BUILD["Build"] --> A7["aec-implementation"]
 VERIFY["Verify"] --> A8["aec-quality-assurance"] & A9["aec-release-readiness"]
 UI["UI and media"] --> A10["aec-uiux-browser"] & A11["aec-image-generation"]
 A7 & A8 & A9 & A10 & A11 --> SHARED_SHORTLIST["SHARED_SHORTLIST<br/>panel 4"]
+linkStyle default stroke:#2563EB,stroke-width:2.5px;
 classDef cPhase fill:#DBEAFE,stroke:#1D4ED8;
 classDef cAEC fill:#EDE9FE,stroke:#6D28D9;
 classDef cDecision fill:#FEF3C7,stroke:#A16207;
@@ -218,12 +225,13 @@ class SHARED_SHORTLIST cDecision;
 
 ```mermaid
 ---
-config: {theme: base, themeVariables: {fontSize: '18px'}}
+config: {theme: base, themeVariables: {fontSize: '18px', background: '#FFFFFF', lineColor: '#2563EB'}}
 ---
 flowchart TB
 PLATFORM["Platform"] --> A12["aec-dev-environment"] & A13["aec-linux-diagnostics"] & A14["aec-desktop-bridge"]
 SPECIAL["Specialist"] --> A15["aec-career-profile"] & A16["aec-skill-gap"]
 A12 & A13 & A14 & A15 & A16 --> SHARED_SHORTLIST["SHARED_SHORTLIST<br/>panel 4"]
+linkStyle default stroke:#2563EB,stroke-width:2.5px;
 classDef cPhase fill:#DBEAFE,stroke:#1D4ED8;
 classDef cAEC fill:#EDE9FE,stroke:#6D28D9;
 classDef cDecision fill:#FEF3C7,stroke:#A16207;
@@ -236,12 +244,13 @@ class SHARED_SHORTLIST cDecision;
 
 ```mermaid
 ---
-config: {theme: base, themeVariables: {fontSize: '18px'}}
+config: {theme: base, themeVariables: {fontSize: '18px', background: '#FFFFFF', lineColor: '#2563EB'}}
 ---
 flowchart TB
 PLAN["Plan"] --> E1["brainstorming"] & E2["writing-plans"] & E3["executing-plans"] & E4["dispatching-parallel-agents"] & E5["subagent-driven-development"] & E6["using-git-worktrees"] & E7["using-superpowers"]
 VERIFY["Finish"] --> E8["finishing-a-development-branch"]
 E1 & E2 & E3 & E4 & E5 & E6 & E7 & E8 --> SHARED_SHORTLIST["SHARED_SHORTLIST<br/>panel 4"]
+linkStyle default stroke:#2563EB,stroke-width:2.5px;
 classDef cPhase fill:#DBEAFE,stroke:#1D4ED8;
 classDef cManaged fill:#FCE7F3,stroke:#BE185D;
 classDef cDecision fill:#FEF3C7,stroke:#A16207;
@@ -254,12 +263,13 @@ class SHARED_SHORTLIST cDecision;
 
 ```mermaid
 ---
-config: {theme: base, themeVariables: {fontSize: '18px'}}
+config: {theme: base, themeVariables: {fontSize: '18px', background: '#FFFFFF', lineColor: '#2563EB'}}
 ---
 flowchart TB
 DEBUG["Debug and build"] --> E9["diagnosing-superpowers"] & E10["mattpocock-diagnosing-bugs"] & E11["ponytail"] & E12["systematic-debugging"] & E13["test-driven-development"]
 REVIEW["Review and verify"] --> E14["receiving-code-review"] & E15["requesting-code-review"] & E16["verification-before-completion"]
 E9 & E10 & E11 & E12 & E13 & E14 & E15 & E16 --> SHARED_SHORTLIST["SHARED_SHORTLIST<br/>panel 4"]
+linkStyle default stroke:#2563EB,stroke-width:2.5px;
 classDef cPhase fill:#DBEAFE,stroke:#1D4ED8;
 classDef cManaged fill:#FCE7F3,stroke:#BE185D;
 classDef cDecision fill:#FEF3C7,stroke:#A16207;
@@ -272,13 +282,14 @@ class SHARED_SHORTLIST cDecision;
 
 ```mermaid
 ---
-config: {theme: base, themeVariables: {fontSize: '18px'}}
+config: {theme: base, themeVariables: {fontSize: '18px', background: '#FFFFFF', lineColor: '#2563EB'}}
 ---
 flowchart TB
 UI["UI"] --> E17["antislop"] & E18["design-taste-frontend"]
 SKILL["Skill work"] --> E19["writing-skills"]
 DOCS["Documentation"] --> E20["technical-writing-pro-max"] & E21["readme-and-release-writer"] & E22["prose-editor"] & E23["docs-humanizer"] & E24["accuracy-verifier"]
 E17 & E18 & E19 & E20 & E21 & E22 & E23 & E24 --> SHARED_SHORTLIST["SHARED_SHORTLIST<br/>panel 4"]
+linkStyle default stroke:#2563EB,stroke-width:2.5px;
 classDef cPhase fill:#DBEAFE,stroke:#1D4ED8;
 classDef cManaged fill:#FCE7F3,stroke:#BE185D;
 classDef cDecision fill:#FEF3C7,stroke:#A16207;
@@ -291,13 +302,14 @@ class SHARED_SHORTLIST cDecision;
 
 ```mermaid
 ---
-config: {theme: base, themeVariables: {fontSize: '18px'}}
+config: {theme: base, themeVariables: {fontSize: '18px', background: '#FFFFFF', lineColor: '#2563EB'}}
 ---
 flowchart TB
 PLATFORM["Platform"] --> X1["cli-hub-meta-skill"]
 GRAPH["Graph knowledge"] --> X2["graphify"]
 CAREER["Career"] --> X3["linkedin-profile-editor"]
 X1 & X2 & X3 --> SHARED_SHORTLIST["SHARED_SHORTLIST<br/>panel 4"]
+linkStyle default stroke:#2563EB,stroke-width:2.5px;
 classDef cPhase fill:#DBEAFE,stroke:#1D4ED8;
 classDef cClient fill:#FFEDD5,stroke:#C2410C;
 classDef cDecision fill:#FEF3C7,stroke:#A16207;
@@ -357,4 +369,4 @@ AEC requires Python 3.11 or newer. Platform and client evidence is revision-spec
 
 AEC is in development preview. [Licensing](docs/LICENSING.md) records AEC rights review; external skills retain upstream terms outside the AEC payload. Setup does not grant rights or establish publication readiness.
 
-**Latest update — 2027-01-02:** [Connected, color-coded Mermaid panels](docs/architecture-updates/2027-01-02-aec-mermaid-panel-connections.md); earlier [panel split](docs/architecture-updates/2027-01-02-aec-mermaid-map-splitting.md) and [CI branch scope](docs/architecture-updates/2027-01-02-aec-preview-ci-scope.md). Push CI: `testing-ai`/`main`; PR CI: `main`. [43-skill map](docs/SKILL_ROUTING_MAP.md).
+**Latest update — 2027-01-02:** [White backgrounds and blue arrows across every Mermaid panel](docs/architecture-updates/2027-01-02-aec-mermaid-arrow-contrast.md). Earlier [panel connection map](docs/architecture-updates/2027-01-02-aec-mermaid-panel-connections.md), [panel split](docs/architecture-updates/2027-01-02-aec-mermaid-map-splitting.md), and [CI scope](docs/architecture-updates/2027-01-02-aec-preview-ci-scope.md). [43-skill map](docs/SKILL_ROUTING_MAP.md).
