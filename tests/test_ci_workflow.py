@@ -8,6 +8,24 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class HostedCiWorkflowTests(unittest.TestCase):
+    def test_automated_hosted_ci_is_scoped_to_testing_ai_and_main(self):
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        triggers = workflow.split("permissions:", 1)[0]
+        expected = (
+            "on:\n"
+            "  push:\n"
+            "    branches:\n"
+            "      - testing-ai\n"
+            "      - main\n"
+            "  pull_request:\n"
+            "    branches:\n"
+            "      - main\n"
+            "  workflow_dispatch:\n"
+        )
+        self.assertIn(expected, triggers)
+        guard = "if: ${{ github.event_name != 'workflow_dispatch' || github.ref_name == 'testing-ai' || github.ref_name == 'main' }}"
+        self.assertEqual(workflow.count(guard), 2)
+
     def test_linux_distribution_images_install_git_for_repository_benchmarks(self):
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         linux_matrix = workflow.split("  linux-distributions:", 1)[1]

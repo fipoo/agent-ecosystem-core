@@ -2,7 +2,12 @@ name: AEC portability
 
 on:
   push:
+    branches:
+      - testing-ai
+      - main
   pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -11,6 +16,7 @@ permissions:
 jobs:
   native:
     name: ${{ matrix.os }} · Python ${{ matrix.python }}
+    if: ${{ github.event_name != 'workflow_dispatch' || github.ref_name == 'testing-ai' || github.ref_name == 'main' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -54,6 +60,7 @@ jobs:
 
   linux-distributions:
     name: Linux · ${{ matrix.name }}
+    if: ${{ github.event_name != 'workflow_dispatch' || github.ref_name == 'testing-ai' || github.ref_name == 'main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
