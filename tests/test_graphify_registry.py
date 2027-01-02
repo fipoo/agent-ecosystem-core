@@ -3379,6 +3379,32 @@ digest = hashlib.md5(source.read_bytes(), usedforsecurity=False).hexdigest()
         with self.assertRaisesRegex(api.GraphifyRegistryError, r"does not support \.pdf documents"):
             api._extract_local_semantic_documents(self.project, ["paper.pdf"])
 
+    def test_local_semantic_fallback_classifies_explicit_markdown_when_detector_skips_ignored_path(self):
+        api = self.api()
+        readme = self.source_file(self.project, "README.md", "# AEC\n")
+        plan = self.source_file(
+            self.project,
+            "docs/superpowers/plans/ignored-plan.md",
+            "# Plan\n## Acceptance\n",
+        )
+        unsupported = self.source_file(self.project, "docs/paper.pdf", "not a PDF")
+        sources = {
+            "README.md": readme,
+            "docs/superpowers/plans/ignored-plan.md": plan,
+            "docs/paper.pdf": unsupported,
+        }
+        detected = {"files": {"document": [str(readme)]}}
+
+        classified, missing = api._classify_semantic_documents(
+            self.project, sources, detected,
+        )
+
+        self.assertEqual(
+            {Path(path).resolve() for path in classified["document"]},
+            {readme.resolve(), plan.resolve()},
+        )
+        self.assertEqual(missing, ["docs/paper.pdf"])
+
     def test_local_semantic_extraction_enforces_the_source_read_limit(self):
         api = self.api()
         oversized = self.project / "docs" / "oversized.md"

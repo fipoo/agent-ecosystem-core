@@ -1,11 +1,12 @@
 # AEC documentation
 
-This index groups the project guides and evidence. [README.md](../README.md) is the short feature overview, setup guide, and entry point.
+This index groups the project guides and evidence. [README.md](../README.md) is the short feature overview, installation guide, and entry point; its first diagram labels the earlier README summary as **before** and the current AEC request flow as **after**.
 
 ## Start here
 
 - [Installation guide](INSTALLATION.md) — requirements, setup profiles, platform commands, and troubleshooting.
 - [Core skills and setup profiles](CORE_SKILLS.md) — Native AEC, Core Developer Trio, exact-name selection, skill roles, and third-party boundaries.
+- [Installed skill map](SKILL_ROUTING_MAP.md) — one Mermaid node and trigger summary per enabled skill, external boundaries, and qualitative usage bands.
 - [System architecture](../ARCHITECTURE.md) — current-state Mermaid flows, component responsibilities, and failure behavior.
 - [Architecture update index](architecture-updates/INDEX.md) — dated, evidence-linked AEC changes.
 

@@ -377,7 +377,7 @@ class AECTests(unittest.TestCase):
         manifest = json.loads((self.root/'manifest.json').read_text(encoding='utf-8'))
         external = [row for row in manifest['components']
                     if row.get('type') == 'skill' and row.get('distribution_scope') == 'local_external']
-        self.assertEqual(len(external), 19)
+        self.assertEqual(len(external), 24)
         for component in external:
             with self.subTest(skill=component['name']):
                 self.assertFalse((self.root/component['path']).exists())
@@ -1578,7 +1578,7 @@ class AECTests(unittest.TestCase):
         manifest=json.loads((self.root/'manifest.json').read_text(encoding="utf-8"))
         external=[row for row in manifest['components']
                   if row.get('distribution_scope')=='local_external']
-        self.assertEqual(len(external),19)
+        self.assertEqual(len(external),24)
         for row in external:
             with self.subTest(skill=row['name']):
                 revision=row.get('source_revision','')

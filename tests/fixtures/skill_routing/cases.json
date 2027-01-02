@@ -1538,6 +1538,16 @@
       "language": "id",
       "split": "bilingual-negative",
       "prompt": "Jangan aktifkan writing-skills; ceritakan lelucon kucing saja."
+    },
+    {
+      "id": "installed-skill-mermaid-inventory-id",
+      "skill": "aec-architecture",
+      "kind": "positive",
+      "family": "architecture_skill_inventory",
+      "language": "id",
+      "split": "holdout",
+      "expected_primary": "aec-architecture",
+      "prompt": "Tolong detailkan semua skill yang sudah terinstall dan petakan setiap skill external AEC secara individual dalam diagram Mermaid sesuai struktur AEC saat ini."
     }
   ]
 }

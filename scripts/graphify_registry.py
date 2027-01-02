@@ -1718,6 +1718,66 @@ except Exception as exc:
     return {"status": "BLOCKED", "reason": last_reason, "missing_sources": requested}
 
 
+def _classify_semantic_documents(
+    root: str | Path,
+    sources: Mapping[str, Path],
+    detected: Mapping[str, Any],
+) -> tuple[dict[str, list[str]], list[str]]:
+    """Classify selected semantic sources, preserving explicit local documents.
+
+    Graphify's detector may omit an already-indexed Markdown file when an
+    ignore rule excludes it from a fresh scan. Callers pass only sources already
+    selected by the verified manifest or AEC's explicit architecture-update
+    inclusion, so a missing detector result may fall back to the deterministic
+    local-document path for supported text formats. Unsupported formats remain
+    unclassified and block publication.
+    """
+    canonical = canonical_root(root, strict=True)
+    files_by_type: dict[str, list[str]] = {"document": [], "paper": [], "image": []}
+    selected = set(sources)
+
+    files = detected.get("files", {}) if isinstance(detected, Mapping) else {}
+    if not isinstance(files, Mapping):
+        files = {}
+    for category in files_by_type:
+        values = files.get(category, [])
+        if not isinstance(values, (list, tuple)):
+            continue
+        for candidate in values:
+            if not isinstance(candidate, str) or not candidate:
+                continue
+            path = Path(candidate)
+            if not path.is_absolute():
+                path = canonical / path
+            try:
+                relative = path.resolve(strict=True).relative_to(canonical).as_posix()
+            except (OSError, RuntimeError, ValueError):
+                continue
+            if relative in selected:
+                files_by_type[category].append(str(sources[relative]))
+
+    classified = {
+        Path(value).resolve(strict=True).relative_to(canonical).as_posix()
+        for values in files_by_type.values()
+        for value in values
+    }
+    for relative, source in sources.items():
+        if relative in classified:
+            continue
+        if Path(relative).suffix.casefold() not in _LOCAL_SEMANTIC_SUFFIXES:
+            continue
+        try:
+            resolved = Path(source).resolve(strict=True)
+            if not resolved.is_relative_to(canonical) or not resolved.is_file():
+                continue
+        except (OSError, RuntimeError):
+            continue
+        files_by_type["document"].append(str(resolved))
+        classified.add(relative)
+
+    return files_by_type, sorted(selected - classified)
+
+
 def _merge_cached_semantic_documents(
     root: Path,
     staged_output: Path,
@@ -1796,6 +1856,7 @@ try:
         raise SystemExit(0)
     sys.path.insert(0, str(aec_scripts))
     from graphify_registry import (
+        _classify_semantic_documents,
         _LOCAL_SEMANTIC_EXTRACTOR_PROMPT,
         _extract_local_semantic_documents,
         _semantic_refresh_links,
@@ -1942,21 +2003,9 @@ try:
             raise SystemExit(0)
 
     detected = detect(root, cache_root=out)
-    selected_by_type = {"document": [], "paper": [], "image": []}
-    for category in selected_by_type:
-        for candidate in detected.get("files", {}).get(category, []):
-            candidate_path = Path(candidate)
-            if not candidate_path.is_absolute():
-                candidate_path = root / candidate_path
-            try:
-                rel = candidate_path.resolve(strict=True).relative_to(root).as_posix()
-            except (OSError, ValueError):
-                continue
-            if rel in sources:
-                selected_by_type[category].append(str(sources[rel]))
-    classified = {Path(value).resolve(strict=True).relative_to(root).as_posix() for values in selected_by_type.values() for value in values}
-    if classified != set(sources):
-        result("BLOCKED", reason="Graphify detector did not classify every changed semantic source", missing_sources=sorted(set(sources) - classified))
+    selected_by_type, unclassified = _classify_semantic_documents(root, sources, detected)
+    if unclassified:
+        result("BLOCKED", reason="Graphify detector and local fallback did not classify every changed semantic source", missing_sources=unclassified)
         raise SystemExit(0)
     manifest_files = _stamped_manifest_files(selected_by_type, extraction, root)
     stamped = set()

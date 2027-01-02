@@ -377,12 +377,14 @@ class TemplateTests(unittest.TestCase):
         positions=[readme.index(heading) for heading in headings]
         self.assertEqual(positions, sorted(positions))
         self.assertLess(positions[0], 500)
-        self.assertLess(len(readme), 6000)
+        prose_only=re.sub(r'(?ms)^```mermaid\s*\n.*?^```$', '', readme)
+        self.assertLess(len(prose_only), 6000)
+        self.assertLess(len(readme), 16000)
         for phrase in [
             '## Core Features',
             '## Quick Start',
             '## Installation Guide',
-            'The active coding client chooses the model, loads skills, and controls its tools and permissions.',
+            'The client chooses the model and controls skill loading, tools, permissions, and worker capacity.',
             'python3 scripts/aec doctor',
             'core-developer-trio',
             'core-skills',
@@ -397,6 +399,7 @@ class TemplateTests(unittest.TestCase):
         index=ROOT/'docs/architecture-updates/INDEX.md'
         record=ROOT/'docs/architecture-updates/2026-12-29-aec-rules-lifecycle.md'
         graphify_record=ROOT/'docs/architecture-updates/2026-12-31-aec-graphify-incremental-isolation.md'
+        mermaid_record=ROOT/'docs/architecture-updates/2027-01-01-aec-readme-mermaid-overview.md'
         readme=ROOT/'README.md'
         readme_text=readme.read_text(encoding="utf-8")
         parent_text=parent.read_text(encoding="utf-8")
@@ -414,6 +417,7 @@ class TemplateTests(unittest.TestCase):
         self.assertIn('[Open update record](2026-12-29-aec-rules-lifecycle.md)', index_text)
         self.assertIn('[Open update record](2026-12-31-aec-graphify-incremental-isolation.md)', index_text)
         self.assertIn('[Open update record](2027-01-01-aec-guided-skill-setup.md)', index_text)
+        self.assertIn('[Open update record](2027-01-01-aec-readme-mermaid-overview.md)', index_text)
         for phrase in ('AEC-RULES-01', 'AEC-RULES-06', 'Mermaid delta', 'Graphify evidence',
                        'Hosted CI', 'NO_NEW_COMPONENTS', 'Next action', '```mermaid'):
             with self.subTest(phrase=phrase):
@@ -429,15 +433,66 @@ class TemplateTests(unittest.TestCase):
                 self.assertIn(phrase, setup_text)
         setup_index_target='[Open update record](2027-01-01-aec-guided-skill-setup.md)'
         self.assertIn(setup_index_target,index_text)
+        mermaid_text=mermaid_record.read_text(encoding='utf-8')
+        for phrase in ('AEC-MERMAID-README-01', 'Mermaid delta', 'Graphify state/hash/query',
+                       'Hosted CI', 'NO_NEW_COMPONENTS', 'Next action', '```mermaid'):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, mermaid_text)
         for owner, markdown in ((readme, readme_text), (parent, parent_text),
                                 (index, index_text), (record, record_text),
-                                (graphify_record, graphify_record_text), (setup_record, setup_text)):
+                                (graphify_record, graphify_record_text), (setup_record, setup_text),
+                                (mermaid_record, mermaid_text)):
             for target in re.findall(r'\[[^]]*\]\(([^)]+)\)', markdown):
                 if target.startswith(('http:', 'https:', '#', 'mailto:')):
                     continue
                 path=target.split('#',1)[0]
                 if path:
                     self.assertTrue((owner.parent/path).exists(), f'{owner}: {target}')
+
+    def test_readme_has_three_connected_skill_mermaid_views(self):
+        readme=(ROOT/'README.md').read_text(encoding='utf-8')
+        blocks=re.findall(r'(?ms)^```mermaid\s*\n(.*?)^```$',readme)
+        self.assertEqual(len(blocks),3)
+        flow,native,external=blocks
+        phases=('PH_DISC','PH_DESIGN','PH_PLAN','PH_BUILD','PH_VERIFY',
+                'PH_UI','PH_PLATFORM','PH_GRAPH','PH_CAREER','PH_SKILL','PH_DOCS')
+        for diagram_index,diagram in enumerate(blocks):
+            for anchor in (*phases,'SHARED_SHORTLIST'):
+                with self.subTest(diagram=diagram_index,anchor=anchor):
+                    self.assertIn(anchor,diagram)
+        self.assertIn('Graphify CLI graph',flow)
+        self.assertIn('Coordinator verifies acceptance',flow)
+        self.assertIn('BEFORE — earlier README',flow)
+        self.assertIn('AFTER — current AEC orchestration flow',flow)
+        self.assertIn('Graphify CLI available and root registered?',flow)
+        self.assertIn('bounded native refresh',flow)
+        self.assertIn('documentation',readme.lower())
+        self.assertIn('maximum five recommendations',flow)
+        self.assertIn('at most three native workers',flow)
+        self.assertIn('More task-list items?',flow)
+        self.assertIn('PARTIAL/BLOCKED',flow)
+        self.assertIn('AEC source-tree skills — 16',native)
+        self.assertIn('AEC-managed external skills — 24',external)
+        self.assertIn('Client-external skills — 3',external)
+        skills=(
+            'aec-architecture','aec-career-profile','aec-context-efficiency','aec-desktop-bridge',
+            'aec-dev-environment','aec-engineering-governance','aec-image-generation',
+            'aec-implementation','aec-linux-diagnostics','aec-product-requirements',
+            'aec-project-discovery','aec-quality-assurance','aec-release-readiness',
+            'aec-security-performance','aec-skill-gap','aec-uiux-browser',
+            'antislop','brainstorming','design-taste-frontend','diagnosing-superpowers',
+            'dispatching-parallel-agents','executing-plans','finishing-a-development-branch',
+            'mattpocock-diagnosing-bugs','ponytail','receiving-code-review',
+            'requesting-code-review','subagent-driven-development','systematic-debugging',
+            'test-driven-development','using-git-worktrees','using-superpowers',
+            'verification-before-completion','writing-plans','writing-skills',
+            'technical-writing-pro-max','readme-and-release-writer','prose-editor',
+            'docs-humanizer','accuracy-verifier',
+            'cli-hub-meta-skill','graphify','linkedin-profile-editor',
+        )
+        for skill in skills:
+            with self.subTest(skill=skill):
+                self.assertEqual(native.count(skill)+external.count(skill),1)
 
     def test_aec_architecture_skill_has_task_specific_evidence_handoff(self):
         skill=(ROOT/'skills/aec-architecture/SKILL.md').read_text(encoding="utf-8").lower()

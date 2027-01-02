@@ -1159,6 +1159,31 @@ class SkillRouterTests(unittest.TestCase):
 
         self.assertEqual(result["recommendations"][0]["name"], "mattpocock-diagnosing-bugs")
 
+    def test_matt_routes_intermittent_test_diagnosis_but_not_routine_test_runs(self):
+        project = self.root / "matt-flaky-test-routing"
+        project.mkdir()
+        self.add_skills("mattpocock-diagnosing-bugs", "systematic-debugging", "aec-quality-assurance")
+
+        diagnoses = (
+            "One test flakes intermittently and I do not know why; help me trace the cause.",
+            "Tesnya kadang gagal dan belum ketemu penyebabnya.",
+        )
+        routine = recommend_skills(
+            project,
+            "Run the unit tests after this code change and confirm they pass.",
+            (self.skills,),
+        )
+
+        for prompt in diagnoses:
+            with self.subTest(prompt=prompt):
+                diagnosis = recommend_skills(project, prompt, (self.skills,))
+                self.assertEqual(
+                    diagnosis["recommendations"][0]["name"], "mattpocock-diagnosing-bugs"
+                )
+        self.assertNotIn("mattpocock-diagnosing-bugs", [
+            item["name"] for item in routine["recommendations"]
+        ])
+
     def test_qa_closeout_survives_five_skill_cap_with_many_competing_matches(self):
         project = self.root / "qa-closeout-skill-cap"
         project.mkdir()
@@ -1320,6 +1345,40 @@ class SkillRouterTests(unittest.TestCase):
                 result = recommend_skills(project, prompt, (self.skills,))
                 names = [item["name"] for item in result["recommendations"]]
                 self.assertEqual(names[0], "aec-context-efficiency")
+
+    def test_existing_skill_usage_map_routes_architecture_and_keeps_qa_review_distinct(self):
+        project = self.root / "existing-skill-usage-map-routing"
+        project.mkdir()
+        self.add_skills(
+            "aec-architecture", "aec-quality-assurance", "aec-skill-gap",
+            "aec-uiux-browser", "design-taste-frontend",
+        )
+
+        map_prompts = (
+            "Create a Mermaid map of the existing AEC skills and estimate their likelihood of use.",
+            "Buat Mermaid peta skill AEC yang ada dan jelaskan peluang terpakainya.",
+            "tolong beb bikin kan mermaid dari skill existing dan chance terpakai nya bagaimana",
+            "Tolong detailkan semua skill yang sudah terinstall dan petakan setiap skill external AEC secara individual dalam diagram Mermaid sesuai struktur AEC saat ini.",
+            "Map every installed skill and each external skill individually in the current AEC Mermaid architecture.",
+        )
+        for prompt in map_prompts:
+            with self.subTest(prompt=prompt):
+                result = recommend_skills(project, prompt, (self.skills,))
+                names = [item["name"] for item in result["recommendations"]]
+                self.assertEqual(names[:1], ["aec-architecture"])
+                self.assertNotIn("aec-uiux-browser", names)
+                self.assertNotIn("design-taste-frontend", names)
+
+        qa_review = recommend_skills(
+            project, "Review existing skills and verify the routing accuracy.", (self.skills,)
+        )
+        qa_names = [item["name"] for item in qa_review["recommendations"]]
+        self.assertEqual(qa_names[:1], ["aec-quality-assurance"])
+        self.assertNotIn("aec-architecture", qa_names)
+
+        unrelated = recommend_skills(project, "What is the sum of seven and eight?", (self.skills,))
+        self.assertEqual(unrelated["status"], "ASK_CLIENT")
+        self.assertEqual(unrelated["recommendations"], [])
 
     def test_plain_code_review_routes_to_qa(self):
         project = self.root / "plain-code-review-project"
