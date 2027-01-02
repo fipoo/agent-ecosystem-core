@@ -384,7 +384,7 @@ class TemplateTests(unittest.TestCase):
             '## Core Features',
             '## Quick Start',
             '## Installation Guide',
-            'The client chooses the model and controls skill loading, tools, permissions, and worker capacity.',
+            'the client Graphify skill is optional',
             'python3 scripts/aec doctor',
             'core-developer-trio',
             'core-skills',
@@ -400,6 +400,7 @@ class TemplateTests(unittest.TestCase):
         record=ROOT/'docs/architecture-updates/2026-12-29-aec-rules-lifecycle.md'
         graphify_record=ROOT/'docs/architecture-updates/2026-12-31-aec-graphify-incremental-isolation.md'
         mermaid_record=ROOT/'docs/architecture-updates/2027-01-01-aec-readme-mermaid-overview.md'
+        split_record=ROOT/'docs/architecture-updates/2027-01-02-aec-mermaid-map-splitting.md'
         readme=ROOT/'README.md'
         readme_text=readme.read_text(encoding="utf-8")
         parent_text=parent.read_text(encoding="utf-8")
@@ -411,6 +412,7 @@ class TemplateTests(unittest.TestCase):
         self.assertIn('[Core skills and setup profiles](docs/CORE_SKILLS.md)', readme_text)
         self.assertIn('AEC change, test, and documentation lifecycle', parent_text)
         self.assertIn('Incremental shard refresh and isolation', parent_text)
+        self.assertIn('12 compact Mermaid panels', parent_text)
         self.assertIn('flowchart TD', parent_text)
         self.assertLess(parent_text.index('Update parent, index, Mermaid record and README'),
                         parent_text.index('Refresh affected AEC Graphify sources'))
@@ -418,6 +420,7 @@ class TemplateTests(unittest.TestCase):
         self.assertIn('[Open update record](2026-12-31-aec-graphify-incremental-isolation.md)', index_text)
         self.assertIn('[Open update record](2027-01-01-aec-guided-skill-setup.md)', index_text)
         self.assertIn('[Open update record](2027-01-01-aec-readme-mermaid-overview.md)', index_text)
+        self.assertIn('[Open update record](2027-01-02-aec-mermaid-map-splitting.md)', index_text)
         for phrase in ('AEC-RULES-01', 'AEC-RULES-06', 'Mermaid delta', 'Graphify evidence',
                        'Hosted CI', 'NO_NEW_COMPONENTS', 'Next action', '```mermaid'):
             with self.subTest(phrase=phrase):
@@ -438,10 +441,16 @@ class TemplateTests(unittest.TestCase):
                        'Hosted CI', 'NO_NEW_COMPONENTS', 'Next action', '```mermaid'):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, mermaid_text)
+        split_text=split_record.read_text(encoding='utf-8')
+        for phrase in ('AEC-DIAGRAM-03', '12 smaller panels', 'Mermaid delta',
+                       'Graphify state/hash/query', 'Hosted CI', 'NO_NEW_COMPONENTS',
+                       'Next action', '```mermaid'):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, split_text)
         for owner, markdown in ((readme, readme_text), (parent, parent_text),
                                 (index, index_text), (record, record_text),
                                 (graphify_record, graphify_record_text), (setup_record, setup_text),
-                                (mermaid_record, mermaid_text)):
+                                (mermaid_record, mermaid_text), (split_record, split_text)):
             for target in re.findall(r'\[[^]]*\]\(([^)]+)\)', markdown):
                 if target.startswith(('http:', 'https:', '#', 'mailto:')):
                     continue
@@ -449,13 +458,10 @@ class TemplateTests(unittest.TestCase):
                 if path:
                     self.assertTrue((owner.parent/path).exists(), f'{owner}: {target}')
 
-    def test_readme_has_three_connected_skill_mermaid_views(self):
+    def test_readme_has_small_connected_mermaid_panels_and_complete_skill_map(self):
         readme=(ROOT/'README.md').read_text(encoding='utf-8')
         blocks=re.findall(r'(?ms)^```mermaid\s*\n(.*?)^```$',readme)
-        self.assertEqual(len(blocks),3)
-        flow,native,external=blocks
-        phases=('PH_DISC','PH_DESIGN','PH_PLAN','PH_BUILD','PH_VERIFY',
-                'PH_UI','PH_PLATFORM','PH_GRAPH','PH_CAREER','PH_SKILL','PH_DOCS')
+        self.assertEqual(len(blocks),12)
         for diagram_index,diagram in enumerate(blocks):
             style_statements=[line.strip() for line in diagram.splitlines()
                               if line.lstrip().startswith(('classDef ', 'class ', 'style '))]
@@ -466,23 +472,31 @@ class TemplateTests(unittest.TestCase):
                                     f'use parser-stable style declarations: {statement}')
                     self.assertTrue(statement.endswith(';'),
                                     f'Mermaid style declaration needs an explicit terminator: {statement}')
-            for anchor in (*phases,'SHARED_SHORTLIST'):
-                with self.subTest(diagram=diagram_index,anchor=anchor):
-                    self.assertIn(anchor,diagram)
-        self.assertIn('Graphify CLI graph',flow)
-        self.assertIn('Coordinator verifies acceptance',flow)
-        self.assertIn('BEFORE — earlier README',flow)
-        self.assertIn('AFTER — current AEC orchestration flow',flow)
-        self.assertIn('Graphify CLI available and root registered?',flow)
-        self.assertIn('bounded native refresh',flow)
+            self.assertIn("fontSize: '18px'",diagram)
+            self.assertNotIn('classDef ',diagram)
+            node_count=len(re.findall(r'\b[A-Z][A-Z0-9_]*\s*\[',diagram))
+            self.assertLessEqual(node_count,14, f'diagram {diagram_index} has {node_count} nodes')
+            self.assertLessEqual(len(diagram),1100, f'diagram {diagram_index} is too large')
+
+        before,gate,route,work,closeout=blocks[:5]
+        native='\n'.join(blocks[5:8])
+        external='\n'.join(blocks[8:12])
+        self.assertIn('BEFORE — broad summary',before)
+        self.assertIn('AFTER — explicit AEC gates',before)
+        self.assertIn('Graphify CLI and root registration available?',gate)
+        self.assertIn('Bounded native refresh and requery',gate)
+        self.assertIn('READY/CURRENT',gate)
+        self.assertIn('Compact intent packet',route)
+        self.assertIn('max 5',route)
+        self.assertIn('Client activates a recommendation?',route)
+        self.assertIn('max 3 workers',work)
+        self.assertIn('test proposal',work)
+        self.assertIn('Coordinator reconciles',work)
+        self.assertIn('Refresh affected Graphify sources',closeout)
+        self.assertIn('PARTIAL/BLOCKED',closeout)
+        for diagram in blocks[5:]:
+            self.assertIn('SHARED_SHORTLIST',diagram)
         self.assertIn('documentation',readme.lower())
-        self.assertIn('maximum five recommendations',flow)
-        self.assertIn('at most three native workers',flow)
-        self.assertIn('More task-list items?',flow)
-        self.assertIn('PARTIAL/BLOCKED',flow)
-        self.assertIn('AEC source-tree skills — 16',native)
-        self.assertIn('AEC-managed external skills — 24',external)
-        self.assertIn('Client-external skills — 3',external)
         skills=(
             'aec-architecture','aec-career-profile','aec-context-efficiency','aec-desktop-bridge',
             'aec-dev-environment','aec-engineering-governance','aec-image-generation',
@@ -502,6 +516,7 @@ class TemplateTests(unittest.TestCase):
         for skill in skills:
             with self.subTest(skill=skill):
                 self.assertEqual(native.count(skill)+external.count(skill),1)
+        self.assertEqual(len(skills),43)
 
     def test_aec_architecture_skill_has_task_specific_evidence_handoff(self):
         skill=(ROOT/'skills/aec-architecture/SKILL.md').read_text(encoding="utf-8").lower()
