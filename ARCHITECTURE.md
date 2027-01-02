@@ -58,6 +58,8 @@ The README gives the public overview in three connected Mermaid views. The first
 
 `aec graph sync` and an explicitly installed user-level schedule use the same sequential full-sweep path. A nonblocking lock in external Graphify storage refuses an overlapping sweep before it starts another child refresh; each child refresh also keeps its per-root lock. The queue begins at a compact, owner- and schema-validated cursor beside the external parent index, then rotates through sorted registered roots. AEC persists the next root before each attempt, so timeouts and repeated source races cannot keep returning every run to the same first root. Sweep-deferred roots remain visible as `BLOCKED`; the parent membership index is reconciled after the sweep. Unknown or unsafe cursor state is preserved and blocks refresh. Scheduling remains opt-in.
 
+The shared lock helper uses OS-native locking. On Windows it locks the one-byte range at offset zero with `msvcrt.locking`, including on an empty first-use file; it does not write a marker byte. This lets the OS serialize concurrent first opens without a file-write race. The [2027-01-02 update](docs/architecture-updates/2027-01-02-aec-windows-lock-first-use.md) records the failure, fix, and exact CI evidence.
+
 ```mermaid
 flowchart TD
     A[Manual sync or explicitly installed schedule] --> B[Acquire external nonblocking full-sweep lock]
@@ -769,6 +771,8 @@ Both scripts write to the ignored `images-render/` directory. A fresh clone can 
 ## AEC change, test, and documentation lifecycle
 
 This flow governs changes to AEC itself. It keeps each task tied to current Graphify evidence, the `testing-ai` branch, tests, and a concise architecture update. A blocked or incomplete check leaves the task open and the successor unprepared. A main-readiness report is evidence for review; it is not permission to update `main`.
+
+Documentation follows the same authority order: `core/ENGINEERING_RULES.md` defines the AEC contract; `README.md` gives the public feature and installation overview; this file describes current mechanisms; setup and skill guides explain their own surfaces; dated update and verification records preserve results as of their stated revision. When a dated record differs from current behavior, keep the historical result and use the current code and parent architecture for present-day behavior. Project templates stay scoped to the project they enter.
 
 The hosted portability matrix installs Git and Python before checkout in its Debian, Fedora, and Arch containers, then marks only `$GITHUB_WORKSPACE` as a safe Git directory for later benchmark reads. The exact trust step is needed because `actions/checkout` sets its safe-directory under a temporary `HOME` that the following test step does not keep. Checkout therefore preserves Git history, and the benchmark can read its candidate revision and committed baseline. Native GitHub-hosted runners already provide Git and the checkout trust configuration. This is a CI test-environment dependency; the AEC runtime does not require Git for its normal CLI or routing paths.
 

@@ -28,5 +28,5 @@ flowchart LR
 - The focused first-use lock and concurrent archive regressions passed **2/2** (AEC run `e8e1f4bcc4304b899cc5b247904734c5`).
 - The full local AEC suite passed **694/694** in **168.660 seconds** (AEC run `52b3a5183c1f496d9cd096867b464f8a`).
 - Graphify refresh published the AEC root `READY/CURRENT`, coverage **127 files / 222,760 words**, with no pending sources. A focused English query for `file_lock()` and the Windows lock initialization returned `READY` / grounded `READY` at native budget without truncation after one narrowing recovery. The current graph SHA-256 is recorded in the local `STATUS.md` checkpoint.
-- The first Hosted CI candidate run on the preceding commit identified the Windows race. Follow-up push and PR CI must pass on the fix commit before this update is reported complete.
+- Hosted push run [#45](https://github.com/fipoo/agent-ecosystem-core/actions/runs/53240987661) and pull-request run [#46](https://github.com/fipoo/agent-ecosystem-core/actions/runs/53240992311) tested exact fix head `e4f2c71cd0d5151a1d7de97285a4a173ca5e692a`; all **9/9 required jobs** passed in each workflow, including Windows 2025/Python 3.14. The CI results confirm the earlier race is fixed on this head.
 - The existing unrecognized `.aec-staging-test` was preserved. Graphify storage is below the 2 GiB limit; no snapshot was deleted.

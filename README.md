@@ -10,7 +10,7 @@ Local-first orchestration for coding agents.
 - **Intent-routed skills:** recommend task-matching AEC and registered external skills; the client owns activation and permissions.
 - **Three setup profiles:** Native AEC, Core Developer Trio, or exact-name Core Skills.
 - **Coordinated QA:** assign scope and owners, verify each task, then refresh affected Graphify sources.
-- **Portable tools:** project discovery, native worker profiles, context support, usage measurement, and optional browser integrations.
+- **Portable tools:** project discovery, native worker profiles, context support, usage measurement, cross-platform Graphify locks, and optional browser integrations.
 
 Third-party skill payloads and licenses stay in the external per-user store, outside AEC's source and release payload.
 
@@ -270,4 +270,4 @@ AEC requires Python 3.11 or newer. Platform and client evidence is revision-spec
 
 AEC is in development preview. [Licensing](docs/LICENSING.md) records AEC rights review; external skills retain upstream terms outside the AEC payload. Setup does not grant rights or establish publication readiness.
 
-**Latest update — 2027-01-01:** README diagrams compare the before/after flow and map all 43 current skill candidates. See the [skill map](docs/SKILL_ROUTING_MAP.md) for triggers. Usage bands are qualitative; activation is client-controlled.
+**Latest update — 2027-01-02:** AEC's current Markdown now follows the same Graphify-first coordinator flow. The [before/after audit](docs/architecture-updates/2027-01-02-aec-markdown-operating-model.md) also records the Windows lock fix and exact Hosted CI result. The [skill map](docs/SKILL_ROUTING_MAP.md) lists 43 conditional candidates.

@@ -1,6 +1,6 @@
 # AEC documentation
 
-This index groups the project guides and evidence. [README.md](../README.md) is the short feature overview, installation guide, and entry point; its first diagram labels the earlier README summary as **before** and the current AEC request flow as **after**.
+This index groups the project guides and evidence. [README.md](../README.md) is the public feature and installation entry point; its first diagram labels the earlier README summary as **before** and the current AEC request flow as **after**. `core/ENGINEERING_RULES.md` defines the operating contract, while [ARCHITECTURE.md](../ARCHITECTURE.md) describes current mechanisms. Dated update and verification records are snapshots tied to their stated revision; use the current parent and source for present-day behavior.
 
 ## Start here
 

@@ -2,6 +2,8 @@
 
 AEC exposes three setup profiles. The choice controls which external skill payloads are installed; every profile runs the same native AEC setup for its existing Codex, Claude, and shared Agent integrations.
 
+Profiles change the available skill set, not the orchestration order. AEC still queries the selected registered Graphify root before project analysis, reads canonical project instructions, recommends only matching skills, and leaves activation to the client. The coordinator chooses the work mode from task dependencies and live capacity, owns task acceptance and testing, then refreshes affected Graphify sources. The [README flow](../README.md#how-it-works) shows the complete sequence.
+
 | Profile | Selects | Behavior |
 |---|---|---|
 | `native` | AEC-owned skills | Installs and links the native AEC skill set. It works without any third-party skill payload. |
