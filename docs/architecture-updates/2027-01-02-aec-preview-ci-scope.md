@@ -1,7 +1,7 @@
 # Hosted CI branch scope — 2027-01-02
 
 - **Task:** `AEC-CI-01`, scope AEC Hosted CI to the publication branches.
-- **Branch/ref:** local `preview-ai`, based on `testing-ai` at `581fd62`; candidate remains uncommitted.
+- **Branch/ref:** `preview-ai`, based on `testing-ai` at `581fd62`; initial candidate commit `b925917` is pushed to `origin/preview-ai`.
 - **Purpose:** Keep automatic CI active on `testing-ai` and `main`, while a push to `preview-ai` does not start Hosted CI.
 
 ## Before and after
@@ -22,6 +22,6 @@ flowchart LR
 
 - Workflow, README, and Graphify fail-closed focused checks passed **38/38** (AEC run `912b56871eb140d5aaf722222ef00db6`). The full local suite passed **695/695** (AEC run `616e682aae574c8b8acdfc123e154457`, 173.107 seconds, exit 0, cleanup complete). PyYAML 6.0.3 parsed the workflow and confirmed the branch lists; `git diff --check` passed.
 - Final Graphify hash/query and storage evidence will be recorded in local `STATUS.md` after the affected-source closeout.
-- **Hosted CI:** `NOT RUN`. The pending push is intentionally scoped out of Hosted CI. No commit or push has occurred.
+- **Hosted CI:** `NOT RUN`. GitHub reports zero push workflow runs for commit `b925917`; no PR or manual CI dispatch was created.
 - **Rights:** `NO_NEW_COMPONENTS`; no external skill payload or license material changed.
-- **Next action:** After the user's required commit confirmation, commit and push the verified candidate to `preview-ai`. Do not create a PR or run Hosted CI without a separate request.
+- **Follow-up:** AEC-DIAGRAM-02 addresses a reported Mermaid rich-display parser error. No PR or manual CI dispatch was created for this branch.

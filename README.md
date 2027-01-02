@@ -68,21 +68,13 @@ subgraph AFTER["AFTER — current AEC orchestration flow"]
  FINAL -->|yes| RESULT["Report verified result and next action"]
  FINAL -->|no| PARTIAL["Keep PARTIAL/BLOCKED; record reason; no successor"]
 end
-classDef old fill:#F1F5F9,stroke:#64748B,color:#0F172A
-classDef graph fill:#CCFBF1,stroke:#0F766E,color:#134E4A
-classDef route fill:#EDE9FE,stroke:#6D28D9,color:#2E1065
-classDef decide fill:#FEF3C7,stroke:#A16207,color:#451A03
-classDef phase fill:#DBEAFE,stroke:#1D4ED8,color:#172554
-classDef qa fill:#DCFCE7,stroke:#15803D,color:#052E16
-classDef blocked fill:#FFE4E6,stroke:#BE123C,color:#4C0519
-class B1,B2,B3,B4 old
-class G,REFRESH,Q,REFRESH2,QUERY graph
-class ROUTER,CANDIDATES,SHARED_SHORTLIST,GUIDANCE,BASE route
-class REG,CUR,CLIENT,MODE,MORE,FINAL decide
-class PH_DISC,PH_DESIGN,PH_PLAN,PH_BUILD,PH_VERIFY,PH_UI,PH_PLATFORM,PH_GRAPH,PH_CAREER,PH_SKILL,PH_DOCS phase
-class PLAN,SEQ,COORD,PACKET,DISPATCH,PROPOSAL,RECONCILE,WORK route
-class QA,FIX,RECORD,RESULT qa
-class BLOCK,GBLOCK,PARTIAL blocked
+style B1,B2,B3,B4 fill:#F1F5F9,stroke:#64748B,color:#0F172A;
+style G,REFRESH,Q,REFRESH2,QUERY fill:#CCFBF1,stroke:#0F766E,color:#134E4A;
+style ROUTER,CANDIDATES,SHARED_SHORTLIST,GUIDANCE,BASE,PLAN,SEQ,COORD,PACKET,DISPATCH,PROPOSAL,RECONCILE,WORK fill:#EDE9FE,stroke:#6D28D9,color:#2E1065;
+style REG,CUR,CLIENT,MODE,MORE,FINAL fill:#FEF3C7,stroke:#A16207,color:#451A03;
+style PH_DISC,PH_DESIGN,PH_PLAN,PH_BUILD,PH_VERIFY,PH_UI,PH_PLATFORM,PH_GRAPH,PH_CAREER,PH_SKILL,PH_DOCS fill:#DBEAFE,stroke:#1D4ED8,color:#172554;
+style QA,FIX,RECORD,RESULT fill:#DCFCE7,stroke:#15803D,color:#052E16;
+style BLOCK,GBLOCK,PARTIAL fill:#FFE4E6,stroke:#BE123C,color:#4C0519;
 ```
 
 ### 2. AEC-owned skills
@@ -115,16 +107,11 @@ PH_DOCS -. external map .-> SHARED_SHORTLIST
 PH_PLAN -. no AEC-owned skill .-> SHARED_SHORTLIST
 PH_GRAPH -. CLI gate; optional skill external .-> SHARED_SHORTLIST
 A1 & A2 & A3 & A4 & A5 & A6 & A7 & A8 & A9 & A10 & A11 & A12 & A13 & A14 & A15 & A16 --> SHARED_SHORTLIST["SHARED_SHORTLIST<br/>maximum five"] --> CLIENT["Client controls loading and activation"] --> QA["Coordinator-owned task acceptance"]
-classDef phase fill:#DBEAFE,stroke:#1D4ED8,color:#172554
-classDef native fill:#EDE9FE,stroke:#6D28D9,color:#2E1065
-classDef shortlist fill:#FEF3C7,stroke:#A16207,color:#451A03
-classDef client fill:#CCFBF1,stroke:#0F766E,color:#134E4A
-classDef accepted fill:#DCFCE7,stroke:#15803D,color:#052E16
-class PH_DISC,PH_DESIGN,PH_PLAN,PH_BUILD,PH_VERIFY,PH_UI,PH_PLATFORM,PH_GRAPH,PH_CAREER,PH_SKILL,PH_DOCS phase
-class A1,A2,A3,A4,A5,A6,A7,A8,A9,A10,A11,A12,A13,A14,A15,A16 native
-class SHARED_SHORTLIST shortlist
-class CLIENT client
-class QA accepted
+style PH_DISC,PH_DESIGN,PH_PLAN,PH_BUILD,PH_VERIFY,PH_UI,PH_PLATFORM,PH_GRAPH,PH_CAREER,PH_SKILL,PH_DOCS fill:#DBEAFE,stroke:#1D4ED8,color:#172554;
+style A1,A2,A3,A4,A5,A6,A7,A8,A9,A10,A11,A12,A13,A14,A15,A16 fill:#EDE9FE,stroke:#6D28D9,color:#2E1065;
+style SHARED_SHORTLIST fill:#FEF3C7,stroke:#A16207,color:#451A03;
+style CLIENT fill:#CCFBF1,stroke:#0F766E,color:#134E4A;
+style QA fill:#DCFCE7,stroke:#15803D,color:#052E16;
 ```
 
 ### 3. External skills
@@ -163,22 +150,14 @@ E1 & E2 & E3 & E4 & E5 & E6 & E7 & E8 & E9 & E10 & E11 & E12 & E13 & E14 & E15 &
 PICK["User selects setup profile"] --> INSTALL["AEC setup"] --> STORE["Separate per-user store<br/>external payloads and upstream terms"] --> DISCOVERY["Client discovers installed links"] --> CLIENT
 CLIENT -->|loaded and activated| ADVICE["Matching skill advice"] --> QA["Coordinator owns task acceptance"]
 CLIENT -->|not loaded or unknown| BASE["Continue under user, project, and AEC rules"] --> QA
-classDef phase fill:#DBEAFE,stroke:#1D4ED8,color:#172554
-classDef managed fill:#FCE7F3,stroke:#BE185D,color:#500724
-classDef outside fill:#FFEDD5,stroke:#C2410C,color:#431407
-classDef shortlist fill:#FEF3C7,stroke:#A16207,color:#451A03
-classDef setup fill:#CCFBF1,stroke:#0F766E,color:#134E4A
-classDef client fill:#E0E7FF,stroke:#4338CA,color:#1E1B4B
-classDef accepted fill:#DCFCE7,stroke:#15803D,color:#052E16
-classDef base fill:#F1F5F9,stroke:#475569,color:#0F172A
-class PH_DISC,PH_DESIGN,PH_PLAN,PH_BUILD,PH_VERIFY,PH_UI,PH_PLATFORM,PH_GRAPH,PH_CAREER,PH_SKILL,PH_DOCS phase
-class E1,E2,E3,E4,E5,E6,E7,E8,E9,E10,E11,E12,E13,E14,E15,E16,E17,E18,E19,E20,E21,E22,E23,E24 managed
-class X1,X2,X3 outside
-class SHARED_SHORTLIST shortlist
-class PICK,INSTALL,STORE,DISCOVERY setup
-class CLIENT client
-class ADVICE,QA accepted
-class BASE base
+style PH_DISC,PH_DESIGN,PH_PLAN,PH_BUILD,PH_VERIFY,PH_UI,PH_PLATFORM,PH_GRAPH,PH_CAREER,PH_SKILL,PH_DOCS fill:#DBEAFE,stroke:#1D4ED8,color:#172554;
+style E1,E2,E3,E4,E5,E6,E7,E8,E9,E10,E11,E12,E13,E14,E15,E16,E17,E18,E19,E20,E21,E22,E23,E24 fill:#FCE7F3,stroke:#BE185D,color:#500724;
+style X1,X2,X3 fill:#FFEDD5,stroke:#C2410C,color:#431407;
+style SHARED_SHORTLIST fill:#FEF3C7,stroke:#A16207,color:#451A03;
+style PICK,INSTALL,STORE,DISCOVERY fill:#CCFBF1,stroke:#0F766E,color:#134E4A;
+style CLIENT fill:#E0E7FF,stroke:#4338CA,color:#1E1B4B;
+style ADVICE,QA fill:#DCFCE7,stroke:#15803D,color:#052E16;
+style BASE fill:#F1F5F9,stroke:#475569,color:#0F172A;
 ```
 
 ## Quick Start
@@ -230,4 +209,4 @@ AEC requires Python 3.11 or newer. Platform and client evidence is revision-spec
 
 AEC is in development preview. [Licensing](docs/LICENSING.md) records AEC rights review; external skills retain upstream terms outside the AEC payload. Setup does not grant rights or establish publication readiness.
 
-**Latest update — 2027-01-02:** [Color-coded 18px Mermaid maps](docs/architecture-updates/2027-01-02-aec-mermaid-readability.md) and [Hosted CI branch scope](docs/architecture-updates/2027-01-02-aec-preview-ci-scope.md) are local on `preview-ai`. Push CI runs only on `testing-ai`/`main`; PR CI targets `main`; preview pushes skip it. The [skill map](docs/SKILL_ROUTING_MAP.md) lists 43 candidates.
+**Latest update — 2027-01-02:** [18px Mermaid maps](docs/architecture-updates/2027-01-02-aec-mermaid-readability.md) and the [parser fix](docs/architecture-updates/2027-01-02-aec-mermaid-style-parser-fix.md); [Hosted CI scope](docs/architecture-updates/2027-01-02-aec-preview-ci-scope.md). Push CI: `testing-ai`/`main`; PR CI: `main`. [Skill map: 43 entries](docs/SKILL_ROUTING_MAP.md).

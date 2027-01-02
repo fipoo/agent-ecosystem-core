@@ -1,7 +1,7 @@
 # README Mermaid readability — 2027-01-02
 
 - **Task:** `AEC-DIAGRAM-01`, improve the three README Mermaid views for easier reading.
-- **Branch:** `preview-ai`, local only. No commit, push, PR update, or Hosted CI run.
+- **Branch:** initial readability candidate committed as `b925917` and pushed to `origin/preview-ai`. No PR or Hosted CI run.
 - **Scope:** README diagrams and their AEC architecture, update-index, verification, and local task records. Runtime behavior and skill routing are unchanged.
 
 ## Mermaid delta
@@ -21,6 +21,6 @@ flowchart LR
 
 - Focused README structure checks: **2/2 PASS**; docs suite: **35/35 PASS**; full local suite: **694/694 PASS**, AEC run `ddcdd299c0bd4988b1202dd8e80a6137` (233.420 seconds, exit 0, cleanup complete). `git diff --check` passed.
 - Final README stays within both structural character limits. Final Graphify state/hash/query are recorded in local AEC `STATUS.md` so the indexed record does not make its own Graphify revision stale.
-- Mermaid CLI rendering was not available locally; Mermaid syntax has not been verified by a local renderer. Hosted CI is `NOT RUN` by request.
+- The initial rendering pass had no Mermaid CLI available and left syntax unverified. AEC-DIAGRAM-02 records the later rich-display parse error and local Mermaid-core style-parser verification.
 - **Rights:** `NO_NEW_COMPONENTS`; no external skill payload or license material changed.
-- **Next action:** Review the local `preview-ai` diff. Commit, push, merge, and Hosted CI remain separate actions.
+- **Follow-up:** See [AEC-DIAGRAM-02](2027-01-02-aec-mermaid-style-parser-fix.md) for the parser-compatible color-style update. No PR or Hosted CI run was requested.

@@ -457,6 +457,15 @@ class TemplateTests(unittest.TestCase):
         phases=('PH_DISC','PH_DESIGN','PH_PLAN','PH_BUILD','PH_VERIFY',
                 'PH_UI','PH_PLATFORM','PH_GRAPH','PH_CAREER','PH_SKILL','PH_DOCS')
         for diagram_index,diagram in enumerate(blocks):
+            style_statements=[line.strip() for line in diagram.splitlines()
+                              if line.lstrip().startswith(('classDef ', 'class ', 'style '))]
+            self.assertTrue(style_statements, f'diagram {diagram_index} has style statements')
+            for statement in style_statements:
+                with self.subTest(diagram=diagram_index,statement=statement):
+                    self.assertTrue(statement.startswith('style '),
+                                    f'use parser-stable style declarations: {statement}')
+                    self.assertTrue(statement.endswith(';'),
+                                    f'Mermaid style declaration needs an explicit terminator: {statement}')
             for anchor in (*phases,'SHARED_SHORTLIST'):
                 with self.subTest(diagram=diagram_index,anchor=anchor):
                     self.assertIn(anchor,diagram)
