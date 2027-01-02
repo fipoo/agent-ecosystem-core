@@ -401,6 +401,7 @@ class TemplateTests(unittest.TestCase):
         graphify_record=ROOT/'docs/architecture-updates/2026-12-31-aec-graphify-incremental-isolation.md'
         mermaid_record=ROOT/'docs/architecture-updates/2027-01-01-aec-readme-mermaid-overview.md'
         split_record=ROOT/'docs/architecture-updates/2027-01-02-aec-mermaid-map-splitting.md'
+        connection_record=ROOT/'docs/architecture-updates/2027-01-02-aec-mermaid-panel-connections.md'
         readme=ROOT/'README.md'
         readme_text=readme.read_text(encoding="utf-8")
         parent_text=parent.read_text(encoding="utf-8")
@@ -412,7 +413,7 @@ class TemplateTests(unittest.TestCase):
         self.assertIn('[Core skills and setup profiles](docs/CORE_SKILLS.md)', readme_text)
         self.assertIn('AEC change, test, and documentation lifecycle', parent_text)
         self.assertIn('Incremental shard refresh and isolation', parent_text)
-        self.assertIn('12 compact Mermaid panels', parent_text)
+        self.assertIn('13 compact Mermaid panels', parent_text)
         self.assertIn('flowchart TD', parent_text)
         self.assertLess(parent_text.index('Update parent, index, Mermaid record and README'),
                         parent_text.index('Refresh affected AEC Graphify sources'))
@@ -421,6 +422,7 @@ class TemplateTests(unittest.TestCase):
         self.assertIn('[Open update record](2027-01-01-aec-guided-skill-setup.md)', index_text)
         self.assertIn('[Open update record](2027-01-01-aec-readme-mermaid-overview.md)', index_text)
         self.assertIn('[Open update record](2027-01-02-aec-mermaid-map-splitting.md)', index_text)
+        self.assertIn('[Open update record](2027-01-02-aec-mermaid-panel-connections.md)', index_text)
         for phrase in ('AEC-RULES-01', 'AEC-RULES-06', 'Mermaid delta', 'Graphify evidence',
                        'Hosted CI', 'NO_NEW_COMPONENTS', 'Next action', '```mermaid'):
             with self.subTest(phrase=phrase):
@@ -447,10 +449,17 @@ class TemplateTests(unittest.TestCase):
                        'Next action', '```mermaid'):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, split_text)
+        connection_text=connection_record.read_text(encoding="utf-8")
+        for phrase in ('AEC-DIAGRAM-04', 'GitHub\'s Mermaid renderer', 'P3 --> P4 --> P5 --> P6',
+                       'Mermaid delta', 'Graphify state/hash/query', 'Hosted CI',
+                       'NO_NEW_COMPONENTS', 'Next action', '```mermaid'):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, connection_text)
         for owner, markdown in ((readme, readme_text), (parent, parent_text),
                                 (index, index_text), (record, record_text),
                                 (graphify_record, graphify_record_text), (setup_record, setup_text),
-                                (mermaid_record, mermaid_text), (split_record, split_text)):
+                                (mermaid_record, mermaid_text), (split_record, split_text),
+                                (connection_record, connection_text)):
             for target in re.findall(r'\[[^]]*\]\(([^)]+)\)', markdown):
                 if target.startswith(('http:', 'https:', '#', 'mailto:')):
                     continue
@@ -461,28 +470,40 @@ class TemplateTests(unittest.TestCase):
     def test_readme_has_small_connected_mermaid_panels_and_complete_skill_map(self):
         readme=(ROOT/'README.md').read_text(encoding='utf-8')
         blocks=re.findall(r'(?ms)^```mermaid\s*\n(.*?)^```$',readme)
-        self.assertEqual(len(blocks),12)
+        self.assertEqual(len(blocks),13)
         for diagram_index,diagram in enumerate(blocks):
             style_statements=[line.strip() for line in diagram.splitlines()
                               if line.lstrip().startswith(('classDef ', 'class ', 'style '))]
             self.assertTrue(style_statements, f'diagram {diagram_index} has style statements')
             for statement in style_statements:
                 with self.subTest(diagram=diagram_index,statement=statement):
-                    self.assertTrue(statement.startswith('style '),
-                                    f'use parser-stable style declarations: {statement}')
+                    self.assertTrue(statement.startswith(('classDef ', 'class ')),
+                                    f'use standard class declarations: {statement}')
                     self.assertTrue(statement.endswith(';'),
-                                    f'Mermaid style declaration needs an explicit terminator: {statement}')
+                                    f'Mermaid class declaration needs an explicit terminator: {statement}')
             self.assertIn("fontSize: '18px'",diagram)
-            self.assertNotIn('classDef ',diagram)
             node_count=len(re.findall(r'\b[A-Z][A-Z0-9_]*\s*\[',diagram))
             self.assertLessEqual(node_count,14, f'diagram {diagram_index} has {node_count} nodes')
             self.assertLessEqual(len(diagram),1100, f'diagram {diagram_index} is too large')
 
-        before,gate,route,work,closeout=blocks[:5]
-        native='\n'.join(blocks[5:8])
-        external='\n'.join(blocks[8:12])
+        before,connections,gate,route,work,closeout=blocks[:6]
+        native='\n'.join(blocks[6:9])
+        external='\n'.join(blocks[9:13])
         self.assertIn('BEFORE — broad summary',before)
         self.assertIn('AFTER — explicit AEC gates',before)
+        self.assertIn('P3 --> P4',connections)
+        self.assertIn('P4["4 Intent and SHARED_SHORTLIST"] --> P5',connections)
+        self.assertIn('P5["5 Work mode"] --> P6',connections)
+        self.assertIn('linkStyle default stroke:#334155,stroke-width:2.5px;',connections)
+        for panel in range(7,14):
+            with self.subTest(panel=panel):
+                self.assertRegex(connections,rf'P{panel}\[".*?"\] --> P4')
+        for style in ('classDef cGraph fill:#CCFBF1,stroke:#0F766E;',
+                      'classDef cDecision fill:#FEF3C7,stroke:#A16207;',
+                      'classDef cQA fill:#DCFCE7,stroke:#15803D;',
+                      'classDef cClient fill:#FFEDD5,stroke:#C2410C;'):
+            with self.subTest(style=style):
+                self.assertIn(style,connections)
         self.assertIn('Graphify CLI and root registration available?',gate)
         self.assertIn('Bounded native refresh and requery',gate)
         self.assertIn('READY/CURRENT',gate)
@@ -494,7 +515,7 @@ class TemplateTests(unittest.TestCase):
         self.assertIn('Coordinator reconciles',work)
         self.assertIn('Refresh affected Graphify sources',closeout)
         self.assertIn('PARTIAL/BLOCKED',closeout)
-        for diagram in blocks[5:]:
+        for diagram in blocks[6:]:
             self.assertIn('SHARED_SHORTLIST',diagram)
         self.assertIn('documentation',readme.lower())
         skills=(
