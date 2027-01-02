@@ -21,8 +21,9 @@ def file_lock(path: Path, *, blocking: bool = True):
             os.fchmod(descriptor, 0o600)
         if os.name == "nt":
             import msvcrt
-            if os.fstat(descriptor).st_size == 0:
-                os.write(descriptor, b"\0")
+            # Windows byte-range locks may extend beyond EOF. Writing a marker
+            # here races when two threads open a new lock file together: one can
+            # write into the byte after the other has already locked it.
             os.lseek(descriptor, 0, os.SEEK_SET)
             try:
                 msvcrt.locking(descriptor, msvcrt.LK_LOCK if blocking else msvcrt.LK_NBLCK, 1)

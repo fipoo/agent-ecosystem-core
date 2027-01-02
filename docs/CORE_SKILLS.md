@@ -2,6 +2,8 @@
 
 AEC exposes three setup profiles. The choice controls which external skill payloads are installed; every profile runs the same native AEC setup for its existing Codex, Claude, and shared Agent integrations.
 
+Profiles change the available skill set, not the orchestration order. AEC still queries the selected registered Graphify root before project analysis, reads canonical project instructions, recommends only matching skills, and leaves activation to the client. The coordinator chooses the work mode from task dependencies and live capacity, owns task acceptance and testing, then refreshes affected Graphify sources. The [README flow](../README.md#how-it-works) shows the complete sequence.
+
 | Profile | Selects | Behavior |
 |---|---|---|
 | `native` | AEC-owned skills | Installs and links the native AEC skill set. It works without any third-party skill payload. |
@@ -35,9 +37,26 @@ The preview lists the exact upstream source, pinned revision, license, rights ho
 - **Matt Pocock** (`mattpocock-diagnosing-bugs`) supports root-cause diagnosis and evidence-led debugging.
 - **Ponytail** (`ponytail`) supports the smallest complete code change after the problem and scope are understood.
 - **Verification Before Completion** (`verification-before-completion`) is a third-party verification aid. It complements AEC QA; it does not replace the AEC acceptance gate.
+- **Registered Technical Writing Pro Max light flow** (`technical-writing-pro-max`, `readme-and-release-writer`, `prose-editor`, `docs-humanizer`, `accuracy-verifier`) covers README and release writing plus edits to existing documentation. The router selects one writer; every draft gets a short humanizer pass, followed by accuracy review when claims or commands matter. This focused set does not include the pack's other domain writers or full research/planning pipeline.
 - **Frontend skills** stay available as conditional skills for real interface work. They are not disabled or removed by these setup profiles.
 
 The router's recommendation is advisory. A client must load and activate a skill before the skill body can guide that session. AEC does not claim that setup proves live client activation.
+
+`aec skill route` also inspects project-local `.agents/skills`, `.codex/skills`, and `.claude/skills` roots. Discovery and activation depend on the selected client and project root; verify them in a fresh session. A project-local link does not copy an external skill payload into AEC. Payloads and upstream terms remain in the external per-user store.
+
+See the [installed skill map](SKILL_ROUTING_MAP.md) for one Mermaid node and trigger summary per enabled catalog entry, external skill boundaries, and qualitative usage bands. The bands describe trigger scope, not measured percentages.
+
+## Update and verify installed skills
+
+Preview and update lifecycle-managed skills from their saved sources, then check the installed inventory:
+
+```sh
+python3 scripts/aec skill update-all --dry-run
+python3 scripts/aec skill update-all
+python3 scripts/aec skill check
+```
+
+`update-all` updates only lifecycle-managed additions. It follows each saved source and revision; it does not silently advance pinned upstream refs. AEC-owned skills in the source tree change through reviewed AEC source updates. `skill check` verifies local skill format, managed-file integrity, and AEC discovery links. It does not prove that a client loaded or activated a skill; confirm activation in a fresh supported client session.
 
 ## Storage and rights boundary
 
